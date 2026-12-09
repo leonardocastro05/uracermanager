@@ -1,0 +1,6 @@
+{
+  "name": "Paddock Command",
+  "description": "Formula Motorsport Team Management, R&D Telemetry, Staff Registry, and Race Strategy Command Suite.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

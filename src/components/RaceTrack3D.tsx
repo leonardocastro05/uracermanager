@@ -1,0 +1,977 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CarLivery, CircuitSpec, DisciplineId, TrackSkinId } from '../types';
+import { buildCircuit3DWorld } from '../three/circuit3DBuilder';
+import {
+  afterDraw,
+  detectSoftwareGl,
+  disposeObject3D,
+  parseAndNormalizeGlb,
+  ProceduralF1Handle,
+} from '../three/f1Builder';
+import { buildVehicleByDiscipline } from '../three/vehicleBuilders';
+import { loadCustomCarGlb } from '../utils/glbStorage';
+
+export type CameraMode3D = 'satelite' | 'seguir' | 'seguir2' | 'helicoptero' | 'libre';
+
+export interface RaceCar3DInput {
+  id: string;
+  driverIndex?: 1 | 2;
+  shortName: string;
+  position: number;
+  teamColor: string;
+  secondaryColor?: string;
+  accentColor?: string;
+  number: string;
+  progress: number;
+  lateralOffset?: number;
+  inPit?: boolean;
+  drsActive?: boolean;
+  tyreCompound?: 'S' | 'M' | 'H';
+  tyreWear?: number;
+  gapText?: string;
+}
+
+const _pos = new THREE.Vector3();
+const _pos2 = new THREE.Vector3();
+const _tang = new THREE.Vector3();
+const _look = new THREE.Vector3();
+const _desiredCamPos = new THREE.Vector3();
+const _desiredTarget = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+const _right = new THREE.Vector3();
+const _proj = new THREE.Vector3();
+const _satAnchor = new THREE.Vector3();
+
+const RIVAL_LIVERIES: CarLivery[] = [
+  { primaryColor: '#e00600', secondaryColor: '#1a1a24', accentColor: '#ffdd50', number: '16', finish: 'brillo' },
+  { primaryColor: '#ff8700', secondaryColor: '#12121d', accentColor: '#00f7ff', number: '4', finish: 'brillo' },
+  { primaryColor: '#10b981', secondaryColor: '#0f172a', accentColor: '#fde047', number: '14', finish: 'carbono' },
+  { primaryColor: '#2563eb', secondaryColor: '#0f172a', accentColor: '#f43f5e', number: '1', finish: 'mate' },
+  { primaryColor: '#e2e8f0', secondaryColor: '#1e293b', accentColor: '#ef4444', number: '22', finish: 'brillo' },
+];
+
+const COMPOUND_COLOR: Record<'S' | 'M' | 'H', string> = {
+  S: '#ef4444',
+  M: '#f59e0b',
+  H: '#e2e8f0',
+};
+
+interface ManagedCar3D {
+  id: string;
+  driverIndex?: 1 | 2;
+  container: THREE.Group;
+  proc: ProceduralF1Handle;
+  glbGroup: THREE.Group | null;
+  wheelMeshes: THREE.Object3D[];
+  smoothProgress: number;
+  smoothLateral: number;
+}
+
+export function RaceTrack3D({
+  circuit,
+  discipline = 'monoplazas',
+  trackSkin = 'default',
+  enduranceNightFactor = 0,
+  playerLivery,
+  playerProgress,
+  rivalProgress,
+  drsActive = false,
+  raceCars,
+  defaultCamMode = 'seguir',
+  camModeOverride,
+  onCamModeChange,
+  focusDriver = 'ambos',
+  onFocusDriverChange,
+  weather = 'soleado',
+  hideCameraDock = false,
+  hideTopBadge = false,
+  className = 'w-full h-[360px] sm:h-[430px]',
+}: {
+  circuit: CircuitSpec;
+  discipline?: DisciplineId;
+  trackSkin?: TrackSkinId;
+  enduranceNightFactor?: number;
+  playerLivery: CarLivery;
+  playerProgress: number;
+  rivalProgress?: number;
+  drsActive?: boolean;
+  raceCars?: RaceCar3DInput[];
+  defaultCamMode?: CameraMode3D;
+  camModeOverride?: CameraMode3D;
+  onCamModeChange?: (mode: CameraMode3D) => void;
+  focusDriver?: 'ambos' | 1 | 2;
+  onFocusDriverChange?: (slot: 'ambos' | 1 | 2) => void;
+  weather?: 'soleado' | 'nublado' | 'lluvia';
+  hideCameraDock?: boolean;
+  hideTopBadge?: boolean;
+  className?: string;
+}) {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const tag1Ref = useRef<HTMLButtonElement | null>(null);
+  const tag2Ref = useRef<HTMLButtonElement | null>(null);
+  const tag1TextRef = useRef<HTMLSpanElement | null>(null);
+  const tag2TextRef = useRef<HTMLSpanElement | null>(null);
+  const tag1CompRef = useRef<HTMLSpanElement | null>(null);
+  const tag2CompRef = useRef<HTMLSpanElement | null>(null);
+
+  const [internalCamMode, setInternalCamMode] = useState<CameraMode3D>(defaultCamMode);
+  const camMode = camModeOverride ?? internalCamMode;
+  const setCamMode = (next: CameraMode3D) => {
+    if (onCamModeChange) onCamModeChange(next);
+    else setInternalCamMode(next);
+  };
+
+  const [usingGlb, setUsingGlb] = useState(false);
+  const [webglError, setWebglError] = useState(false);
+
+  const stateRef = useRef({
+    playerProgress,
+    rivalProgress: rivalProgress ?? (playerProgress + 0.04) % 1,
+    drsActive,
+    raceCars,
+    camMode,
+    focusDriver,
+    weather,
+    enduranceNightFactor,
+    playerLivery,
+  });
+
+  stateRef.current.playerProgress = playerProgress;
+  stateRef.current.rivalProgress = rivalProgress ?? (playerProgress + 0.04) % 1;
+  stateRef.current.drsActive = drsActive;
+  stateRef.current.raceCars = raceCars;
+  stateRef.current.camMode = camMode;
+  stateRef.current.focusDriver = focusDriver;
+  stateRef.current.weather = weather;
+  stateRef.current.enduranceNightFactor = enduranceNightFactor;
+  stateRef.current.playerLivery = playerLivery;
+
+  const updateLiveryRef = useRef<((liv: CarLivery) => void) | null>(null);
+  const isMultiCarMode = Boolean(raceCars && raceCars.length > 0);
+
+  useEffect(() => {
+    updateLiveryRef.current?.(playerLivery);
+  }, [
+    playerLivery.primaryColor,
+    playerLivery.secondaryColor,
+    playerLivery.accentColor,
+    playerLivery.finish,
+  ]);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    let disposed = false;
+    let rafId = 0;
+    let timerId = 0;
+    const isSoftwareGl = detectSoftwareGl();
+
+    let viewW = Math.max(container.clientWidth, 320);
+    let viewH = Math.max(container.clientHeight, 260);
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      setWebglError(true);
+      return;
+    }
+    setWebglError(false);
+
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.98;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(viewW, viewH);
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const built = buildCircuit3DWorld(circuit, maxAniso, { trackSkin });
+    const baseSkyColor = built.skyColor.clone();
+    const cloudSkyColor = new THREE.Color(built.isNight ? 0x060a14 : 0x263140);
+    const rainSkyColor = new THREE.Color(built.isNight ? 0x040710 : 0x1a2330);
+    const duskSkyColor = new THREE.Color(0x3a1c28);
+    const nightEnduranceColor = new THREE.Color(0x050814);
+    const activeSky = baseSkyColor.clone();
+    scene.background = activeSky;
+    const fog = new THREE.FogExp2(activeSky.getHex(), built.isNight ? 0.0038 : 0.0026);
+    scene.fog = fog;
+    scene.add(built.worldGroup);
+
+    // Iluminación balanceada sin sobreexponer texturas claras del GLB
+    const hemi = new THREE.HemisphereLight(
+      built.isNight ? 0x60a5fa : 0xcce8ff,
+      built.isNight ? 0x111827 : 0x243326,
+      built.isNight ? 0.65 : 0.78
+    );
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(
+      built.isNight ? 0xcbd5e1 : 0xfff5e4,
+      built.isNight ? 1.25 : 1.55
+    );
+    sun.position.set(85, 115, 65);
+    if (!isSoftwareGl) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.camera.near = 10;
+      sun.shadow.camera.far = 320;
+      const d = 145;
+      sun.shadow.camera.left = -d;
+      sun.shadow.camera.right = d;
+      sun.shadow.camera.top = d;
+      sun.shadow.camera.bottom = -d;
+      sun.shadow.bias = -0.0005;
+      sun.shadow.normalBias = 0.02;
+    }
+    scene.add(sun);
+
+    const rim = new THREE.DirectionalLight(trackSkin === 'galactic' ? 0xc084fc : 0x00dce3, 0.55);
+    rim.position.set(-90, 40, -70);
+    scene.add(rim);
+
+    const camera = new THREE.PerspectiveCamera(46, viewW / viewH, 0.5, 950);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI / 2 - 0.06;
+    controls.minDistance = 8;
+    controls.maxDistance = 260;
+    controls.enabled = false;
+
+    // ---------------------------------------------------------
+    // MODO A: Coches simples heredados (Prólogo 1986 / Qualy / Preview)
+    // ---------------------------------------------------------
+    const playerContainer = new THREE.Group();
+    const defaultPlayerCar = buildVehicleByDiscipline(discipline, stateRef.current.playerLivery);
+    playerContainer.add(defaultPlayerCar.group);
+    scene.add(playerContainer);
+
+    let playerWheelMeshes: THREE.Object3D[] = defaultPlayerCar.wheelMeshes;
+    let activeGlbGroup: THREE.Group | null = null;
+
+    const rivalMain = buildVehicleByDiscipline(discipline, RIVAL_LIVERIES[0]);
+    scene.add(rivalMain.group);
+
+    const packCars = RIVAL_LIVERIES.slice(1).map((liv, idx) => {
+      const car = buildVehicleByDiscipline(discipline, liv);
+      scene.add(car.group);
+      return {
+        car,
+        offset: 0.14 + idx * 0.18,
+        speedBias: 0.94 + idx * 0.025,
+        laneOffset: idx % 2 === 0 ? -1.4 : 1.4,
+      };
+    });
+
+    // ---------------------------------------------------------
+    // MODO B: Pool dinámico de 20 monoplazas para Carrera Satélite
+    // ---------------------------------------------------------
+    const multiCarGroup = new THREE.Group();
+    scene.add(multiCarGroup);
+    const carPool = new Map<string, ManagedCar3D>();
+    let cachedCustomRec: Awaited<ReturnType<typeof loadCustomCarGlb>> = null;
+    let glbMountSeq = 0;
+
+    const attachGlbToManagedCar = async (entry: ManagedCar3D, liv: CarLivery) => {
+      if (!cachedCustomRec || disposed) return;
+      const seq = glbMountSeq;
+      try {
+        const glb = await parseAndNormalizeGlb(cachedCustomRec.buffer, {
+          rotationYDeg: cachedCustomRec.rotationYDeg,
+          applyTeamColors: cachedCustomRec.applyTeamColors,
+          livery: liv,
+        });
+        if (disposed || seq !== glbMountSeq) {
+          disposeObject3D(glb);
+          return;
+        }
+        if (entry.proc.group.parent === entry.container) {
+          entry.container.remove(entry.proc.group);
+        }
+        if (entry.glbGroup) {
+          entry.container.remove(entry.glbGroup);
+          disposeObject3D(entry.glbGroup);
+        }
+        // Distintivo T-Cam sutil sobre la toma superior para diferenciar Piloto 1 vs Piloto 2
+        const tCamColor = entry.driverIndex === 2 ? 0xfacc15 : 0x00f7ff;
+        const tCam = new THREE.Mesh(
+          new THREE.BoxGeometry(0.42, 0.07, 0.14),
+          new THREE.MeshStandardMaterial({
+            color: tCamColor,
+            emissive: tCamColor,
+            emissiveIntensity: 0.95,
+          })
+        );
+        tCam.position.set(0, 1.08, -0.35);
+        glb.add(tCam);
+
+        entry.glbGroup = glb;
+        entry.container.add(glb);
+        entry.wheelMeshes = [];
+      } catch {
+        // fallback al procedural si falla
+      }
+    };
+
+    const getOrCreateManagedCar = (input: RaceCar3DInput): ManagedCar3D => {
+      const existing = carPool.get(input.id);
+      if (existing) return existing;
+
+      const isP = Boolean(input.driverIndex);
+      const liv: CarLivery = isP
+        ? {
+            ...stateRef.current.playerLivery,
+            accentColor:
+              input.driverIndex === 2 ? '#facc15' : stateRef.current.playerLivery.accentColor,
+            number: input.number,
+          }
+        : {
+            primaryColor: input.teamColor,
+            secondaryColor: input.secondaryColor ?? '#181824',
+            accentColor: input.accentColor ?? '#f8fafc',
+            number: input.number,
+            finish: 'brillo',
+          };
+
+      const containerObj = new THREE.Group();
+      const proc = buildVehicleByDiscipline(discipline, liv);
+      containerObj.add(proc.group);
+
+      if (isP) {
+        // Sutil marca T-Cam identificativa sobre el roll-hoop
+        const tCamColor = input.driverIndex === 2 ? 0xfacc15 : 0x00f7ff;
+        const tCam = new THREE.Mesh(
+          new THREE.BoxGeometry(0.44, 0.065, 0.12),
+          new THREE.MeshStandardMaterial({
+            color: tCamColor,
+            emissive: tCamColor,
+            emissiveIntensity: 1.0,
+          })
+        );
+        tCam.position.set(0, 1.02, -0.38);
+        proc.group.add(tCam);
+      }
+
+      multiCarGroup.add(containerObj);
+      const entry: ManagedCar3D = {
+        id: input.id,
+        driverIndex: input.driverIndex,
+        container: containerObj,
+        proc,
+        glbGroup: null,
+        wheelMeshes: proc.wheelMeshes,
+        smoothProgress: input.progress,
+        smoothLateral: input.lateralOffset ?? 0,
+      };
+      carPool.set(input.id, entry);
+
+      if (isP && cachedCustomRec) {
+        attachGlbToManagedCar(entry, liv).catch(() => {});
+      }
+      return entry;
+    };
+
+    const mountSingleGlb = async (liv: CarLivery) => {
+      if (!cachedCustomRec || disposed) return;
+      const seq = ++glbMountSeq;
+      const glbGroup = await parseAndNormalizeGlb(cachedCustomRec.buffer, {
+        rotationYDeg: cachedCustomRec.rotationYDeg,
+        applyTeamColors: cachedCustomRec.applyTeamColors,
+        livery: liv,
+      });
+      if (disposed || seq !== glbMountSeq) {
+        disposeObject3D(glbGroup);
+        return;
+      }
+      if (defaultPlayerCar.group.parent === playerContainer) {
+        playerContainer.remove(defaultPlayerCar.group);
+        disposeObject3D(defaultPlayerCar.group);
+      }
+      if (activeGlbGroup) {
+        playerContainer.remove(activeGlbGroup);
+        disposeObject3D(activeGlbGroup);
+      }
+      activeGlbGroup = glbGroup;
+      playerContainer.add(glbGroup);
+      playerWheelMeshes = [];
+      setUsingGlb(true);
+
+      // Actualizar también ambos coches del jugador en el pool si existen
+      carPool.forEach((entry) => {
+        if (entry.driverIndex) {
+          attachGlbToManagedCar(entry, {
+            ...liv,
+            accentColor: entry.driverIndex === 2 ? '#facc15' : liv.accentColor,
+          }).catch(() => {});
+        }
+      });
+    };
+
+    updateLiveryRef.current = (nextLiv) => {
+      defaultPlayerCar.updateLivery(nextLiv);
+      carPool.forEach((entry) => {
+        if (entry.driverIndex) {
+          entry.proc.updateLivery({
+            ...nextLiv,
+            accentColor: entry.driverIndex === 2 ? '#facc15' : nextLiv.accentColor,
+          });
+        }
+      });
+      if (cachedCustomRec?.applyTeamColors) {
+        mountSingleGlb(nextLiv).catch(() => {});
+      }
+    };
+
+    // Cargar modelo .glb guardado del usuario si compite en Monoplazas
+    if (discipline === 'monoplazas') {
+      loadCustomCarGlb().then(async (rec) => {
+        if (disposed || !rec) return;
+        cachedCustomRec = rec;
+        try {
+          await mountSingleGlb(stateRef.current.playerLivery);
+          carPool.forEach((entry) => {
+            if (entry.driverIndex) {
+              attachGlbToManagedCar(entry, {
+                ...stateRef.current.playerLivery,
+                accentColor:
+                  entry.driverIndex === 2
+                    ? '#facc15'
+                    : stateRef.current.playerLivery.accentColor,
+              }).catch(() => {});
+            }
+          });
+        } catch {
+          // mantener modelo procedural si el archivo estuviera corrupto
+        }
+      });
+    }
+
+    // Posición inicial de cámara según modo por defecto
+    const initPt = built.curve.getPointAt(built.startT);
+    const initTan = built.curve.getTangentAt(built.startT).normalize();
+    if (stateRef.current.camMode === 'satelite') {
+      camera.position.set(initPt.x + 26, initPt.y + 48, initPt.z + 44);
+      camera.lookAt(initPt);
+      controls.target.copy(initPt);
+    } else {
+      camera.position.copy(initPt).addScaledVector(initTan, -18);
+      camera.position.y += 9;
+      camera.lookAt(initPt);
+      controls.target.copy(initPt);
+    }
+
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
+    const timer = new THREE.Timer();
+    timer.connect(document);
+    let smoothPlayerProgress = stateRef.current.playerProgress;
+    let smoothRivalProgress = stateRef.current.rivalProgress;
+    let orbitYaw = 0;
+
+    let lastTag1Html = '';
+    let lastTag2Html = '';
+    let lastTag1Comp = '';
+    let lastTag2Comp = '';
+
+    const placeCarOnCurve = (
+      obj: THREE.Object3D,
+      tNorm: number,
+      lateralOffset: number,
+      wheelSpinRad: number,
+      wheels: THREE.Object3D[]
+    ) => {
+      const t = ((tNorm % 1) + 1) % 1;
+      built.curve.getPointAt(t, _pos);
+      built.curve.getTangentAt(t, _tang).normalize();
+      _right.crossVectors(_tang, _up).normalize();
+      obj.position.copy(_pos).addScaledVector(_right, lateralOffset);
+      _look.copy(obj.position).add(_tang);
+      obj.lookAt(_look);
+      for (let i = 0; i < wheels.length; i++) {
+        wheels[i].rotation.x += wheelSpinRad;
+      }
+    };
+
+    const shortestWrapDelta = (current: number, target: number) => {
+      let d = (target - current) % 1;
+      if (d > 0.5) d -= 1;
+      if (d < -0.5) d += 1;
+      return d;
+    };
+
+    const updateFloatingTag = (
+      btn: HTMLButtonElement | null,
+      textEl: HTMLSpanElement | null,
+      compEl: HTMLSpanElement | null,
+      carInput: RaceCar3DInput | undefined,
+      obj: THREE.Object3D | undefined,
+      lastText: string,
+      lastComp: string,
+      extraOffsetY: number
+    ): { px: number; py: number; visible: boolean; nextText: string; nextComp: string } => {
+      if (!btn || !textEl || !compEl || !carInput || !obj) {
+        if (btn) btn.style.opacity = '0';
+        return { px: 0, py: 0, visible: false, nextText: lastText, nextComp: lastComp };
+      }
+      _proj.copy(obj.position);
+      _proj.y += 2.0;
+      _proj.project(camera);
+      if (_proj.z > 1 || _proj.z < -1) {
+        btn.style.opacity = '0';
+        return { px: 0, py: 0, visible: false, nextText: lastText, nextComp: lastComp };
+      }
+
+      const rawX = (_proj.x * 0.5 + 0.5) * viewW;
+      const rawY = (-_proj.y * 0.5 + 0.5) * viewH + extraOffsetY;
+      const px = Math.max(92, Math.min(viewW - 92, rawX));
+      const py = Math.max(36, Math.min(viewH - 28, rawY));
+
+      btn.style.opacity = '1';
+      btn.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) translate(-50%, -100%)`;
+
+      const comp = carInput.tyreCompound ?? 'M';
+      if (comp !== lastComp) {
+        compEl.textContent = comp;
+        compEl.style.backgroundColor = COMPOUND_COLOR[comp];
+        compEl.style.color = comp === 'H' ? '#0f172a' : '#ffffff';
+      }
+
+      const wearStr =
+        typeof carInput.tyreWear === 'number' ? `${Math.round(carInput.tyreWear)}%` : '';
+      const gap = carInput.inPit ? 'BOXES' : carInput.gapText ?? '';
+      const nextText = `${carInput.position} | ${carInput.shortName} ${wearStr} ${gap}`.trim();
+      if (nextText !== lastText) {
+        textEl.textContent = nextText;
+      }
+
+      return { px, py, visible: true, nextText, nextComp: comp };
+    };
+
+    const tick = () => {
+      if (disposed) return;
+      timer.update();
+      const dt = Math.min(timer.getDelta(), 0.1);
+      const elapsed = timer.getElapsed();
+
+      const s = stateRef.current;
+
+      // Clima dinámico y ciclo día/atardecer/noche para Resistencia
+      const nf = Math.max(0, Math.min(1, s.enduranceNightFactor ?? 0));
+      const baseTarget =
+        s.weather === 'lluvia'
+          ? rainSkyColor
+          : s.weather === 'nublado'
+            ? cloudSkyColor
+            : baseSkyColor;
+      const desiredSky = baseTarget.clone();
+      if (nf > 0 && trackSkin !== 'galactic') {
+        if (nf < 0.5) {
+          desiredSky.lerp(duskSkyColor, nf * 2);
+        } else {
+          desiredSky.copy(duskSkyColor).lerp(nightEnduranceColor, (nf - 0.5) * 2);
+        }
+      }
+      activeSky.lerp(desiredSky, Math.min(1, dt * 2.5));
+      fog.color.copy(activeSky);
+      const dayIntensity =
+        s.weather === 'lluvia'
+          ? built.isNight
+            ? 0.9
+            : 0.95
+          : s.weather === 'nublado'
+            ? 1.15
+            : built.isNight
+              ? 1.25
+              : 1.55;
+      sun.intensity = THREE.MathUtils.lerp(
+        sun.intensity,
+        dayIntensity * (1 - nf * 0.52),
+        Math.min(1, dt * 2.5)
+      );
+
+      const multiCars = s.raceCars;
+      const useMulti = Boolean(multiCars && multiCars.length > 0);
+
+      playerContainer.visible = !useMulti;
+      rivalMain.group.visible = !useMulti;
+      packCars.forEach((pk) => {
+        pk.car.group.visible = !useMulti;
+      });
+      multiCarGroup.visible = useMulti;
+
+      let p1Entry: ManagedCar3D | undefined;
+      let p2Entry: ManagedCar3D | undefined;
+      let p1Input: RaceCar3DInput | undefined;
+      let p2Input: RaceCar3DInput | undefined;
+
+      if (useMulti && multiCars) {
+        const wheelSpinBase = dt * 22;
+        for (let i = 0; i < multiCars.length; i++) {
+          const mc = multiCars[i];
+          const entry = getOrCreateManagedCar(mc);
+          const pDelta = shortestWrapDelta(entry.smoothProgress, mc.progress);
+          entry.smoothProgress = (entry.smoothProgress + pDelta * Math.min(1, dt * 9) + 1) % 1;
+
+          const targetLat = mc.inPit ? built.pitSide * 9.5 : mc.lateralOffset ?? 0;
+          entry.smoothLateral = THREE.MathUtils.lerp(
+            entry.smoothLateral,
+            targetLat,
+            Math.min(1, dt * 6.5)
+          );
+
+          const spin = wheelSpinBase * (mc.drsActive ? 1.28 : mc.inPit ? 0.45 : 1.0);
+          placeCarOnCurve(
+            entry.container,
+            entry.smoothProgress,
+            entry.smoothLateral,
+            spin,
+            entry.wheelMeshes
+          );
+
+          if (mc.driverIndex === 1) {
+            p1Entry = entry;
+            p1Input = mc;
+          } else if (mc.driverIndex === 2) {
+            p2Entry = entry;
+            p2Input = mc;
+          }
+        }
+      } else {
+        const pDelta = shortestWrapDelta(smoothPlayerProgress, s.playerProgress);
+        smoothPlayerProgress = (smoothPlayerProgress + pDelta * Math.min(1, dt * 8) + 1) % 1;
+
+        const rDelta = shortestWrapDelta(smoothRivalProgress, s.rivalProgress);
+        smoothRivalProgress = (smoothRivalProgress + rDelta * Math.min(1, dt * 8) + 1) % 1;
+
+        const wheelSpin = dt * (s.drsActive ? 28 : 21);
+        placeCarOnCurve(playerContainer, smoothPlayerProgress, 0.85, wheelSpin, playerWheelMeshes);
+        placeCarOnCurve(rivalMain.group, smoothRivalProgress, -1.0, wheelSpin * 0.96, rivalMain.wheelMeshes);
+
+        packCars.forEach((pk) => {
+          const pt = (smoothPlayerProgress + pk.offset + elapsed * 0.015 * pk.speedBias) % 1;
+          placeCarOnCurve(pk.car.group, pt, pk.laneOffset, wheelSpin * pk.speedBias, pk.car.wheelMeshes);
+        });
+      }
+
+      // Control de cámara suavizado exponencialmente
+      if (s.camMode === 'libre') {
+        controls.enabled = true;
+        controls.update();
+      } else {
+        controls.enabled = false;
+        const dampFactor = 1 - Math.exp(-4.2 * dt);
+
+        if (s.camMode === 'satelite') {
+          if (useMulti && p1Entry) {
+            if (s.focusDriver === 2 && p2Entry) {
+              _satAnchor.copy(p2Entry.container.position);
+            } else if (s.focusDriver === 1) {
+              _satAnchor.copy(p1Entry.container.position);
+            } else if (p2Entry) {
+              // Modo 'ambos': encuadra punto medio si los dos coches van relativamente cerca (<55m)
+              const dist = p1Entry.container.position.distanceTo(p2Entry.container.position);
+              if (dist <= 58) {
+                _satAnchor
+                  .copy(p1Entry.container.position)
+                  .add(p2Entry.container.position)
+                  .multiplyScalar(0.5);
+              } else {
+                _satAnchor.copy(p1Entry.container.position);
+              }
+            } else {
+              _satAnchor.copy(p1Entry.container.position);
+            }
+          } else {
+            built.curve.getPointAt(smoothPlayerProgress, _satAnchor);
+          }
+
+          // Cámara aérea satélite angulada (estilo Broadcast / Motorsport Manager)
+          _desiredCamPos.set(_satAnchor.x + 26, _satAnchor.y + 46, _satAnchor.z + 42);
+          _desiredTarget.copy(_satAnchor);
+          camera.position.lerp(_desiredCamPos, Math.min(1, dampFactor * 0.85));
+          controls.target.lerp(_desiredTarget, dampFactor);
+          camera.lookAt(controls.target);
+        } else {
+          // Cámaras de seguimiento por piloto o helicóptero
+          const followCar =
+            useMulti && s.camMode === 'seguir2' && p2Entry
+              ? p2Entry
+              : useMulti && p1Entry
+                ? p1Entry
+                : null;
+
+          if (followCar) {
+            built.curve.getPointAt(followCar.smoothProgress, _pos);
+            built.curve.getTangentAt(followCar.smoothProgress, _tang).normalize();
+            _pos.copy(followCar.container.position);
+          } else {
+            built.curve.getPointAt(smoothPlayerProgress, _pos);
+            built.curve.getTangentAt(smoothPlayerProgress, _tang).normalize();
+          }
+
+          if (s.camMode === 'seguir' || s.camMode === 'seguir2') {
+            _desiredCamPos.copy(_pos).addScaledVector(_tang, -11.5);
+            _desiredCamPos.y += 4.6;
+            _desiredTarget.copy(_pos).addScaledVector(_tang, 10);
+            _desiredTarget.y += 1.1;
+          } else {
+            orbitYaw += dt * 0.28;
+            _desiredCamPos.set(
+              _pos.x + Math.cos(orbitYaw) * 32,
+              _pos.y + 24,
+              _pos.z + Math.sin(orbitYaw) * 32
+            );
+            _desiredTarget.copy(_pos);
+          }
+
+          camera.position.lerp(_desiredCamPos, dampFactor);
+          controls.target.lerp(_desiredTarget, dampFactor);
+          camera.lookAt(controls.target);
+        }
+      }
+
+      renderer.render(scene, camera);
+
+      // Proyectar etiquetas flotantes de Piloto 1 y Piloto 2 directamente al DOM (0 re-renders)
+      if (useMulti) {
+        const res1 = updateFloatingTag(
+          tag1Ref.current,
+          tag1TextRef.current,
+          tag1CompRef.current,
+          p1Input,
+          p1Entry?.container,
+          lastTag1Html,
+          lastTag1Comp,
+          0
+        );
+        lastTag1Html = res1.nextText;
+        lastTag1Comp = res1.nextComp;
+
+        let extraOffset2 = 0;
+        if (res1.visible && p2Entry) {
+          _proj.copy(p2Entry.container.position);
+          _proj.y += 2.0;
+          _proj.project(camera);
+          const candX = (_proj.x * 0.5 + 0.5) * viewW;
+          const candY = (-_proj.y * 0.5 + 0.5) * viewH;
+          if (Math.abs(candX - res1.px) < 175 && Math.abs(candY - res1.py) < 34) {
+            extraOffset2 = -36;
+          }
+        }
+
+        const res2 = updateFloatingTag(
+          tag2Ref.current,
+          tag2TextRef.current,
+          tag2CompRef.current,
+          p2Input,
+          p2Entry?.container,
+          lastTag2Html,
+          lastTag2Comp,
+          extraOffset2
+        );
+        lastTag2Html = res2.nextText;
+        lastTag2Comp = res2.nextComp;
+      } else {
+        if (tag1Ref.current) tag1Ref.current.style.opacity = '0';
+        if (tag2Ref.current) tag2Ref.current.style.opacity = '0';
+      }
+
+      if (isSoftwareGl) {
+        afterDraw(
+          renderer,
+          tick,
+          (id) => {
+            timerId = id;
+          },
+          () => disposed
+        );
+      } else {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    if (isSoftwareGl) {
+      afterDraw(
+        renderer,
+        tick,
+        (id) => {
+          timerId = id;
+        },
+        () => disposed
+      );
+    } else {
+      rafId = requestAnimationFrame(tick);
+    }
+
+    const onResize = () => {
+      if (!container || disposed) return;
+      viewW = Math.max(container.clientWidth, 320);
+      viewH = Math.max(container.clientHeight, 260);
+      camera.aspect = viewW / viewH;
+      camera.updateProjectionMatrix();
+      renderer.setSize(viewW, viewH);
+    };
+    const ro = new ResizeObserver(onResize);
+    ro.observe(container);
+
+    return () => {
+      disposed = true;
+      updateLiveryRef.current = null;
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+      ro.disconnect();
+      timer.dispose();
+      controls.dispose();
+      carPool.clear();
+      disposeObject3D(scene);
+      if (scene.environment) scene.environment.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
+    };
+  }, [circuit.id, discipline, trackSkin]);
+
+  return (
+    <div className={`relative bg-[#070913] border border-outline-variant/40 overflow-hidden ${className}`}>
+      {/* Contenedor aislado de WebGL */}
+      <div ref={mountRef} className="w-full h-full" />
+
+      {/* Etiquetas flotantes en tiempo real para Piloto 1 y Piloto 2 (proyección 3D -> 2D) */}
+      {isMultiCarMode && (
+        <>
+          <button
+            ref={tag1Ref}
+            type="button"
+            onClick={() => {
+              onFocusDriverChange?.(1);
+              setCamMode('satelite');
+            }}
+            style={{ opacity: 0, left: 0, top: 0 }}
+            className="absolute z-10 pointer-events-auto flex items-center gap-1.5 bg-[#0f1320]/95 border border-primary-fixed-dim/85 px-2.5 py-1 shadow-lg cursor-pointer hover:border-white transition-colors"
+            title="Centrar cámara en Piloto 1"
+          >
+            <span className="material-symbols-outlined text-[13px] text-primary-fixed-dim">
+              videocam
+            </span>
+            <span
+              ref={tag1TextRef}
+              className="font-data-mono text-[11px] font-bold text-white whitespace-nowrap tabular-nums"
+            >
+              1 | P1
+            </span>
+            <span
+              ref={tag1CompRef}
+              className="w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shrink-0"
+            >
+              M
+            </span>
+          </button>
+
+          <button
+            ref={tag2Ref}
+            type="button"
+            onClick={() => {
+              onFocusDriverChange?.(2);
+              setCamMode('satelite');
+            }}
+            style={{ opacity: 0, left: 0, top: 0 }}
+            className="absolute z-10 pointer-events-auto flex items-center gap-1.5 bg-[#0f1320]/95 border border-amber-400/85 px-2.5 py-1 shadow-lg cursor-pointer hover:border-white transition-colors"
+            title="Centrar cámara en Piloto 2"
+          >
+            <span className="material-symbols-outlined text-[13px] text-amber-400">
+              videocam
+            </span>
+            <span
+              ref={tag2TextRef}
+              className="font-data-mono text-[11px] font-bold text-white whitespace-nowrap tabular-nums"
+            >
+              2 | P2
+            </span>
+            <span
+              ref={tag2CompRef}
+              className="w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shrink-0"
+            >
+              M
+            </span>
+          </button>
+        </>
+      )}
+
+      {webglError && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#070913] p-6 text-center gap-2 z-20">
+          <span className="font-label-caps text-xs text-secondary">
+            VISOR 3D NO DISPONIBLE EN ESTE NAVEGADOR
+          </span>
+          <p className="text-xs text-on-surface-variant">
+            Cambia al botón MAPA 2D superior para seguir la sesión sin aceleración WebGL.
+          </p>
+        </div>
+      )}
+
+      {/* Etiqueta discreta superior izquierda (oculta cuando se usa el HUD completo de carrera) */}
+      {!hideTopBadge && (
+        <div className="pointer-events-none absolute top-3 left-3 bg-[#12121d]/95 border border-primary-fixed-dim/35 px-3 py-1.5 flex items-center gap-3">
+          <span className="font-label-caps text-[9px] text-primary-fixed-dim">
+            MOTOR 3D · {circuit.country.toUpperCase()}
+          </span>
+          <span className="font-data-mono text-[10px] text-on-surface-variant">
+            {usingGlb ? 'MODELO GLB PERSONAL' : 'CHASIS OFICIAL'}
+          </span>
+        </div>
+      )}
+
+      {/* Dock inferior compacto sin backdrop-blur */}
+      {!hideCameraDock && (
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-[#12121d]/95 border border-outline-variant/50 px-2 py-1.5 flex items-center gap-1.5 z-10">
+          {(isMultiCarMode
+            ? ([
+                { id: 'satelite', label: 'SATÉLITE' },
+                { id: 'seguir', label: 'SEGUIR P1' },
+                { id: 'seguir2', label: 'SEGUIR P2' },
+                { id: 'helicoptero', label: 'HELICÓPTERO' },
+                { id: 'libre', label: 'CÁMARA LIBRE' },
+              ] as const)
+            : ([
+                { id: 'seguir', label: 'SEGUIR PILOTO' },
+                { id: 'helicoptero', label: 'HELICÓPTERO' },
+                { id: 'libre', label: 'CÁMARA LIBRE' },
+              ] as const)
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setCamMode(m.id)}
+              className={`px-3 py-1.5 font-label-caps text-[9px] border cursor-pointer whitespace-nowrap transition-colors ${
+                camMode === m.id
+                  ? 'bg-primary-fixed-dim/20 border-primary-fixed-dim text-primary-fixed-dim'
+                  : 'border-transparent text-on-surface-variant hover:text-primary'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

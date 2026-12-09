@@ -1,0 +1,421 @@
+export type AppView =
+  | 'auth'
+  | 'loading'
+  | 'main_menu'
+  | 'category_select'
+  | 'prologue_1986'
+  | 'story_pc'
+  | 'online_mode'
+  | 'car_customizer';
+
+export type StoryTab =
+  | 'home'
+  | 'hq'
+  | 'roster'
+  | 'market'
+  | 'sponsors'
+  | 'inbox'
+  | 'calendar'
+  | 'training';
+
+export type DisciplineId = 'monoplazas' | 'gt' | 'resistencia';
+
+export type DifficultyId = 'simple' | 'desafiante' | 'estresante';
+
+export interface DifficultyConfig {
+  id: DifficultyId;
+  name: string;
+  tagline: string;
+  xpMultiplier: number;
+  baseXpPerRace: number;
+  startBudgetM: number;
+  moralDecayRisk: string;
+  pressPressure: string;
+  sponsorBonus: string;
+  features: string[];
+}
+
+export type DriverTier = 'formativo' | 'novato' | 'pro' | 'elite';
+
+export interface MarketDriver {
+  id: string;
+  name: string;
+  nationality: string;
+  age: number;
+  stars: number;
+  tier: DriverTier;
+  level: number; // OVR 55-98
+  potential: number; // POT 65-99
+  marketPriceM: number;
+  salaryPerRaceM: number;
+  attack: number;
+  defense: number;
+  press: number;
+  pace: number;
+  patience: number; // 0-100
+  specialty: string;
+}
+
+export type DriverImportance = 'PRIMER PILOTO' | 'SEGUNDO PILOTO' | 'RESERVA / DESARROLLO';
+
+export interface HiredDriver extends MarketDriver {
+  racesRemaining: number;
+  contractTotalRaces: number;
+  seasonGoalBonusM: number;
+  importance: DriverImportance;
+}
+
+export type StaffRole = 'race_engineer' | 'tech_engineer' | 'strategist';
+export type StaffImportance = 'JEFE DE ÁREA' | 'ESPECIALISTA TITULAR';
+
+export interface MarketStaff {
+  id: string;
+  name: string;
+  role: StaffRole;
+  roleLabel: string;
+  age: number;
+  stars: number;
+  rating: number;
+  salaryPerRaceM: number;
+  signingFeeM: number;
+  specialty: string;
+  racesRemaining?: number;
+  seasonGoalBonusM?: number;
+  importance?: StaffImportance;
+}
+
+export type HQModuleId =
+  | 'engine'
+  | 'battery'
+  | 'drs'
+  | 'front_wing'
+  | 'rear_wing'
+  | 'reliability'
+  | 'tyres';
+
+export type HQBuildingId =
+  | 'engine'
+  | 'technology'
+  | 'wings'
+  | 'reliability'
+  | 'tyres';
+
+export interface HQModuleState {
+  id: HQModuleId;
+  buildingId: HQBuildingId;
+  name: string;
+  level: number;
+  maxLevel: number;
+  unlocked: boolean;
+  description: string;
+  bonusText: string;
+  upgradeCostM: number;
+}
+
+export type CarPartId =
+  | 'engine'
+  | 'battery'
+  | 'drs'
+  | 'front_wing'
+  | 'rear_wing'
+  | 'chassis';
+
+export interface CarPartState {
+  id: CarPartId;
+  name: string;
+  health: number; // 0-100
+  replaceCostM: number;
+  performanceImpact: string;
+}
+
+export type EmailCategory =
+  | 'inversores'
+  | 'prensa'
+  | 'patrocinadores'
+  | 'ingenieria'
+  | 'mercado';
+
+export type SponsorSlotType = 'race' | 'objective';
+
+export interface SponsorContract {
+  id: string;
+  slotType: SponsorSlotType;
+  brandName: string;
+  tierLabel: string;
+  payPerRaceM: number;
+  objectiveBonusM: number;
+  objectiveLabel: string;
+  targetPos: number;
+  durationRaces: number;
+  racesRemaining: number;
+  minReputation: number;
+}
+
+export interface InboxMessage {
+  id: string;
+  category: EmailCategory;
+  sender: string;
+  subject: string;
+  body: string;
+  timestamp: string;
+  read: boolean;
+  isBankruptcyOffer?: boolean;
+}
+
+export interface CarSetup {
+  aero: number; // 0-100
+  tyrePressure: number; // 18.0 - 25.0 PSI
+  suspension: number; // 0-100
+  gearRatio: number; // 0-100
+}
+
+export interface CircuitSvgSpec {
+  trackPath: string;
+  pitPath: string;
+  drsPaths: string[];
+  bridgeOverlayPath?: string;
+  startLine: { x1: number; y1: number; x2: number; y2: number };
+  direction: 'CW' | 'CCW';
+  directionArrow: { x: number; y: number; angle: number };
+  sectorMarkers: { label: string; x: number; y: number }[];
+  keyCorners: { name: string; x: number; y: number }[];
+}
+
+export interface CircuitSpec {
+  id: string;
+  name: string;
+  country: string;
+  laps: number;
+  distanceKm: string;
+  recordLap: string;
+  baseLapSec: number;
+  characteristics: string;
+  idealSetup: CarSetup;
+  svg: CircuitSvgSpec;
+}
+
+export type WeekendPhase = 'locked' | 'p1' | 'p2' | 'p3' | 'qualy' | 'qualy_done' | 'race';
+
+export interface WeekendState {
+  roundIndex: number;
+  phase: WeekendPhase;
+  currentSetup: CarSetup;
+  p1Score: number | null;
+  p2Score: number | null;
+  p3Score: number | null;
+  gridPosition: number | null;
+  driver2GridPosition: number | null;
+}
+
+export interface CarLivery {
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  number: string;
+  finish: 'mate' | 'brillo' | 'carbono';
+}
+
+export interface AccountState {
+  username: string;
+  teamName?: string;
+  email?: string;
+  xp: number;
+  level: number;
+  onlineWins: number;
+  onlineRaces: number;
+}
+
+export interface GameSettings {
+  audioEnabled: boolean;
+  musicVolume: number;
+  sfxVolume: number;
+  musicSource: 'rock_synth' | 'synth' | 'custom_file';
+  musicTrackUrl: string;
+  quality3D: 'auto' | 'alta' | 'rendimiento';
+  defaultRaceCamera: 'satelite' | 'seguir';
+}
+
+export interface StandingsDriverEntry {
+  id: string;
+  name: string;
+  teamName: string;
+  teamColor: string;
+  isPlayer: boolean;
+  points: number;
+  wins: number;
+  podiums: number;
+}
+
+export interface StandingsTeamEntry {
+  teamName: string;
+  teamColor: string;
+  isPlayer: boolean;
+  points: number;
+  wins: number;
+}
+
+export interface RoundHistoryEntry {
+  roundIndex: number;
+  circuitName: string;
+  winnerName: string;
+  winnerTeam: string;
+  p1Pos: number;
+  p2Pos: number;
+}
+
+export interface StoryState {
+  initialized: boolean;
+  discipline: DisciplineId;
+  seriesTierIndex: number; // 0 = lowest tier, 1 = mid, 2 = top (or up to 3)
+  difficulty: DifficultyId;
+  teamName: string;
+  budgetM: number;
+  moral: number;
+  reputacion: number;
+  fama: number;
+  tabletUnlocked: boolean;
+  bankruptcyOfferAccepted: boolean;
+  hqModules: HQModuleState[];
+  carParts: CarPartState[];
+  simulatorLevel: number;
+  tyreBrandName: string | null;
+  tyreBrandPriceM: number;
+  drivers: HiredDriver[];
+  staff: {
+    race_engineer: MarketStaff | null;
+    tech_engineer: MarketStaff | null;
+    strategist: MarketStaff | null;
+  };
+  rosterUnlockedNotified: boolean;
+  tutorialDismissed: boolean;
+  raceSponsor: SponsorContract | null;
+  objectiveSponsor: SponsorContract | null;
+  sponsorPool: SponsorContract[];
+  emails: InboxMessage[];
+  weekend: WeekendState;
+  standingsPoints: number;
+  racesCompleted: number;
+  seasonsCompleted: number;
+  seasonEndPendingChoice: boolean;
+  driverStandings: StandingsDriverEntry[];
+  teamStandings: StandingsTeamEntry[];
+  roundHistory: RoundHistoryEntry[];
+  bankrupt: boolean;
+  livery: CarLivery;
+}
+
+// =========================================================================
+// MODO ONLINE · LIGAS, COINS, SKINS, HQ 3D Y RANKED INTERNACIONAL
+// =========================================================================
+
+export type TrackSkinId = 'default' | 'galactic' | 'neon_cyber' | 'solar_desert';
+
+export type OnlineRankedTier = 'Learner' | 'Amateur' | 'Professional' | 'King' | 'GOAT';
+
+export type OnlineHQModuleId = 'engine' | 'aero' | 'drs' | 'chassis' | 'market';
+
+export interface OnlineHQModuleState {
+  id: OnlineHQModuleId;
+  name: string;
+  level: number;
+  maxLevel: number;
+  description: string;
+  bonusText: string;
+  upgradeCostM: number;
+}
+
+export interface OnlineMarketDriver {
+  id: string;
+  name: string;
+  nationality: string;
+  age: number;
+  level: number; // 1 a 50 (niveles bajos salen más, sube % con HQ Mercado)
+  priceM: number;
+  salaryPerRaceM: number;
+  pace: number;
+  attack: number;
+  defense: number;
+  consistency: number;
+  specialty: string;
+}
+
+export interface OnlineLeagueMember {
+  id: string;
+  managerName: string;
+  teamName: string;
+  country: string;
+  isPlayer: boolean;
+  points: number;
+  wins: number;
+  podiums: number;
+  fastestLaps: number;
+  racesCompleted: number;
+  teamColor: string;
+}
+
+export interface OnlineLeague {
+  id: string;
+  name: string;
+  description: string;
+  country: string;
+  scheduleTime: string; // HH:MM exacto
+  discipline: DisciplineId;
+  logoUrl: string; // 300x300 dataUrl o SVG local
+  creatorName: string;
+  inviteCode: string;
+  isPublic: boolean;
+  roundNumber: number;
+  totalRounds: number;
+  nextCircuitId: string;
+  members: OnlineLeagueMember[];
+  lastRaceDayStamp?: string;
+}
+
+export interface OnlineSponsorOffer {
+  id: string;
+  brandName: string;
+  requirementLabel: string;
+  targetPos: number;
+  rewardCoins: number;
+  rewardMoneyM: number;
+  minOnlineLevel: number;
+}
+
+export interface RankedServerPlayer {
+  id: string;
+  managerName: string;
+  teamName: string;
+  country: string;
+  tier: OnlineRankedTier;
+  weeklyWins: number;
+  weeklyPoints: number;
+  weeklyRaces: number;
+  fairnessScore: number; // Normalizado para equilibrar ligas de distinto horario
+  isPlayer: boolean;
+}
+
+export interface OnlineProfileState {
+  onlineLevel: number; // 1 a 50
+  onlineXp: number;
+  coins: number;
+  onlineBudgetM: number;
+  onlineFama: number;
+  leaguesCreatedCount: number; // 1ª cuesta 5M, las siguientes 15M
+  activeLeagueId: string | null;
+  joinedLeagueIds: string[];
+  ownedTrackSkins: TrackSkinId[];
+  equippedTrackSkin: TrackSkinId;
+  hqModules: OnlineHQModuleState[];
+  drivers: OnlineMarketDriver[];
+  marketPool: OnlineMarketDriver[];
+  activeSponsorId: string | null;
+  sponsorProgressRaces: number;
+  rankedTier: OnlineRankedTier;
+  weeklyWins: number;
+  weeklyPoints: number;
+  weeklyRaces: number;
+  lastCycleClaimAt: number;
+  cycleDurationDays: number;
+  rankedCycleEndsAt: number;
+}
+

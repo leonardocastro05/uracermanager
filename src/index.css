@@ -1,0 +1,253 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-outline: #849494;
+  --color-on-tertiary-fixed-variant: #544600;
+  --color-secondary-fixed: #ffdad4;
+  --color-primary-container: #00f7ff;
+  --color-secondary-fixed-dim: #ffb4a8;
+  --color-on-secondary-container: #fff1ef;
+  --color-on-secondary: #680200;
+  --color-tertiary-fixed-dim: #e9c400;
+  --color-on-error-container: #ffdad6;
+  --color-surface-variant: #34343f;
+  --color-secondary: #ffb4a8;
+  --color-on-tertiary: #3a3000;
+  --color-on-primary: #003739;
+  --color-primary-fixed: #54f8ff;
+  --color-surface: #12121d;
+  --color-surface-dim: #12121d;
+  --color-surface-tint: #00dce3;
+  --color-on-tertiary-fixed: #221b00;
+  --color-primary: #efffff;
+  --color-on-primary-fixed: #002021;
+  --color-surface-container-low: #1b1b25;
+  --color-on-background: #e4e1f0;
+  --color-tertiary-container: #ffdd50;
+  --color-inverse-primary: #00696d;
+  --color-on-surface: #e4e1f0;
+  --color-on-secondary-fixed: #410100;
+  --color-surface-container-highest: #34343f;
+  --color-on-surface-variant: #b9caca;
+  --color-on-error: #690005;
+  --color-secondary-container: #e00600;
+  --color-surface-bright: #393844;
+  --color-inverse-surface: #e4e1f0;
+  --color-tertiary: #fffaf9;
+  --color-outline-variant: #3a4a4a;
+  --color-error-container: #93000a;
+  --color-surface-container: #1f1f29;
+  --color-surface-container-lowest: #0d0d17;
+  --color-surface-container-high: #292934;
+  --color-on-primary-fixed-variant: #004f52;
+  --color-primary-fixed-dim: #00dce3;
+  --color-on-tertiary-container: #746100;
+  --color-on-primary-container: #006d71;
+  --color-tertiary-fixed: #ffe16d;
+  --color-background: #12121d;
+  --color-error: #ffb4ab;
+  --color-inverse-on-surface: #302f3b;
+  --color-on-secondary-fixed-variant: #930300;
+
+  --font-display: "Orbitron", sans-serif;
+  --font-body: "Rajdhani", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  --spacing-margin-mobile: 16px;
+  --spacing-margin-desktop: 40px;
+  --spacing-panel-gap: 12px;
+  --spacing-gutter: 20px;
+}
+
+@layer base {
+  html {
+    background-color: #0d0d17;
+    color: #e4e1f0;
+    font-family: "Rajdhani", sans-serif;
+  }
+
+  body {
+    background-color: #12121d;
+    color: #e4e1f0;
+    overflow-x: hidden;
+    font-family: "Rajdhani", sans-serif;
+  }
+
+  button,
+  a,
+  select,
+  input {
+    outline-offset: 2px;
+  }
+}
+
+.font-display-lg {
+  font-family: "Orbitron", sans-serif;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.font-headline-md {
+  font-family: "Orbitron", sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.font-label-caps {
+  font-family: "Orbitron", sans-serif;
+  font-size: 11px;
+  line-height: 1.1;
+  letter-spacing: 0.14em;
+  font-weight: 700;
+}
+
+.font-stat-xl {
+  font-family: "Orbitron", sans-serif;
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-data-mono {
+  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-body-base {
+  font-family: "Rajdhani", sans-serif;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.font-body-bold {
+  font-family: "Rajdhani", sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.glass-panel {
+  background: rgba(21, 23, 38, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tech-glow:hover {
+  box-shadow: 0 0 18px rgba(0, 247, 255, 0.16);
+  border-color: rgba(0, 220, 227, 0.6);
+}
+
+.neon-border-cyan:hover {
+  border-color: rgba(0, 247, 255, 0.65);
+  box-shadow: 0 0 16px rgba(0, 247, 255, 0.16);
+}
+
+.neon-border-red:hover {
+  border-color: rgba(255, 180, 168, 0.65);
+  box-shadow: 0 0 16px rgba(255, 180, 168, 0.16);
+}
+
+.telemetry-bar-bg {
+  background: rgba(255, 255, 255, 0.06);
+  height: 4px;
+  overflow: hidden;
+}
+
+.telemetry-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00dce3 0%, #00f7ff 100%);
+  transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.telemetry-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.scanline {
+  width: 100%;
+  height: 90px;
+  z-index: 10;
+  pointer-events: none;
+  background: linear-gradient(
+    0deg,
+    rgba(0, 247, 255, 0) 0%,
+    rgba(0, 247, 255, 0.06) 50%,
+    rgba(0, 247, 255, 0) 100%
+  );
+  position: absolute;
+  bottom: 100%;
+  animation: scan 7s linear infinite;
+}
+
+@keyframes scan {
+  0% {
+    transform: translateY(0);
+    bottom: 100%;
+  }
+  100% {
+    bottom: -90px;
+  }
+}
+
+input[type="range"].telemetry-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.1);
+  height: 4px;
+  border-radius: 0;
+}
+
+input[type="range"].telemetry-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  width: 8px;
+  background: #00f7ff;
+  cursor: pointer;
+  border-radius: 0;
+  box-shadow: 0 0 8px rgba(0, 247, 255, 0.6);
+}
+
+input[type="range"].telemetry-range::-moz-range-thumb {
+  height: 16px;
+  width: 8px;
+  background: #00f7ff;
+  cursor: pointer;
+  border: 0;
+  border-radius: 0;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(0, 220, 227, 0.45);
+}
+
+.material-symbols-outlined {
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  user-select: none;
+}
+
+.material-symbols-filled {
+  font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scanline {
+    animation: none;
+    display: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

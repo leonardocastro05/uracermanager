@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Paddock Command - Race Strategy</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&amp;family=Rajdhani:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "outline": "#849494",
+                    "on-tertiary-fixed-variant": "#544600",
+                    "secondary-fixed": "#ffdad4",
+                    "primary-container": "#00f7ff",
+                    "secondary-fixed-dim": "#ffb4a8",
+                    "on-secondary-container": "#fff1ef",
+                    "on-secondary": "#680200",
+                    "tertiary-fixed-dim": "#e9c400",
+                    "on-error-container": "#ffdad6",
+                    "surface-variant": "#34343f",
+                    "secondary": "#ffb4a8",
+                    "on-tertiary": "#3a3000",
+                    "on-primary": "#003739",
+                    "primary-fixed": "#54f8ff",
+                    "surface": "#12121d",
+                    "surface-dim": "#12121d",
+                    "surface-tint": "#00dce3",
+                    "on-tertiary-fixed": "#221b00",
+                    "primary": "#efffff",
+                    "on-primary-fixed": "#002021",
+                    "surface-container-low": "#1b1b25",
+                    "on-background": "#e4e1f0",
+                    "tertiary-container": "#ffdd50",
+                    "inverse-primary": "#00696d",
+                    "on-surface": "#e4e1f0",
+                    "on-secondary-fixed": "#410100",
+                    "surface-container-highest": "#34343f",
+                    "on-surface-variant": "#b9caca",
+                    "on-error": "#690005",
+                    "secondary-container": "#e00600",
+                    "surface-bright": "#393844",
+                    "inverse-surface": "#e4e1f0",
+                    "tertiary": "#fffaf9",
+                    "outline-variant": "#3a4a4a",
+                    "error-container": "#93000a",
+                    "surface-container": "#1f1f29",
+                    "surface-container-lowest": "#0d0d17",
+                    "surface-container-high": "#292934",
+                    "on-primary-fixed-variant": "#004f52",
+                    "primary-fixed-dim": "#00dce3",
+                    "on-tertiary-container": "#746100",
+                    "on-primary-container": "#006d71",
+                    "tertiary-fixed": "#ffe16d",
+                    "background": "#12121d",
+                    "error": "#ffb4ab",
+                    "inverse-on-surface": "#302f3b",
+                    "on-secondary-fixed-variant": "#930300"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.125rem",
+                    "lg": "0.25rem",
+                    "xl": "0.5rem",
+                    "full": "0.75rem"
+            },
+            "spacing": {
+                    "margin-mobile": "16px",
+                    "margin-desktop": "40px",
+                    "panel-gap": "12px",
+                    "unit": "4px",
+                    "gutter": "20px"
+            },
+            "fontFamily": {
+                    "body-base": ["Rajdhani"],
+                    "display-lg": ["Orbitron"],
+                    "headline-md": ["Orbitron"],
+                    "body-bold": ["Rajdhani"],
+                    "data-mono": ["JetBrains Mono"],
+                    "label-caps": ["Orbitron"],
+                    "stat-xl": ["Orbitron"]
+            },
+            "fontSize": {
+                    "body-base": ["16px", {"lineHeight": "1.5", "letterSpacing": "0.5px", "fontWeight": "500"}],
+                    "display-lg": ["48px", {"lineHeight": "1.1", "letterSpacing": "4px", "fontWeight": "900"}],
+                    "headline-md": ["24px", {"lineHeight": "1.2", "letterSpacing": "2px", "fontWeight": "700"}],
+                    "body-bold": ["16px", {"lineHeight": "1.5", "letterSpacing": "0.5px", "fontWeight": "700"}],
+                    "data-mono": ["14px", {"lineHeight": "1.2", "letterSpacing": "0px", "fontWeight": "500"}],
+                    "label-caps": ["11px", {"lineHeight": "1.0", "letterSpacing": "2px", "fontWeight": "700"}],
+                    "stat-xl": ["32px", {"lineHeight": "1.0", "letterSpacing": "1px", "fontWeight": "900"}]
+            }
+          },
+        },
+      }
+    </script>
+<style>
+        body {
+            background-color: #0A0A14;
+            color: #e4e1f0;
+            overflow-x: hidden;
+        }
+        .glass-panel {
+            background: rgba(15, 20, 40, 0.95);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .neon-border-cyan:hover {
+            border-color: #00f7ff;
+            box-shadow: 0 0 15px rgba(0, 247, 255, 0.2);
+        }
+        .telemetry-grid {
+            background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            background: rgba(255, 255, 255, 0.1);
+            height: 4px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 8px;
+            background: #00f7ff;
+            cursor: pointer;
+            border-radius: 0;
+        }
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+    </style>
+</head>
+<body class="font-body-base telemetry-grid">
+<!-- TopNavBar -->
+<nav class="bg-surface/95 dark:bg-surface/95 backdrop-blur-xl border-b border-outline-variant/30 shadow-[0_0_15px_rgba(0,247,255,0.1)] fixed top-0 w-full z-50 flex justify-between items-center px-margin-desktop h-16 w-full">
+<div class="flex items-center gap-4">
+<span class="font-display-lg text-headline-md tracking-widest text-primary dark:text-primary-fixed-dim">PADDOCK COMMAND</span>
+</div>
+<div class="flex items-center gap-8">
+<div class="flex items-center gap-6">
+<span class="font-label-caps text-label-caps text-on-surface-variant hover:text-primary transition-colors cursor-pointer">LIVE FEED</span>
+<span class="font-label-caps text-label-caps text-primary dark:text-primary-fixed-dim font-bold border-b-2 border-primary">Race Strategy</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant hover:text-primary transition-colors cursor-pointer">TELEMETRY</span>
+</div>
+<div class="flex items-center gap-4 border-l border-outline-variant/30 pl-6">
+<span class="material-symbols-outlined text-primary" data-icon="account_balance_wallet">account_balance_wallet</span>
+<span class="material-symbols-outlined text-primary" data-icon="trophy">trophy</span>
+<span class="material-symbols-outlined text-primary" data-icon="calendar_today">calendar_today</span>
+</div>
+</div>
+</nav>
+<!-- SideNavBar -->
+<aside class="bg-surface-container-low/95 dark:bg-surface-container-low/95 backdrop-blur-2xl border-r border-outline-variant/20 fixed left-0 top-0 h-full w-64 z-40 flex flex-col pt-20 pb-8 h-full">
+<div class="px-6 mb-8">
+<div class="font-headline-md text-headline-md text-secondary dark:text-secondary mb-1">STRATEGY HUB</div>
+<div class="font-label-caps text-[10px] tracking-widest text-on-surface-variant">PIT WALL ALPHA-1</div>
+</div>
+<nav class="flex-1 space-y-1">
+<div class="flex items-center gap-4 px-6 py-4 text-on-surface-variant hover:bg-surface-variant/50 transition-all cursor-pointer border-l-4 border-transparent">
+<span class="material-symbols-outlined" data-icon="dashboard">dashboard</span>
+<span class="font-label-caps text-label-caps">Dashboard</span>
+</div>
+<div class="flex items-center gap-4 px-6 py-4 text-on-surface-variant hover:bg-surface-variant/50 transition-all cursor-pointer border-l-4 border-transparent">
+<span class="material-symbols-outlined" data-icon="precision_manufacturing">precision_manufacturing</span>
+<span class="font-label-caps text-label-caps">Technical Center</span>
+</div>
+<div class="flex items-center gap-4 px-6 py-4 text-on-surface-variant hover:bg-surface-variant/50 transition-all cursor-pointer border-l-4 border-transparent">
+<span class="material-symbols-outlined" data-icon="groups">groups</span>
+<span class="font-label-caps text-label-caps">Staff Management</span>
+</div>
+<div class="flex items-center gap-4 px-6 py-4 text-primary dark:text-primary-fixed-dim border-l-4 border-primary dark:border-primary-fixed-dim bg-primary/10 transition-all cursor-pointer">
+<span class="material-symbols-outlined" data-icon="query_stats">query_stats</span>
+<span class="font-label-caps text-label-caps">Race Strategy</span>
+</div>
+</nav>
+<div class="px-6 mt-auto">
+<button class="w-full bg-secondary-container text-on-secondary-container font-label-caps py-3 tracking-[3px] active:scale-95 transition-transform duration-200">
+                INITIATE SESSION
+            </button>
+<div class="mt-6 flex flex-col gap-4">
+<div class="flex items-center gap-3 text-on-surface-variant hover:text-primary transition-colors cursor-pointer">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="font-label-caps text-label-caps">Settings</span>
+</div>
+<div class="flex items-center gap-3 text-on-surface-variant hover:text-primary transition-colors cursor-pointer">
+<span class="material-symbols-outlined" data-icon="terminal">terminal</span>
+<span class="font-label-caps text-label-caps">Telemetry Log</span>
+</div>
+</div>
+</div>
+</aside>
+<!-- Main Content Canvas -->
+<main class="ml-64 pt-24 px-margin-desktop pb-12">
+<div class="grid grid-cols-12 gap-gutter max-w-[1400px] mx-auto">
+<!-- Left Column: Strategy Builder & Fuel -->
+<div class="col-span-12 lg:col-span-4 space-y-gutter">
+<!-- Pit Stop Strategy -->
+<section class="glass-panel p-6">
+<h2 class="font-headline-md text-headline-md text-primary mb-6 flex items-center gap-2">
+<span class="material-symbols-outlined" data-icon="settings_suggest">settings_suggest</span>
+                        PIT STRATEGY
+                    </h2>
+<div class="space-y-6">
+<div>
+<label class="font-label-caps text-label-caps text-on-surface-variant block mb-3 uppercase">Tire Allocation</label>
+<div class="grid grid-cols-3 gap-2">
+<button class="border border-secondary-container/50 bg-secondary-container/10 p-3 flex flex-col items-center gap-1 hover:bg-secondary-container/20 transition-colors">
+<span class="w-8 h-8 rounded-full border-4 border-secondary-container flex items-center justify-center text-[10px] font-bold">S</span>
+<span class="font-label-caps text-[10px]">SOFT</span>
+</button>
+<button class="border border-tertiary-container/50 bg-tertiary-container/5 p-3 flex flex-col items-center gap-1 hover:bg-tertiary-container/20 transition-colors">
+<span class="w-8 h-8 rounded-full border-4 border-tertiary-container flex items-center justify-center text-[10px] font-bold">M</span>
+<span class="font-label-caps text-[10px]">MEDIUM</span>
+</button>
+<button class="border border-outline/50 bg-surface-variant/50 p-3 flex flex-col items-center gap-1 hover:bg-outline/20 transition-colors">
+<span class="w-8 h-8 rounded-full border-4 border-outline flex items-center justify-center text-[10px] font-bold">H</span>
+<span class="font-label-caps text-[10px]">HARD</span>
+</button>
+</div>
+</div>
+<div>
+<label class="font-label-caps text-label-caps text-on-surface-variant block mb-3 uppercase">Stint Estimator</label>
+<div class="flex items-center justify-between mb-2">
+<span class="font-data-mono text-data-mono">LAPS: 1 - 18</span>
+<span class="font-data-mono text-data-mono text-primary">DEGRADATION: 1.4%/lap</span>
+</div>
+<div class="h-2 bg-surface-container-highest w-full flex">
+<div class="h-full bg-secondary-container w-[35%]"></div>
+<div class="h-full bg-tertiary-container w-[40%]"></div>
+<div class="h-full bg-outline w-[25%]"></div>
+</div>
+</div>
+</div>
+</section>
+<!-- Fuel & Engine Mapping -->
+<section class="glass-panel p-6">
+<h2 class="font-headline-md text-headline-md text-primary mb-6 flex items-center gap-2">
+<span class="material-symbols-outlined" data-icon="gas_meter">gas_meter</span>
+                        ENERGY MGMT
+                    </h2>
+<div class="space-y-8">
+<div>
+<div class="flex justify-between items-end mb-2">
+<label class="font-label-caps text-label-caps text-on-surface-variant uppercase">Initial Fuel Load</label>
+<span class="font-stat-xl text-stat-xl text-primary">104.2<span class="text-sm ml-1 text-on-surface-variant">KG</span></span>
+</div>
+<input class="w-full" max="110" min="80" type="range" value="104"/>
+<div class="flex justify-between mt-1 text-[10px] font-data-mono text-on-surface-variant/50">
+<span>80 KG (MIN)</span>
+<span>110 KG (MAX)</span>
+</div>
+</div>
+<div class="space-y-3">
+<label class="font-label-caps text-label-caps text-on-surface-variant block uppercase">Engine Map</label>
+<div class="grid grid-cols-1 gap-2">
+<button class="flex items-center justify-between p-3 border border-primary/20 bg-primary/5 hover:bg-primary/10 transition-colors">
+<span class="font-label-caps">MODE 1: MAX ATTACK</span>
+<span class="material-symbols-outlined text-secondary" data-icon="bolt">bolt</span>
+</button>
+<button class="flex items-center justify-between p-3 border border-outline/20 bg-surface-container-highest/50">
+<span class="font-label-caps">MODE 2: BALANCED</span>
+<span class="material-symbols-outlined text-tertiary-container" data-icon="balance">balance</span>
+</button>
+<button class="flex items-center justify-between p-3 border border-outline/20 bg-surface-container-highest/50">
+<span class="font-label-caps">MODE 3: CONSERVE</span>
+<span class="material-symbols-outlined text-outline" data-icon="leafy_green">dual_screen</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+</div>
+<!-- Center Column: Track Map & Visuals -->
+<div class="col-span-12 lg:col-span-8 space-y-gutter">
+<!-- Track Map Card -->
+<section class="glass-panel relative overflow-hidden h-[500px]">
+<div class="absolute inset-0 z-0">
+<img class="w-full h-full object-cover opacity-20" data-alt="A futuristic topographical architectural plan of a Formula 1 racing circuit, rendered as a glowing neon blueprint with circuit lines in cyan and sector zones in racing red. The map is viewed from a high-angle satellite perspective over a dark, technical carbon fiber background. The mood is high-performance, analytical, and professional, fitting a top-tier racing simulation dashboard." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAIwz7DEAc42cWO2W6hTu-I5cHjvpfD3cgUdCc6zWguXXH3GV_rXfAfmMZqGHBkU6A1NNMPordd91QtS5qTcLHYwuYFNRKATDkY-g0CMDsh1UKKBUevNeAdhCvBVEcnj88iXAux6zxlRT4INzQ6V1nEu9DCEJ5T3eyRzmf0eBN0oCXpoHBDDK2wr8s9hdOPmIZ0NzVCHB-rzDtheOjCuIecmNs6oJ_9j01uSBRy0UnwHD8svBmZvp9lXLylhiGCu1qcpNaqQ37i6cB3"/>
+</div>
+<!-- Sector Overlays -->
+<div class="absolute inset-0 z-10 p-8 flex flex-col justify-between">
+<div class="flex justify-between items-start">
+<div>
+<h1 class="font-display-lg text-display-lg text-primary leading-none">MONZA GP</h1>
+<p class="font-label-caps text-on-surface-variant tracking-[4px]">AUTODROMO NAZIONALE MONZA</p>
+</div>
+<div class="bg-surface/80 p-4 border border-outline-variant/30 backdrop-blur-md">
+<div class="font-label-caps text-[10px] text-on-surface-variant mb-2">RECORD LAP</div>
+<div class="font-data-mono text-2xl text-secondary">1:18.887</div>
+<div class="font-label-caps text-[10px] text-on-surface-variant mt-1 text-right">L. HAMILTON (2020)</div>
+</div>
+</div>
+<div class="grid grid-cols-3 gap-4">
+<div class="bg-surface/80 p-3 border-l-4 border-primary backdrop-blur-sm">
+<div class="font-label-caps text-[10px]">SECTOR 1</div>
+<div class="font-data-mono text-xl">26.4s</div>
+</div>
+<div class="bg-surface/80 p-3 border-l-4 border-tertiary-container backdrop-blur-sm">
+<div class="font-label-caps text-[10px]">SECTOR 2</div>
+<div class="font-data-mono text-xl">27.1s</div>
+</div>
+<div class="bg-surface/80 p-3 border-l-4 border-secondary-container backdrop-blur-sm">
+<div class="font-label-caps text-[10px]">SECTOR 3</div>
+<div class="font-data-mono text-xl">25.3s</div>
+</div>
+</div>
+</div>
+</section>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-gutter">
+<!-- Weather Forecast -->
+<section class="glass-panel p-6">
+<h2 class="font-headline-md text-headline-md text-primary mb-6 flex items-center gap-2">
+<span class="material-symbols-outlined" data-icon="cloudy_snowing">cloudy_snowing</span>
+                            ENVIRONMENT
+                        </h2>
+<div class="grid grid-cols-2 gap-6">
+<div class="space-y-1">
+<div class="font-label-caps text-[10px] text-on-surface-variant uppercase">Track Temp</div>
+<div class="font-stat-xl text-stat-xl text-tertiary-container">42°C</div>
+</div>
+<div class="space-y-1 text-right">
+<div class="font-label-caps text-[10px] text-on-surface-variant uppercase">Rain Prob</div>
+<div class="font-stat-xl text-stat-xl text-secondary">15%</div>
+</div>
+<div class="col-span-2 space-y-2 pt-2 border-t border-outline-variant/20">
+<div class="flex justify-between font-label-caps text-[10px]">
+<span>FORECAST: OVERCAST</span>
+<span>WIND: 12KM/H NW</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest flex">
+<div class="h-full bg-primary/20 w-1/4 border-r border-primary/50"></div>
+<div class="h-full bg-primary/40 w-1/4 border-r border-primary/50"></div>
+<div class="h-full bg-primary/20 w-1/4 border-r border-primary/50"></div>
+<div class="h-full bg-primary/60 w-1/4"></div>
+</div>
+<div class="flex justify-between font-data-mono text-[10px] text-on-surface-variant/50">
+<span>T-60M</span>
+<span>T-30M</span>
+<span>START</span>
+<span>T+30M</span>
+</div>
+</div>
+</div>
+</section>
+<!-- CTA & Final Strategy -->
+<div class="flex flex-col gap-gutter">
+<section class="glass-panel p-6 flex-1 flex flex-col justify-center border-2 border-primary/30">
+<div class="mb-6 text-center">
+<div class="font-label-caps text-[10px] text-on-surface-variant mb-1">STRATEGY CONFIRMATION</div>
+<div class="font-headline-md text-headline-md text-primary">ONE-STOP OPTIMAL</div>
+</div>
+<button class="group relative w-full bg-gradient-to-r from-secondary-container to-[#680200] py-6 overflow-hidden transition-all duration-300 hover:shadow-[0_0_30px_rgba(224,6,0,0.4)] active:scale-95">
+<div class="relative z-10 flex items-center justify-center gap-4">
+<span class="font-display-lg text-2xl tracking-[6px] text-on-primary">READY TO RACE</span>
+<span class="material-symbols-outlined text-on-primary group-hover:translate-x-2 transition-transform" data-icon="sports_score">sports_score</span>
+</div>
+<div class="absolute top-0 -left-full w-full h-full bg-white/10 skew-x-[-20deg] group-hover:left-full transition-all duration-700"></div>
+</button>
+</section>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Background Decoration -->
+<div class="fixed top-0 left-0 w-full h-full pointer-events-none opacity-20 z-[-1]">
+
+</div>
+<!-- Data Telemetry Footer -->
+<footer class="fixed bottom-0 w-full h-8 bg-surface-container-lowest border-t border-outline-variant/20 px-8 flex items-center justify-between z-50">
+<div class="flex gap-8">
+<div class="flex items-center gap-2">
+<div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+<span class="font-data-mono text-[10px] text-on-surface-variant uppercase">System: Operational</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="font-data-mono text-[10px] text-on-surface-variant uppercase">Sync: 12.4ms</span>
+</div>
+</div>
+<div class="flex gap-8">
+<span class="font-data-mono text-[10px] text-on-surface-variant">NODE: 0x442-PITWALL</span>
+<span class="font-data-mono text-[10px] text-primary" id="digital-clock">14:28:44:02</span>
+</div>
+</footer>
+<script>
+        // Micro-interaction for digital clock
+        function updateClock() {
+            const now = new Date();
+            const timeString = now.getHours().toString().padStart(2, '0') + ":" + 
+                               now.getMinutes().toString().padStart(2, '0') + ":" + 
+                               now.getSeconds().toString().padStart(2, '0') + ":" + 
+                               Math.floor(Math.random() * 99).toString().padStart(2, '0');
+            document.getElementById('digital-clock').textContent = timeString;
+        }
+        setInterval(updateClock, 100);
+
+        // Simulated interactions
+        document.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                // Subtle feedback for buttons
+                btn.style.opacity = '0.7';
+                setTimeout(() => btn.style.opacity = '1', 100);
+            });
+        });
+    </script>
+</body></html>

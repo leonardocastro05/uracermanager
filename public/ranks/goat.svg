@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <polygon points="32,3 59,17 59,47 32,61 5,47 5,17" fill="#090d16" stroke="#fde047" stroke-width="3.5"/>
+  <!-- Cabra estilizada dorada -->
+  <path d="M19 22 C13 14, 21 11, 26 20 L38 20 C43 11, 51 14, 45 22 L47 30 L40 44 L36 51 L28 51 L24 44 L17 30 Z" fill="#facc15" stroke="#fffbeb" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="24,29 28,31 24,33" fill="#090d16"/>
+  <polygon points="40,29 36,31 40,33" fill="#090d16"/>
+  <path d="M29 44 L32 54 L35 44 Z" fill="#fef08a"/>
+</svg>

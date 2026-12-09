@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>PADDOCK COMMAND | STAFF MANAGEMENT</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&amp;family=Rajdhani:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<style>
+        body {
+            background-color: #0A0A14;
+            color: #e4e1f0;
+            overflow-x: hidden;
+        }
+        .glass-panel {
+            background: rgba(15, 20, 40, 0.95);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .neon-border-cyan:hover {
+            border-color: #00f7ff;
+            box-shadow: 0 0 15px rgba(0, 247, 255, 0.2);
+        }
+        .neon-border-red:hover {
+            border-color: #ffb4a8;
+            box-shadow: 0 0 15px rgba(255, 180, 168, 0.2);
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #00dce3;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 20px;
+        }
+        .rarity-gold { border-top: 4px solid #ffe16d; }
+        .rarity-purple { border-top: 4px solid #e9c400; }
+        .rarity-blue { border-top: 4px solid #00f7ff; }
+    </style>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "outline": "#849494",
+                        "on-tertiary-fixed-variant": "#544600",
+                        "secondary-fixed": "#ffdad4",
+                        "primary-container": "#00f7ff",
+                        "secondary-fixed-dim": "#ffb4a8",
+                        "on-secondary-container": "#fff1ef",
+                        "on-secondary": "#680200",
+                        "tertiary-fixed-dim": "#e9c400",
+                        "on-error-container": "#ffdad6",
+                        "surface-variant": "#34343f",
+                        "secondary": "#ffb4a8",
+                        "on-tertiary": "#3a3000",
+                        "on-primary": "#003739",
+                        "primary-fixed": "#54f8ff",
+                        "surface": "#12121d",
+                        "surface-dim": "#12121d",
+                        "surface-tint": "#00dce3",
+                        "on-tertiary-fixed": "#221b00",
+                        "primary": "#efffff",
+                        "on-primary-fixed": "#002021",
+                        "surface-container-low": "#1b1b25",
+                        "on-background": "#e4e1f0",
+                        "tertiary-container": "#ffdd50",
+                        "inverse-primary": "#00696d",
+                        "on-surface": "#e4e1f0",
+                        "on-secondary-fixed": "#410100",
+                        "surface-container-highest": "#34343f",
+                        "on-surface-variant": "#b9caca",
+                        "on-error": "#690005",
+                        "secondary-container": "#e00600",
+                        "surface-bright": "#393844",
+                        "inverse-surface": "#e4e1f0",
+                        "tertiary": "#fffaf9",
+                        "outline-variant": "#3a4a4a",
+                        "error-container": "#93000a",
+                        "surface-container": "#1f1f29",
+                        "surface-container-lowest": "#0d0d17",
+                        "surface-container-high": "#292934",
+                        "on-primary-fixed-variant": "#004f52",
+                        "primary-fixed-dim": "#00dce3",
+                        "on-tertiary-container": "#746100",
+                        "on-primary-container": "#006d71",
+                        "tertiary-fixed": "#ffe16d",
+                        "background": "#12121d",
+                        "error": "#ffb4ab",
+                        "inverse-on-surface": "#302f3b",
+                        "on-secondary-fixed-variant": "#930300"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "margin-mobile": "16px",
+                        "margin-desktop": "40px",
+                        "panel-gap": "12px",
+                        "unit": "4px",
+                        "gutter": "20px"
+                    },
+                    "fontFamily": {
+                        "body-base": ["Rajdhani"],
+                        "display-lg": ["Orbitron"],
+                        "headline-md": ["Orbitron"],
+                        "body-bold": ["Rajdhani"],
+                        "data-mono": ["JetBrains Mono"],
+                        "label-caps": ["Orbitron"],
+                        "stat-xl": ["Orbitron"]
+                    },
+                    "fontSize": {
+                        "body-base": ["16px", {"lineHeight": "1.5", "letterSpacing": "0.5px", "fontWeight": "500"}],
+                        "display-lg": ["48px", {"lineHeight": "1.1", "letterSpacing": "4px", "fontWeight": "900"}],
+                        "headline-md": ["24px", {"lineHeight": "1.2", "letterSpacing": "2px", "fontWeight": "700"}],
+                        "body-bold": ["16px", {"lineHeight": "1.5", "letterSpacing": "0.5px", "fontWeight": "700"}],
+                        "data-mono": ["14px", {"lineHeight": "1.2", "letterSpacing": "0px", "fontWeight": "500"}],
+                        "label-caps": ["11px", {"lineHeight": "1.0", "letterSpacing": "2px", "fontWeight": "700"}],
+                        "stat-xl": ["32px", {"lineHeight": "1.0", "letterSpacing": "1px", "fontWeight": "900"}]
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="custom-scrollbar">
+<!-- Background Decoration -->
+<div class="fixed inset-0 pointer-events-none z-0">
+
+<div class="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(0,217,227,0.05),transparent_70%)]"></div>
+</div>
+<!-- TopNavBar -->
+<nav class="fixed top-0 w-full z-50 flex justify-between items-center px-margin-desktop h-16 bg-surface/95 dark:bg-surface/95 backdrop-blur-xl border-b border-outline-variant/30 shadow-[0_0_15px_rgba(0,247,255,0.1)]">
+<div class="flex items-center gap-4">
+<span class="font-display-lg text-headline-md tracking-widest text-primary dark:text-primary-fixed-dim">PADDOCK COMMAND</span>
+</div>
+<div class="flex items-center gap-6">
+<div class="flex gap-4 items-center">
+<span class="material-symbols-outlined text-on-surface-variant">account_balance_wallet</span>
+<span class="font-data-mono text-primary">$42.8M</span>
+</div>
+<div class="flex gap-2">
+<button class="material-symbols-outlined text-primary dark:text-primary-fixed-dim p-2 hover:bg-white/5 transition-all">trophy</button>
+<button class="material-symbols-outlined text-primary dark:text-primary-fixed-dim p-2 hover:bg-white/5 transition-all">calendar_today</button>
+</div>
+</div>
+</nav>
+<!-- SideNavBar -->
+<aside class="fixed left-0 top-0 h-full w-64 z-40 bg-surface-container-low/95 dark:bg-surface-container-low/95 backdrop-blur-2xl border-r border-outline-variant/20 flex flex-col pt-20 pb-8 hidden md:flex">
+<div class="px-6 mb-8">
+<h2 class="font-headline-md text-headline-md text-secondary dark:text-secondary">STRATEGY HUB</h2>
+<p class="font-label-caps text-label-caps text-on-surface-variant opacity-60">PIT WALL ALPHA-1</p>
+</div>
+<div class="flex-grow space-y-1">
+<a class="flex items-center gap-4 px-6 py-3 transition-all duration-300 ease-in-out text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant/50 hover:border-l-4 hover:border-primary/50" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+<span class="font-label-caps text-label-caps">Dashboard</span>
+</a>
+<a class="flex items-center gap-4 px-6 py-3 transition-all duration-300 ease-in-out text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant/50 hover:border-l-4 hover:border-primary/50" href="#">
+<span class="material-symbols-outlined">precision_manufacturing</span>
+<span class="font-label-caps text-label-caps">Technical Center</span>
+</a>
+<a class="flex items-center gap-4 px-6 py-3 transition-all duration-300 ease-in-out text-primary dark:text-primary-fixed-dim border-l-4 border-primary dark:border-primary-fixed-dim bg-primary/10" href="#">
+<span class="material-symbols-outlined">groups</span>
+<span class="font-label-caps text-label-caps">Staff Management</span>
+</a>
+<a class="flex items-center gap-4 px-6 py-3 transition-all duration-300 ease-in-out text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant/50 hover:border-l-4 hover:border-primary/50" href="#">
+<span class="material-symbols-outlined">query_stats</span>
+<span class="font-label-caps text-label-caps">Race Strategy</span>
+</a>
+</div>
+<div class="px-6 mt-auto space-y-4">
+<button class="w-full py-3 bg-secondary-container text-on-secondary-container font-label-caps text-label-caps tracking-widest hover:brightness-110 active:scale-95 duration-200">
+                INITIATE SESSION
+            </button>
+<div class="space-y-1 pt-4 border-t border-outline-variant/20">
+<a class="flex items-center gap-4 py-2 text-on-surface-variant font-label-caps text-label-caps hover:text-primary transition-colors" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span>Settings</span>
+</a>
+<a class="flex items-center gap-4 py-2 text-on-surface-variant font-label-caps text-label-caps hover:text-primary transition-colors" href="#">
+<span class="material-symbols-outlined">terminal</span>
+<span>Telemetry Log</span>
+</a>
+</div>
+</div>
+</aside>
+<!-- Main Canvas -->
+<main class="md:ml-64 pt-20 px-6 md:px-margin-desktop pb-12 relative z-10">
+<!-- Header & Section Toggle -->
+<header class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+<div>
+<h1 class="font-display-lg text-display-lg text-primary uppercase">Staff Registry</h1>
+<p class="font-body-base text-body-base text-on-surface-variant max-w-xl">Optimize your human capital. Monitor athlete performance data, recruit world-class engineering talent, and synchronize team training cycles for maximum aerodynamic efficiency.</p>
+</div>
+<div class="flex bg-surface-container-low p-1 rounded-lg border border-outline-variant/30">
+<button class="px-6 py-2 bg-primary/20 text-primary-fixed-dim font-label-caps text-label-caps border border-primary/40">OPERATIONAL STAFF</button>
+<button class="px-6 py-2 text-on-surface-variant font-label-caps text-label-caps hover:text-primary transition-all">RECRUITMENT MARKET</button>
+</div>
+</header>
+<!-- Driver Section -->
+<section class="mb-12">
+<div class="flex items-center gap-4 mb-6">
+<span class="h-px flex-grow bg-outline-variant/30"></span>
+<h2 class="font-label-caps text-label-caps text-secondary tracking-widest px-4">ROSTER: DRIVER LINEUP</h2>
+<span class="h-px flex-grow bg-outline-variant/30"></span>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter">
+<!-- Driver Card 1 -->
+<div class="glass-panel rarity-gold p-6 relative overflow-hidden group">
+<div class="absolute top-0 right-0 p-4 font-data-mono text-on-surface-variant opacity-20 text-4xl italic">01</div>
+<div class="flex gap-6 relative z-10">
+<div class="w-32 h-40 bg-surface-container-highest overflow-hidden border border-outline-variant/50">
+<img class="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" data-alt="A professional male Formula 1 racing driver profile photo. He is wearing a dark, technical racing suit with subtle red accents. The lighting is dramatic and high-contrast, characteristic of a high-performance sports studio. The background is a deep charcoal grey with soft blue rim lighting to emphasize his silhouette." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAibNgqZiaUTUOSwSHCOLJlwVbvowU16-rgGl3bJxp8bbfFvdqvTLSn84sr0tCSbURsz6XV_p6fk6duX0a6Z_f2RBuEeAjA8qhBP2yH7ObNalastdTIK0-BgXI1hF2YpOB7-zuUsv4FsvDKx0DuYhgNbvy5iv2IJGt2opCLHJjiAtTsLiFap6YOuD0_5gl7nxrh-mvOle-Z72qMjzV85RdMKnQ4X82Ayl_ECEV22QeY7wvUIoFtsB902QU2YLNq-Fk3yAo8X41xhXUv"/>
+</div>
+<div class="flex-grow">
+<div class="flex justify-between items-start mb-4">
+<div>
+<h3 class="font-headline-md text-headline-md text-primary">MARCUS VANCE</h3>
+<p class="font-label-caps text-label-caps text-on-surface-variant">TEAM ALPHA LEAD</p>
+</div>
+<div class="text-right">
+<p class="font-label-caps text-label-caps text-on-surface-variant opacity-60">CONTRACT</p>
+<p class="font-data-mono text-primary">2 SEASONS REM.</p>
+</div>
+</div>
+<!-- Stats Feed -->
+<div class="space-y-3">
+<div class="flex flex-col gap-1">
+<div class="flex justify-between font-label-caps text-label-caps">
+<span class="text-on-surface-variant">PACE</span>
+<span class="text-primary-fixed-dim">94</span>
+</div>
+<div class="h-1 w-full bg-white/10">
+<div class="h-full bg-gradient-to-r from-primary-fixed-dim to-secondary w-[94%]"></div>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex justify-between font-label-caps text-label-caps">
+<span class="text-on-surface-variant">CONSISTENCY</span>
+<span class="text-primary-fixed-dim">89</span>
+</div>
+<div class="h-1 w-full bg-white/10">
+<div class="h-full bg-gradient-to-r from-primary-fixed-dim to-secondary w-[89%]"></div>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex justify-between font-label-caps text-label-caps">
+<span class="text-on-surface-variant">EXPERIENCE</span>
+<span class="text-primary-fixed-dim">72</span>
+</div>
+<div class="h-1 w-full bg-white/10">
+<div class="h-full bg-gradient-to-r from-primary-fixed-dim to-secondary w-[72%]"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Driver Card 2 -->
+<div class="glass-panel rarity-purple p-6 relative overflow-hidden group">
+<div class="absolute top-0 right-0 p-4 font-data-mono text-on-surface-variant opacity-20 text-4xl italic">02</div>
+<div class="flex gap-6 relative z-10">
+<div class="w-32 h-40 bg-surface-container-highest overflow-hidden border border-outline-variant/50">
+<img class="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" data-alt="A professional female racing driver profile headshot. She has an intense, focused expression and is wearing a dark tech-fabric racing garment with cyan detailing. The lighting is cool-toned with sharp neon highlights, creating a modern and data-driven aesthetic. The atmosphere is professional and high-stakes racing environment." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCNlAC4rfjgCF6OYc2TEjI3jxtR3AFoG9Psoe2nvrpKvvQ8l4HulR_zVFdcgoqkWYhHl_g0zLHk6vWs3H0l99Hv16qBKWLz8s8orZEdkqoN039VChRUMwwZOtejUhBbFBbDtJ5ZK9NL40zVgO0cBJ84R-iWEaS5pWxZBqFp4R-C_eLunTVEeHlqwcOXK-3GbRpSNkOs2QTCcnqb050-8Dn1A7BtMPeHiopi_eXa94jmApxmH8VMyFiBGL1-Ppnzlya16Usy5F7tqkjx"/>
+</div>
+<div class="flex-grow">
+<div class="flex justify-between items-start mb-4">
+<div>
+<h3 class="font-headline-md text-headline-md text-primary">ELARA KOSTAS</h3>
+<p class="font-label-caps text-label-caps text-on-surface-variant">DEVELOPMENT PILOT</p>
+</div>
+<div class="text-right">
+<p class="font-label-caps text-label-caps text-on-surface-variant opacity-60">CONTRACT</p>
+<p class="font-data-mono text-primary">1 SEASON REM.</p>
+</div>
+</div>
+<!-- Stats Feed -->
+<div class="space-y-3">
+<div class="flex flex-col gap-1">
+<div class="flex justify-between font-label-caps text-label-caps">
+<span class="text-on-surface-variant">PACE</span>
+<span class="text-primary-fixed-dim">81</span>
+</div>
+<div class="h-1 w-full bg-white/10">
+<div class="h-full bg-gradient-to-r from-primary-fixed-dim to-secondary w-[81%]"></div>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex justify-between font-label-caps text-label-caps">
+<span class="text-on-surface-variant">CONSISTENCY</span>
+<span class="text-primary-fixed-dim">76</span>
+</div>
+<div class="h-1 w-full bg-white/10">
+<div class="h-full bg-gradient-to-r from-primary-fixed-dim to-secondary w-[76%]"></div>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex justify-between font-label-caps text-label-caps">
+<span class="text-on-surface-variant">FOCUS</span>
+<span class="text-primary-fixed-dim">92</span>
+</div>
+<div class="h-1 w-full bg-white/10">
+<div class="h-full bg-gradient-to-r from-primary-fixed-dim to-secondary w-[92%]"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Bento Grid for Staff & Recruitment -->
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-gutter">
+<!-- Key Staff: Principal Engineer, Lead Strategist, Chief Mechanic -->
+<div class="xl:col-span-8 flex flex-col gap-gutter">
+<div class="flex items-center gap-4 mb-2">
+<h2 class="font-label-caps text-label-caps text-secondary tracking-widest">TECHNICAL DIRECTORS</h2>
+<span class="h-px flex-grow bg-outline-variant/30"></span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-panel-gap">
+<!-- Staff Item 1 -->
+<div class="glass-panel p-5 neon-border-cyan transition-all duration-300">
+<div class="flex items-center gap-4 mb-4">
+<span class="material-symbols-outlined text-primary-fixed-dim">precision_manufacturing</span>
+<div>
+<p class="font-label-caps text-[10px] text-on-surface-variant uppercase">Principal Engineer</p>
+<h4 class="font-body-bold text-body-bold text-primary">Dr. Julian Thorne</h4>
+</div>
+</div>
+<div class="flex justify-between mb-2">
+<span class="font-label-caps text-[10px] text-on-surface-variant">AERO DESIGN</span>
+<span class="font-data-mono text-primary">88</span>
+</div>
+<div class="h-1 w-full bg-white/5 mb-4">
+<div class="h-full bg-primary-fixed-dim w-[88%]"></div>
+</div>
+<button class="w-full py-2 border border-outline-variant/30 font-label-caps text-[10px] hover:bg-white/5 transition-all">VIEW CONTRACT</button>
+</div>
+<!-- Staff Item 2 -->
+<div class="glass-panel p-5 neon-border-red transition-all duration-300">
+<div class="flex items-center gap-4 mb-4">
+<span class="material-symbols-outlined text-secondary">query_stats</span>
+<div>
+<p class="font-label-caps text-[10px] text-on-surface-variant uppercase">Lead Strategist</p>
+<h4 class="font-body-bold text-body-bold text-primary">Sienna Rossi</h4>
+</div>
+</div>
+<div class="flex justify-between mb-2">
+<span class="font-label-caps text-[10px] text-on-surface-variant">SIMULATION</span>
+<span class="font-data-mono text-primary">95</span>
+</div>
+<div class="h-1 w-full bg-white/5 mb-4">
+<div class="h-full bg-secondary w-[95%]"></div>
+</div>
+<button class="w-full py-2 border border-outline-variant/30 font-label-caps text-[10px] hover:bg-white/5 transition-all">VIEW CONTRACT</button>
+</div>
+<!-- Staff Item 3 -->
+<div class="glass-panel p-5 neon-border-cyan transition-all duration-300">
+<div class="flex items-center gap-4 mb-4">
+<span class="material-symbols-outlined text-primary-fixed-dim">build</span>
+<div>
+<p class="font-label-caps text-[10px] text-on-surface-variant uppercase">Chief Mechanic</p>
+<h4 class="font-body-bold text-body-bold text-primary">Kev 'The Ox' Miller</h4>
+</div>
+</div>
+<div class="flex justify-between mb-2">
+<span class="font-label-caps text-[10px] text-on-surface-variant">PIT SPEED</span>
+<span class="font-data-mono text-primary">92</span>
+</div>
+<div class="h-1 w-full bg-white/5 mb-4">
+<div class="h-full bg-primary-fixed-dim w-[92%]"></div>
+</div>
+<button class="w-full py-2 border border-outline-variant/30 font-label-caps text-[10px] hover:bg-white/5 transition-all">VIEW CONTRACT</button>
+</div>
+</div>
+<!-- Training Schedule -->
+<div class="glass-panel p-6 flex-grow">
+<div class="flex items-center justify-between mb-6">
+<h2 class="font-label-caps text-label-caps text-primary tracking-widest flex items-center gap-2">
+<span class="material-symbols-outlined text-primary-fixed-dim">fitness_center</span>
+                            TRAINING PROTOCOLS
+                        </h2>
+<span class="font-data-mono text-[12px] text-on-surface-variant bg-white/5 px-3 py-1">CYCLE 4: AEROBIC PEAK</span>
+</div>
+<div class="space-y-4">
+<div class="flex items-center gap-4 p-3 bg-white/5 border-l-2 border-primary">
+<div class="w-12 h-12 flex items-center justify-center bg-surface-container-highest">
+<span class="material-symbols-outlined text-primary">psychology</span>
+</div>
+<div class="flex-grow">
+<h5 class="font-body-bold text-body-bold text-primary">NEURAL REACTION SIMULATION</h5>
+<p class="font-label-caps text-[10px] text-on-surface-variant">ENHANCES FOCUS &amp; REACTION DELAY (-0.02s)</p>
+</div>
+<div class="text-right">
+<p class="font-data-mono text-secondary">ACTIVE</p>
+<p class="font-label-caps text-[10px] text-on-surface-variant">14H REMAINING</p>
+</div>
+</div>
+<div class="flex items-center gap-4 p-3 bg-white/2 hover:bg-white/5 transition-all border-l-2 border-transparent">
+<div class="w-12 h-12 flex items-center justify-center bg-surface-container-highest opacity-50">
+<span class="material-symbols-outlined text-on-surface-variant">monitor_heart</span>
+</div>
+<div class="flex-grow">
+<h5 class="font-body-bold text-body-bold text-on-surface-variant">G-FORCE RESISTANCE DRILLS</h5>
+<p class="font-label-caps text-[10px] text-on-surface-variant">STAMINA LOSS REDUCTION IN HIGH-DOWNFORCE CORNERS</p>
+</div>
+<button class="px-4 py-2 bg-primary/10 text-primary-fixed-dim border border-primary/20 font-label-caps text-[10px] hover:bg-primary/20 transition-all">QUEUE</button>
+</div>
+</div>
+</div>
+</div>
+<!-- Recruitment Market -->
+<div class="xl:col-span-4 glass-panel flex flex-col p-6 max-h-[600px]">
+<div class="flex items-center justify-between mb-6">
+<h2 class="font-label-caps text-label-caps text-secondary tracking-widest">TALENT POOL</h2>
+<span class="material-symbols-outlined text-on-surface-variant cursor-pointer hover:text-primary">filter_list</span>
+</div>
+<div class="flex-grow overflow-y-auto custom-scrollbar pr-2 space-y-4">
+<!-- Market Candidate 1 -->
+<div class="p-4 border border-outline-variant/20 hover:border-primary/50 transition-all bg-white/[0.02] group">
+<div class="flex justify-between items-start mb-2">
+<h4 class="font-body-bold text-body-bold text-primary group-hover:text-primary-fixed-dim">Leo Andersson</h4>
+<span class="font-data-mono text-secondary text-sm">91 OVR</span>
+</div>
+<div class="flex justify-between font-label-caps text-[10px] text-on-surface-variant mb-4">
+<span>RESERVE DRIVER</span>
+<span>EXP: 8 YEARS</span>
+</div>
+<div class="flex justify-between items-center">
+<p class="font-data-mono text-primary">$12.5M <span class="text-[10px] text-on-surface-variant font-body-base">/YR</span></p>
+<button class="px-3 py-1 bg-secondary-container text-on-secondary-container font-label-caps text-[10px] tracking-widest hover:brightness-110">SCOUT</button>
+</div>
+</div>
+<!-- Market Candidate 2 -->
+<div class="p-4 border border-outline-variant/20 hover:border-primary/50 transition-all bg-white/[0.02] group">
+<div class="flex justify-between items-start mb-2">
+<h4 class="font-body-bold text-body-bold text-primary group-hover:text-primary-fixed-dim">Maria Zhou</h4>
+<span class="font-data-mono text-secondary text-sm">84 OVR</span>
+</div>
+<div class="flex justify-between font-label-caps text-[10px] text-on-surface-variant mb-4">
+<span>TIRE TECHNICIAN</span>
+<span>EXP: 3 YEARS</span>
+</div>
+<div class="flex justify-between items-center">
+<p class="font-data-mono text-primary">$4.2M <span class="text-[10px] text-on-surface-variant font-body-base">/YR</span></p>
+<button class="px-3 py-1 bg-secondary-container text-on-secondary-container font-label-caps text-[10px] tracking-widest hover:brightness-110">SCOUT</button>
+</div>
+</div>
+<!-- Market Candidate 3 -->
+<div class="p-4 border border-outline-variant/20 hover:border-primary/50 transition-all bg-white/[0.02] group">
+<div class="flex justify-between items-start mb-2">
+<h4 class="font-body-bold text-body-bold text-primary group-hover:text-primary-fixed-dim">Jean Dupont</h4>
+<span class="font-data-mono text-secondary text-sm">77 OVR</span>
+</div>
+<div class="flex justify-between font-label-caps text-[10px] text-on-surface-variant mb-4">
+<span>JUNIOR STRATEGIST</span>
+<span>EXP: 1 YEAR</span>
+</div>
+<div class="flex justify-between items-center">
+<p class="font-data-mono text-primary">$1.8M <span class="text-[10px] text-on-surface-variant font-body-base">/YR</span></p>
+<button class="px-3 py-1 bg-secondary-container text-on-secondary-container font-label-caps text-[10px] tracking-widest hover:brightness-110">SCOUT</button>
+</div>
+</div>
+<!-- Market Candidate 4 -->
+<div class="p-4 border border-outline-variant/20 hover:border-primary/50 transition-all bg-white/[0.02] group">
+<div class="flex justify-between items-start mb-2">
+<h4 class="font-body-bold text-body-bold text-primary group-hover:text-primary-fixed-dim">Takumi Sato</h4>
+<span class="font-data-mono text-secondary text-sm">94 OVR</span>
+</div>
+<div class="flex justify-between font-label-caps text-[10px] text-on-surface-variant mb-4">
+<span>SUSPENSION EXPERT</span>
+<span>EXP: 15 YEARS</span>
+</div>
+<div class="flex justify-between items-center">
+<p class="font-data-mono text-primary">$18.9M <span class="text-[10px] text-on-surface-variant font-body-base">/YR</span></p>
+<button class="px-3 py-1 bg-secondary-container text-on-secondary-container font-label-caps text-[10px] tracking-widest hover:brightness-110">SCOUT</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Mobile Bottom Navigation Shell -->
+<nav class="md:hidden fixed bottom-0 left-0 w-full bg-surface-container-low/95 backdrop-blur-2xl border-t border-outline-variant/20 flex justify-around items-center h-16 z-50">
+<button class="flex flex-col items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined">dashboard</span>
+<span class="font-label-caps text-[8px]">DASH</span>
+</button>
+<button class="flex flex-col items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined">precision_manufacturing</span>
+<span class="font-label-caps text-[8px]">TECH</span>
+</button>
+<button class="flex flex-col items-center gap-1 text-primary">
+<span class="material-symbols-outlined">groups</span>
+<span class="font-label-caps text-[8px]">STAFF</span>
+</button>
+<button class="flex flex-col items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined">query_stats</span>
+<span class="font-label-caps text-[8px]">STRAT</span>
+</button>
+</nav>
+<script>
+        // Micro-interactions for staff management dashboard
+        document.querySelectorAll('.glass-panel').forEach(panel => {
+            panel.addEventListener('mouseenter', () => {
+                panel.style.transform = 'translateY(-2px)';
+            });
+            panel.addEventListener('mouseleave', () => {
+                panel.style.transform = 'translateY(0px)';
+            });
+        });
+
+        // Simple tab switching logic for the demo
+        const tabs = document.querySelectorAll('header button');
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                tabs.forEach(t => {
+                    t.classList.remove('bg-primary/20', 'text-primary-fixed-dim', 'border', 'border-primary/40');
+                    t.classList.add('text-on-surface-variant');
+                });
+                tab.classList.remove('text-on-surface-variant');
+                tab.classList.add('bg-primary/20', 'text-primary-fixed-dim', 'border', 'border-primary/40');
+            });
+        });
+    </script>
+</body></html>

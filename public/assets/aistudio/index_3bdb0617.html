@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MS Manager — Paddock</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/frontpage.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body class="frontpage">
+  <aside class="side-rail">
+    <a class="front-brand" href="/index.html">MS <span>MANAGER</span></a>
+    <nav class="rail-nav" aria-label="Navegación principal">
+      <a href="/design.html?from=home"><b>01</b><span>Personalizar</span></a>
+      <button id="garageButton"><b>02</b><span>Garaje</span></button>
+      <a href="/local-test.html"><b>03</b><span>Laboratorio</span></a>
+      <button class="coming-soon" type="button" title="La tienda estará disponible próximamente"><b>04</b><span>Tienda</span></button>
+    </nav>
+    <div class="rail-bottom"><button id="logoutBtn">Salir</button></div>
+  </aside>
+
+  <main class="paddock-home">
+    <header class="home-topline">
+      <div><span class="eyebrow">HOME · PADDOCK</span><strong id="managerName">CARGANDO MÁNAGER</strong></div>
+      <div class="account-chip"><span id="managerLevel">NIVEL 1</span><i></i><button id="audioButton" type="button" aria-pressed="true">♫ AUDIO</button></div>
+    </header>
+    <section class="car-hero">
+      <div class="hero-glow"></div>
+      <div class="car-view"><canvas id="carCanvas" data-static-view="true" aria-label="Monoplaza de la escudería"></canvas><div class="front-loading" id="viewerLoading">PREPARANDO MÁQUINA</div></div>
+      <a class="design-link" href="/design.html?from=home">Abrir personalización <b>↗</b></a>
+    </section>
+  </main>
+
+  <div class="garage-modal" id="garageModal" aria-hidden="true">
+    <div class="garage-dialog">
+      <button class="modal-close" id="garageClose" aria-label="Cerrar garaje">×</button>
+      <span class="eyebrow">SELECT YOUR PADDOCK</span><h2>¿Dónde quieres competir?</h2>
+      <div class="mode-cards">
+        <a href="#" id="storyLink" class="mode-card"><img src="/images/carreerMode_msmanager-bj.png" alt="Modo historia"><span>01</span><strong>Modo historia</strong><small id="storyLabel">Iniciar campaña</small></a>
+        <a href="/online.html" class="mode-card"><img src="/images/onlineMode_msmanager-bj.png" alt="Modo online"><span>02</span><strong>Paddock online</strong><small>Ligas y carreras</small></a>
+      </div>
+    </div>
+  </div>
+  <audio id="paddockMusic" src="/audio/opening.mp3" preload="auto" loop></audio>
+  <script src="/js/story-engine.js"></script>
+  <script>
+  (() => {
+    const music = document.getElementById('paddockMusic');
+    const audioButton = document.getElementById('audioButton');
+    let audioEnabled = localStorage.getItem('msmanager_audio') !== 'off';
+    function syncAudio() {
+      audioButton.textContent = audioEnabled ? '♫ AUDIO' : '♫ SILENCIADO';
+      audioButton.setAttribute('aria-pressed', String(audioEnabled));
+      if (audioEnabled) music.play().catch(() => {});
+      else music.pause();
+    }
+    audioButton.addEventListener('click', () => { audioEnabled = !audioEnabled; localStorage.setItem('msmanager_audio', audioEnabled ? 'on' : 'off'); syncAudio(); });
+    document.addEventListener('pointerdown', () => { if (audioEnabled && music.paused) music.play().catch(() => {}); }, { once: true });
+    syncAudio();
+    const state = StoryEngine.hasSavedProgress() ? StoryEngine.loadState() : null;
+    const storyLink = document.getElementById('storyLink');
+    storyLink.href = state ? '/dashboard.html' : '/loading.html';
+    document.getElementById('storyLabel').textContent = state ? 'Continuar campaña' : 'Iniciar campaña';
+    document.getElementById('garageButton').addEventListener('click', () => { document.getElementById('garageModal').classList.add('open'); document.getElementById('garageModal').setAttribute('aria-hidden', 'false'); });
+    document.getElementById('garageClose').addEventListener('click', () => { document.getElementById('garageModal').classList.remove('open'); document.getElementById('garageModal').setAttribute('aria-hidden', 'true'); });
+    document.getElementById('garageModal').addEventListener('click', (event) => { if (event.target.id === 'garageModal') document.getElementById('garageClose').click(); });
+    document.getElementById('logoutBtn').addEventListener('click', () => { localStorage.removeItem('msmanager_token'); localStorage.removeItem('msmanager_account'); window.location.href = '/login.html'; });
+    (async () => {
+      const token = localStorage.getItem('msmanager_token');
+      if (!token) { window.location.href = '/login.html'; return; }
+      try {
+        const response = await fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + token } });
+        if (!response.ok) throw new Error('Sesión inválida');
+        const data = await response.json();
+        document.getElementById('managerName').textContent = data.account.username + ' · ' + data.account.teamName;
+        document.getElementById('managerLevel').textContent = 'NIVEL ' + data.account.level;
+      } catch (error) { localStorage.removeItem('msmanager_token'); window.location.href = '/login.html'; }
+    })();
+  })();
+  </script>
+  <script type="module" src="/js/garage-3d.js"></script>
+</body>
+</html>

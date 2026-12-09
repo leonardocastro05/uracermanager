@@ -1,0 +1,1215 @@
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useGame } from '../context/GameContext';
+import { ASSETS, DISCIPLINES_CONFIG, RIVAL_TEAMS_DATA } from '../data/gameData';
+import {
+  CarLivery,
+  CircuitSpec,
+  DifficultyId,
+  DisciplineId,
+  HiredDriver,
+  OnlineLeagueMember,
+  StoryState,
+  TrackSkinId,
+} from '../types';
+import { CircuitTrack2D, TrackCarMarker } from './CircuitTrack2D';
+import type { CameraMode3D, RaceCar3DInput } from './RaceTrack3D';
+
+const RaceTrack3D = lazy(() =>
+  import('./RaceTrack3D').then((m) => ({ default: m.RaceTrack3D }))
+);
+
+type CompoundId = 'S' | 'M' | 'H';
+type PaceMode = 'conservar' | 'normal' | 'empujar';
+type WeatherId = 'soleado' | 'nublado' | 'lluvia';
+
+export interface OnlineRaceOverride {
+  teamName: string;
+  livery: CarLivery;
+  discipline: DisciplineId;
+  trackSkin: TrackSkinId;
+  drivers: { id: string; name: string; pace: number }[];
+  hqStats: {
+    engineLvl: number;
+    aeroLvl: number;
+    drsLvl: number;
+    chassisLvl: number;
+  };
+  leagueMembers?: OnlineLeagueMember[];
+  totalLapsOverride?: number;
+}
+
+interface SimCarState {
+  id: string;
+  driverIndex?: 1 | 2;
+  fullName: string;
+  shortName: string;
+  teamName: string;
+  teamColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  number: string;
+  startGrid: number;
+  baseSkill: number;
+  totalDist: number;
+  lateralOffset: number;
+  compound: CompoundId;
+  nextCompound: CompoundId;
+  tyreWear: number;
+  condition: number;
+  fuelPct: number; // Específico Resistencia (0-100%)
+  stintNumber: number; // Relevo de piloto en Resistencia
+  p2pCharges: number; // Push-to-Pass limitado en GT & Turismos
+  paceMode: PaceMode;
+  ersEnabled: boolean;
+  ersCharge: number;
+  drsActive: boolean;
+  gapAheadSec: number;
+  gapToLeaderSec: number;
+  pitRequested: boolean;
+  inPit: boolean;
+  pitTimerSec: number;
+  pitStops: number;
+  lastPitLap: number;
+  position: number;
+}
+
+const COMPOUND_META: Record<
+  CompoundId,
+  { label: string; color: string; textColor: string; paceBonus: number; wearPerLap: number }
+> = {
+  S: { label: 'BLANDO', color: '#ef4444', textColor: '#ffffff', paceBonus: 0.022, wearPerLap: 9.2 },
+  M: { label: 'MEDIO', color: '#f59e0b', textColor: '#0f172a', paceBonus: 0.008, wearPerLap: 6.1 },
+  H: { label: 'DURO', color: '#e2e8f0', textColor: '#0f172a', paceBonus: -0.006, wearPerLap: 4.0 },
+};
+
+function getSurname(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  return parts.length > 1 ? parts[parts.length - 1] : fullName;
+}
+
+function buildInitialGrid(
+  story: StoryState | undefined,
+  difficulty: DifficultyId,
+  discipline: DisciplineId,
+  onlineConfig?: OnlineRaceOverride
+): SimCarState[] {
+  const p1Grid = onlineConfig
+    ? Math.max(2, Math.min(14, 10 - Math.floor(onlineConfig.hqStats.engineLvl / 3)))
+    : Math.max(1, Math.min(20, story?.weekend.gridPosition ?? 9));
+  const rawP2Grid = onlineConfig
+    ? Math.min(20, p1Grid + 2)
+    : Math.max(1, Math.min(20, story?.weekend.driver2GridPosition ?? p1Grid + 3));
+  const p2Grid = rawP2Grid === p1Grid ? (p1Grid < 20 ? p1Grid + 1 : 19) : rawP2Grid;
+
+  const isGT = discipline === 'gt';
+  const isEndurance = discipline === 'resistencia';
+
+  let p1Name = 'Piloto 1';
+  let p2Name = 'Piloto 2';
+  let p1BaseSkill = 74;
+  let p2BaseSkill = 71;
+  let livery: CarLivery = onlineConfig
+    ? onlineConfig.livery
+    : story?.livery ?? {
+        primaryColor: '#00dce3',
+        secondaryColor: '#12121d',
+        accentColor: '#e00600',
+        number: '21',
+        finish: 'carbono',
+      };
+  let teamName = onlineConfig ? onlineConfig.teamName : story?.teamName ?? 'Escudería';
+
+  if (onlineConfig) {
+    const d1 = onlineConfig.drivers[0];
+    const d2 = onlineConfig.drivers[1];
+    p1Name = d1?.name ?? 'Piloto Titular #1';
+    p2Name = d2?.name ?? 'Piloto Titular #2';
+    const hqBoost =
+      (onlineConfig.hqStats.engineLvl - 1) * 0.45 +
+      (onlineConfig.hqStats.aeroLvl - 1) * 0.38 +
+      (onlineConfig.hqStats.chassisLvl - 1) * 0.25;
+    p1BaseSkill = 58 + (d1?.pace ?? 55) * 0.36 + hqBoost;
+    p2BaseSkill = 56 + (d2?.pace ?? 50) * 0.36 + hqBoost;
+  } else if (story) {
+    const d1: HiredDriver | undefined = story.drivers[0];
+    const d2: HiredDriver | undefined = story.drivers[1];
+    p1Name = d1?.name ?? 'Piloto 1';
+    p2Name = d2?.name ?? 'Piloto 2';
+
+    const getLvl = (id: string) => story.hqModules.find((m) => m.id === id)?.level ?? 1;
+    const hqBoost =
+      (getLvl('engine') - 1) * 1.15 +
+      (getLvl('front_wing') - 1) * 0.75 +
+      (getLvl('rear_wing') - 1) * 0.75;
+    const avgPartHealth =
+      story.carParts.reduce((s, p) => s + p.health, 0) / Math.max(1, story.carParts.length);
+    const wearPenalty = avgPartHealth < 55 ? -((55 - avgPartHealth) * 0.12) : 0;
+    const techBonus = story.staff.tech_engineer
+      ? (story.staff.tech_engineer.rating - 55) * 0.09
+      : 0;
+    const d1PatienceMod = d1 && d1.patience < 40 ? -2.4 : d1 && d1.patience > 75 ? 1.0 : 0;
+    const d2PatienceMod = d2 && d2.patience < 40 ? -2.4 : d2 && d2.patience > 75 ? 1.0 : 0;
+    const setupBoost = ((story.weekend.p3Score ?? 72) - 70) * 0.14;
+
+    p1BaseSkill = (d1?.pace ?? 74) + hqBoost + setupBoost + techBonus + wearPenalty + d1PatienceMod;
+    p2BaseSkill = (d2?.pace ?? 71) + hqBoost + setupBoost + techBonus + wearPenalty + d2PatienceMod;
+  }
+
+  // En GT & Turismos aplicamos Balance of Performance (BoP): parrilla más igualada
+  if (isGT) {
+    p1BaseSkill = 76 + (p1BaseSkill - 76) * 0.6;
+    p2BaseSkill = 75 + (p2BaseSkill - 75) * 0.6;
+  }
+
+  const diffOffset = difficulty === 'simple' ? -4 : difficulty === 'estresante' ? 4 : 0;
+
+  const p1Car: SimCarState = {
+    id: onlineConfig?.drivers[0]?.id ?? story?.drivers[0]?.id ?? 'p1',
+    driverIndex: 1,
+    fullName: p1Name,
+    shortName: getSurname(p1Name),
+    teamName,
+    teamColor: livery.primaryColor,
+    secondaryColor: livery.secondaryColor,
+    accentColor: livery.accentColor,
+    number: livery.number || '21',
+    startGrid: p1Grid,
+    baseSkill: p1BaseSkill,
+    totalDist: 1.0 - (p1Grid - 1) * 0.0085,
+    lateralOffset: p1Grid % 2 === 1 ? -1.4 : 1.4,
+    compound: isEndurance ? 'M' : 'S',
+    nextCompound: isEndurance ? 'H' : 'M',
+    tyreWear: 100,
+    condition: 98,
+    fuelPct: 100,
+    stintNumber: 1,
+    p2pCharges: isGT ? 6 : 0,
+    paceMode: 'normal',
+    ersEnabled: false,
+    ersCharge: 100,
+    drsActive: false,
+    gapAheadSec: p1Grid === 1 ? 0 : 0.45,
+    gapToLeaderSec: (p1Grid - 1) * 0.35,
+    pitRequested: false,
+    inPit: false,
+    pitTimerSec: 0,
+    pitStops: 0,
+    lastPitLap: 0,
+    position: p1Grid,
+  };
+
+  const p2Car: SimCarState = {
+    id: onlineConfig?.drivers[1]?.id ?? story?.drivers[1]?.id ?? 'p2',
+    driverIndex: 2,
+    fullName: p2Name,
+    shortName: getSurname(p2Name),
+    teamName,
+    teamColor: livery.primaryColor,
+    secondaryColor: livery.secondaryColor,
+    accentColor: '#facc15',
+    number: String((Number(livery.number) || 21) + 1),
+    startGrid: p2Grid,
+    baseSkill: p2BaseSkill,
+    totalDist: 1.0 - (p2Grid - 1) * 0.0085,
+    lateralOffset: p2Grid % 2 === 1 ? -1.4 : 1.4,
+    compound: 'M',
+    nextCompound: 'H',
+    tyreWear: 100,
+    condition: 98,
+    fuelPct: 100,
+    stintNumber: 1,
+    p2pCharges: isGT ? 6 : 0,
+    paceMode: 'normal',
+    ersEnabled: false,
+    ersCharge: 100,
+    drsActive: false,
+    gapAheadSec: 0.45,
+    gapToLeaderSec: (p2Grid - 1) * 0.35,
+    pitRequested: false,
+    inPit: false,
+    pitTimerSec: 0,
+    pitStops: 0,
+    lastPitLap: 0,
+    position: p2Grid,
+  };
+
+  const cars: SimCarState[] = [];
+  const freeSlots: number[] = [];
+  for (let s = 1; s <= 20; s++) {
+    if (s !== p1Grid && s !== p2Grid) freeSlots.push(s);
+  }
+
+  let aiIdx = 0;
+  const leagueAiMembers = onlineConfig?.leagueMembers?.filter((m) => !m.isPlayer) ?? [];
+
+  RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
+    const customLeagueMember = leagueAiMembers[tIdx];
+    rt.drivers.forEach((drv) => {
+      const grid = freeSlots[aiIdx] ?? aiIdx + 1;
+      const startComp: CompoundId =
+        isEndurance ? (aiIdx % 2 === 0 ? 'M' : 'H') : aiIdx % 3 === 0 ? 'S' : aiIdx % 3 === 1 ? 'M' : 'H';
+      const rawSkill = drv.skill + diffOffset;
+      const balancedSkill = isGT ? 76 + (rawSkill - 76) * 0.55 : rawSkill;
+      const aiName = customLeagueMember
+        ? `${customLeagueMember.managerName.split(' ')[0]} ${drv.short}`
+        : drv.name;
+
+      cars.push({
+        id: drv.id,
+        fullName: aiName,
+        shortName: customLeagueMember ? customLeagueMember.teamName.slice(0, 9) : drv.short,
+        teamName: customLeagueMember?.teamName ?? rt.team,
+        teamColor: customLeagueMember?.teamColor ?? rt.primary,
+        secondaryColor: rt.secondary,
+        accentColor: rt.accent,
+        number: drv.num,
+        startGrid: grid,
+        baseSkill: balancedSkill,
+        totalDist: 1.0 - (grid - 1) * 0.0085,
+        lateralOffset: grid % 2 === 1 ? -1.4 : 1.4,
+        compound: startComp,
+        nextCompound: startComp === 'S' ? 'M' : 'H',
+        tyreWear: 100,
+        condition: 99,
+        fuelPct: 100,
+        stintNumber: 1,
+        p2pCharges: isGT ? 6 : 0,
+        paceMode: 'normal',
+        ersEnabled: false,
+        ersCharge: 90,
+        drsActive: false,
+        gapAheadSec: grid === 1 ? 0 : 0.45,
+        gapToLeaderSec: (grid - 1) * 0.35,
+        pitRequested: false,
+        inPit: false,
+        pitTimerSec: 0,
+        pitStops: 0,
+        lastPitLap: 0,
+        position: grid,
+      });
+      aiIdx++;
+    });
+  });
+
+  cars.push(p1Car, p2Car);
+  cars.sort((a, b) => a.startGrid - b.startGrid);
+  return cars;
+}
+
+export function LiveRaceView({
+  story,
+  circuit,
+  onlineRaceConfig,
+  onRaceComplete,
+}: {
+  story?: StoryState;
+  circuit: CircuitSpec;
+  onlineRaceConfig?: OnlineRaceOverride;
+  onRaceComplete: (
+    p1Pos: number,
+    p2Pos: number,
+    classification: { id: string; name: string; teamName: string; position: number }[]
+  ) => void;
+}) {
+  const { settings } = useGame();
+  const activeDiscipline: DisciplineId =
+    onlineRaceConfig?.discipline ?? story?.discipline ?? 'monoplazas';
+  const activeLivery: CarLivery =
+    onlineRaceConfig?.livery ??
+    story?.livery ?? {
+      primaryColor: '#00dce3',
+      secondaryColor: '#12121d',
+      accentColor: '#e00600',
+      number: '21',
+      finish: 'carbono',
+    };
+  const activeTrackSkin: TrackSkinId = onlineRaceConfig?.trackSkin ?? 'default';
+
+  const isGT = activeDiscipline === 'gt';
+  const isEndurance = activeDiscipline === 'resistencia';
+
+  const tierMeta =
+    DISCIPLINES_CONFIG[activeDiscipline]?.tiers[story?.seriesTierIndex ?? 0] ??
+    DISCIPLINES_CONFIG.monoplazas.tiers[0];
+  const baseSimLaps = Math.min(18, Math.max(10, Math.round(circuit.laps * 0.28)));
+  const totalSimLaps =
+    onlineRaceConfig?.totalLapsOverride ??
+    Math.max(
+      isEndurance ? 20 : isGT ? 14 : 10,
+      Math.round(baseSimLaps * (onlineRaceConfig ? (isEndurance ? 1.55 : isGT ? 1.15 : 1.0) : tierMeta.lapMultiplier))
+    );
+
+  const [cars, setCars] = useState<SimCarState[]>(() =>
+    buildInitialGrid(story, story?.difficulty ?? 'desafiante', activeDiscipline, onlineRaceConfig)
+  );
+  const [running, setRunning] = useState(true);
+  const [speedMult, setSpeedMult] = useState<1 | 2 | 4>(1);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [camMode, setCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
+  const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>('ambos');
+  const [showTower, setShowTower] = useState(true);
+
+  const rainStartLap = useMemo(() => {
+    const rainProne = [
+      'belgica',
+      'gran_bretana',
+      'paises_bajos',
+      'spa',
+      'silverstone',
+      'japon',
+      'brasil',
+    ].includes(circuit.id);
+    const seed = story ? story.racesCompleted : 1;
+    return rainProne || seed % 2 === 1 ? Math.max(4, Math.floor(totalSimLaps * 0.45)) : null;
+  }, [circuit.id, story, totalSimLaps]);
+
+  const [weather, setWeather] = useState<WeatherId>(() =>
+    rainStartLap ? 'nublado' : 'soleado'
+  );
+
+  const finishedRef = useRef(false);
+  const speedRef = useRef(speedMult);
+  speedRef.current = speedMult;
+
+  const reliabilityLvl = story
+    ? story.hqModules.find((m) => m.id === 'reliability')?.level ?? 1
+    : onlineRaceConfig?.hqStats.chassisLvl ?? 1;
+  const batteryLvl = story
+    ? story.hqModules.find((m) => m.id === 'battery')?.level ?? 1
+    : onlineRaceConfig?.hqStats.engineLvl ?? 1;
+  const drsLvl = story
+    ? story.hqModules.find((m) => m.id === 'drs')?.level ?? 1
+    : onlineRaceConfig?.hqStats.drsLvl ?? 1;
+  const tyresLvl = story ? story.hqModules.find((m) => m.id === 'tyres')?.level ?? 0 : 0;
+
+  // Parada más lenta en GT (ruedas cerradas) y Resistencia (repostaje + relevo de piloto)
+  const strategistStars = story?.staff.strategist?.stars ?? 2.8;
+  const basePitSec = Math.max(1.9, 4.9 - (strategistStars - 1) * 0.72);
+  const playerPitTimeSec = Number(
+    (isEndurance ? basePitSec + 2.4 : isGT ? basePitSec + 1.1 : basePitSec).toFixed(2)
+  );
+
+  const raceEngStars = story?.staff.race_engineer?.stars ?? 2.5;
+  const rainLeadWarningLaps =
+    raceEngStars >= 4.5 ? 4.2 : raceEngStars >= 3.5 ? 2.5 : raceEngStars >= 2.5 ? 1.3 : 0.25;
+
+  const tyreWearMitigation = 1 - (reliabilityLvl - 1) * 0.045 - tyresLvl * 0.04;
+  const batteryDrainRate = Math.max(3.6, 7.5 - (batteryLvl - 1) * 0.75);
+  const batteryRegenRate = 3.8 + (batteryLvl - 1) * 0.6;
+  const drsExtraSpeed = isGT ? 0.016 : 0.012 + (drsLvl - 1) * 0.0025;
+
+  const onRaceCompleteRef = useRef(onRaceComplete);
+  onRaceCompleteRef.current = onRaceComplete;
+
+  useEffect(() => {
+    if (!running) return;
+    const baseLapRate = isEndurance ? 0.165 : 0.145;
+
+    const timer = window.setInterval(() => {
+      const dtSim = 0.06 * speedRef.current;
+
+      setCars((prev) => {
+        const next = prev.map((c) => ({ ...c }));
+        next.sort((a, b) => b.totalDist - a.totalDist);
+
+        const leaderDist = next[0].totalDist;
+        const leaderLapExact = leaderDist;
+        const isRainingNow =
+          rainStartLap !== null &&
+          leaderLapExact >= rainStartLap &&
+          leaderLapExact <= rainStartLap + 4.5;
+
+        if (isRainingNow) {
+          setWeather('lluvia');
+        } else if (rainStartLap !== null) {
+          setWeather('nublado');
+        } else {
+          setWeather('soleado');
+        }
+
+        for (let i = 0; i < next.length; i++) {
+          const car = next[i];
+          const carAhead = i > 0 ? next[i - 1] : null;
+          const lapFrac = ((car.totalDist % 1) + 1) % 1;
+          const currentLap = Math.max(1, Math.floor(car.totalDist));
+
+          // Estrategia automática de IA según disciplina (combustible en Resistencia o gomas)
+          if (!car.driverIndex && !car.inPit && !car.pitRequested) {
+            const lapsLeft = totalSimLaps - currentLap;
+            const needFuelPit = isEndurance && car.fuelPct < 22 && lapsLeft >= 2;
+            const needTyrePit = car.tyreWear < 29 && lapsLeft >= 2;
+            if ((needFuelPit || needTyrePit) && car.pitStops < 4) {
+              car.pitRequested = true;
+              car.nextCompound = lapsLeft > 9 ? 'H' : 'M';
+            }
+          }
+
+          if (car.pitRequested && !car.inPit && lapFrac > 0.78) {
+            car.inPit = true;
+            car.pitRequested = false;
+            car.pitTimerSec = car.driverIndex ? playerPitTimeSec : isEndurance ? 4.4 : 2.9;
+          }
+
+          if (car.inPit) {
+            car.pitTimerSec -= dtSim;
+            car.totalDist += baseLapRate * 0.42 * dtSim;
+            car.drsActive = false;
+            if (car.pitTimerSec <= 0) {
+              car.inPit = false;
+              car.compound = car.nextCompound;
+              car.tyreWear = 100;
+              car.fuelPct = 100; // Repostaje completo en Resistencia
+              if (isEndurance) car.stintNumber += 1; // Relevo de piloto en stint
+              car.condition = Math.min(100, car.condition + (isEndurance ? 25 : 8));
+              car.pitStops += 1;
+              car.lastPitLap = currentLap;
+            }
+            continue;
+          }
+
+          const distAhead = carAhead ? carAhead.totalDist - car.totalDist : 99;
+          const approxGapAheadSec = carAhead ? Math.max(0.05, distAhead * 68) : 0;
+          car.gapAheadSec = Number(approxGapAheadSec.toFixed(3));
+          car.gapToLeaderSec =
+            i === 0 ? 0 : Number(Math.max(0.08, (leaderDist - car.totalDist) * 68).toFixed(3));
+
+          const inDrsRange =
+            Boolean(carAhead) && approxGapAheadSec < (isGT ? 1.25 : 1.0) && currentLap >= 2 && !isRainingNow;
+
+          // En GT: Push-to-Pass (P2P); en F1/Resistencia: ERS/Hybrid deploy
+          let wantBoost = false;
+          if (isGT) {
+            wantBoost = car.driverIndex ? car.ersEnabled && car.p2pCharges > 0 : false;
+            if (car.driverIndex && car.ersEnabled) {
+              car.ersCharge = Math.max(0, car.ersCharge - dtSim * 18);
+              if (car.ersCharge <= 1) {
+                car.ersEnabled = false;
+                car.p2pCharges = Math.max(0, car.p2pCharges - 1);
+                car.ersCharge = car.p2pCharges > 0 ? 100 : 0;
+              }
+            }
+          } else {
+            const autoAiBoost = !car.driverIndex && inDrsRange && car.ersCharge > 30;
+            wantBoost = car.driverIndex ? car.ersEnabled : autoAiBoost;
+            if (wantBoost && car.ersCharge > 3) {
+              car.ersCharge = Math.max(
+                0,
+                car.ersCharge - dtSim * (car.driverIndex ? batteryDrainRate : 7.5)
+              );
+            } else {
+              car.ersCharge = Math.min(
+                100,
+                car.ersCharge + dtSim * (car.driverIndex ? batteryRegenRate : 3.8)
+              );
+              if (car.driverIndex && car.ersCharge <= 3) car.ersEnabled = false;
+            }
+          }
+
+          // DRS activo solo en Monoplazas/Resistencia, P2P en GT
+          car.drsActive = isGT
+            ? wantBoost
+            : inDrsRange && (car.driverIndex ? car.ersEnabled || car.paceMode !== 'conservar' : true);
+
+          const compMeta = COMPOUND_META[car.compound];
+          const skillNorm = (car.baseSkill - 75) * (isGT ? 0.0014 : 0.0022);
+          const paceBonus =
+            car.paceMode === 'empujar' ? 0.017 : car.paceMode === 'conservar' ? -0.013 : 0;
+          const boostBonus =
+            (wantBoost && car.ersCharge > 3 ? (isGT ? 0.022 : 0.015) : 0) +
+            (!isGT && car.drsActive ? (car.driverIndex ? drsExtraSpeed : 0.012) : 0);
+          const cliffPenalty = car.tyreWear < 24 ? -0.025 * (1 - car.tyreWear / 24) : 0;
+          const fuelLimpPenalty = isEndurance && car.fuelPct < 5 ? -0.085 : 0;
+          const rainEffect = isRainingNow ? (car.compound === 'H' ? -0.024 : -0.012) : 0;
+          const slipstreamBonus = isGT && approxGapAheadSec < 0.85 ? 0.01 : 0;
+          const trafficDrag =
+            !isGT && approxGapAheadSec < 0.35 && !car.drsActive ? -0.008 : 0;
+
+          const speedFactor = Math.max(
+            0.7,
+            1.0 +
+              skillNorm +
+              compMeta.paceBonus +
+              paceBonus +
+              boostBonus +
+              cliffPenalty +
+              fuelLimpPenalty +
+              rainEffect +
+              slipstreamBonus +
+              trafficDrag
+          );
+          const lapInc = baseLapRate * speedFactor * dtSim;
+          car.totalDist += lapInc;
+
+          const discWearMult = isGT ? 1.12 : isEndurance ? 0.82 : 1.0;
+          const wearFactor =
+            (car.paceMode === 'empujar' ? 1.32 : car.paceMode === 'conservar' ? 0.72 : 1.0) *
+            discWearMult *
+            (car.driverIndex ? Math.max(0.62, tyreWearMitigation) : 1.0);
+          car.tyreWear = Math.max(8, car.tyreWear - lapInc * compMeta.wearPerLap * wearFactor);
+
+          if (isEndurance) {
+            const fuelBurnPerLap =
+              car.paceMode === 'empujar' ? 9.4 : car.paceMode === 'conservar' ? 5.9 : 7.6;
+            car.fuelPct = Math.max(0, car.fuelPct - lapInc * fuelBurnPerLap);
+          }
+
+          const staminaLoss =
+            lapInc * (car.paceMode === 'empujar' ? 1.85 : car.paceMode === 'conservar' ? 0.8 : 1.2);
+          car.condition = Math.max(25, car.condition - staminaLoss);
+
+          if (approxGapAheadSec < 0.75) {
+            car.lateralOffset = car.driverIndex === 2 ? 1.85 : -1.85;
+          } else {
+            const baseLane = car.startGrid % 2 === 0 ? 0.85 : -0.85;
+            car.lateralOffset = car.lateralOffset * 0.92 + baseLane * 0.08;
+          }
+        }
+
+        next.sort((a, b) => b.totalDist - a.totalDist);
+        const newLeaderDist = next[0].totalDist;
+        next.forEach((c, idx) => {
+          c.position = idx + 1;
+          c.gapToLeaderSec =
+            idx === 0 ? 0 : Number(Math.max(0.05, (newLeaderDist - c.totalDist) * 68).toFixed(3));
+        });
+
+        if (newLeaderDist >= totalSimLaps + 1 && !finishedRef.current) {
+          finishedRef.current = true;
+          const p1Final = next.find((c) => c.driverIndex === 1)?.position ?? 10;
+          const p2Final = next.find((c) => c.driverIndex === 2)?.position ?? 14;
+          const classification = next.map((c) => ({
+            id: c.id,
+            name: c.fullName,
+            teamName: c.teamName,
+            position: c.position,
+          }));
+          window.setTimeout(() => {
+            setRunning(false);
+            onRaceCompleteRef.current(p1Final, p2Final, classification);
+          }, 0);
+        }
+
+        return next;
+      });
+    }, 60);
+
+    return () => clearInterval(timer);
+  }, [
+    running,
+    totalSimLaps,
+    playerPitTimeSec,
+    tyreWearMitigation,
+    batteryDrainRate,
+    batteryRegenRate,
+    drsExtraSpeed,
+    rainStartLap,
+    isGT,
+    isEndurance,
+  ]);
+
+  const leaderDist = cars[0]?.totalDist ?? 1;
+  const leaderLap = Math.min(totalSimLaps, Math.max(1, Math.floor(leaderDist)));
+  const p1Car = cars.find((c) => c.driverIndex === 1) ?? cars[0];
+  const p2Car = cars.find((c) => c.driverIndex === 2) ?? cars[1];
+
+  // Ciclo Día -> Atardecer -> Noche en Prototipos & Resistencia
+  const enduranceProgress = Math.max(0, Math.min(1, (leaderDist - 1) / Math.max(1, totalSimLaps)));
+  const enduranceNightFactor = isEndurance
+    ? Math.sin(enduranceProgress * Math.PI) // sube hacia noche a mitad de carrera y amanece al cierre
+    : 0;
+  const enduranceTimeLabel =
+    enduranceNightFactor > 0.65
+      ? 'NOCHE 24H'
+      : enduranceNightFactor > 0.25
+        ? 'ATARDECER'
+        : 'LUZ DÍA';
+
+  const rainForecastMsg = useMemo(() => {
+    if (rainStartLap === null) return null;
+    const lapsToRain = rainStartLap - leaderDist;
+    if (weather === 'lluvia') {
+      return `LLUVIA ACTIVA EN PISTA · Ing. Carrera (${raceEngStars.toFixed(1)}★): pista resbaladiza, conserva ritmo o entra a boxes.`;
+    }
+    if (lapsToRain > 0 && lapsToRain <= rainLeadWarningLaps) {
+      return `ALERTA METEO · Ing. Carrera (${raceEngStars.toFixed(1)}★): lluvia prevista en ~${Math.max(0.2, lapsToRain).toFixed(1)} vueltas.`;
+    }
+    return null;
+  }, [rainStartLap, leaderDist, weather, rainLeadWarningLaps, raceEngStars]);
+
+  const updatePlayerCar = (driverIdx: 1 | 2, updater: (c: SimCarState) => SimCarState) => {
+    setCars((prev) => prev.map((c) => (c.driverIndex === driverIdx ? updater(c) : c)));
+  };
+
+  const raceCars3D: RaceCar3DInput[] = useMemo(
+    () =>
+      cars.map((c) => ({
+        id: c.id,
+        driverIndex: c.driverIndex,
+        shortName: c.shortName,
+        position: c.position,
+        teamColor: c.teamColor,
+        secondaryColor: c.secondaryColor,
+        accentColor: c.accentColor,
+        number: c.number,
+        progress: ((c.totalDist % 1) + 1) % 1,
+        lateralOffset: c.lateralOffset,
+        inPit: c.inPit,
+        drsActive: c.drsActive,
+        tyreCompound: c.compound,
+        tyreWear: c.tyreWear,
+        gapText: c.position === 1 ? 'LÍDER' : `+${c.gapToLeaderSec.toFixed(3)}`,
+      })),
+    [cars]
+  );
+
+  const cars2D: TrackCarMarker[] = useMemo(
+    () =>
+      cars.map((c) => ({
+        id: c.id,
+        progress: ((c.totalDist % 1) + 1) % 1,
+        color: c.driverIndex === 1 ? '#00f7ff' : c.driverIndex === 2 ? '#facc15' : c.teamColor,
+        positionNumber: c.position,
+        isPlayer: Boolean(c.driverIndex),
+        inPit: c.inPit,
+        glow: c.drsActive || Boolean(c.driverIndex),
+        label: c.driverIndex ? `${c.position}·${c.shortName}` : undefined,
+      })),
+    [cars]
+  );
+
+  const renderDriverPanel = (car: SimCarState, slot: 1 | 2) => {
+    const comp = COMPOUND_META[car.compound];
+    const driverLap = Math.min(totalSimLaps, Math.max(1, Math.floor(car.totalDist)));
+    const lapsRemaining = Math.max(
+      0.5,
+      (car.tyreWear / Math.max(1, comp.wearPerLap)) *
+        (car.paceMode === 'conservar' ? 1.25 : car.paceMode === 'empujar' ? 0.78 : 1)
+    );
+    const isFocused =
+      (camMode === 'satelite' && focusDriver === slot) ||
+      (slot === 1 && camMode === 'seguir') ||
+      (slot === 2 && camMode === 'seguir2');
+
+    const avatarSrc = slot === 1 ? ASSETS.driverMarcus : ASSETS.driverElara;
+    const paceIdx = car.paceMode === 'conservar' ? 0 : car.paceMode === 'normal' ? 1 : 2;
+    const paceLabel =
+      car.paceMode === 'conservar' ? 'Conservar' : car.paceMode === 'normal' ? 'Normal' : 'Empujar';
+
+    return (
+      <div
+        key={car.id}
+        className={`bg-[#101524]/95 border ${
+          isFocused
+            ? slot === 1
+              ? 'border-primary-fixed-dim'
+              : 'border-amber-400'
+            : 'border-outline-variant/45'
+        } p-3 space-y-2 shadow-xl`}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setFocusDriver(slot);
+            if (camMode !== 'satelite' && camMode !== 'libre') {
+              setCamMode(slot === 1 ? 'seguir' : 'seguir2');
+            }
+          }}
+          className="w-full flex items-center gap-2.5 text-left cursor-pointer group"
+        >
+          <img
+            src={avatarSrc}
+            alt={car.fullName}
+            className="w-10 h-10 object-cover border border-outline-variant/60 shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="font-headline-md text-lg text-white tabular-nums">
+                {car.position}º
+              </span>
+              <span className="font-label-caps text-[9px] text-primary-fixed-dim">
+                {isEndurance ? `STINT ${car.stintNumber} · V${driverLap}` : `VUELTA ${driverLap}`}
+              </span>
+            </div>
+            <p className="font-headline-md text-xs text-primary truncate group-hover:text-primary-fixed-dim">
+              {car.shortName} · #{car.number}
+            </p>
+          </div>
+        </button>
+
+        {isEndurance ? (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-label-caps text-on-surface-variant">COMBUSTIBLE 24H</span>
+              <span
+                className={`font-data-mono font-bold tabular-nums ${
+                  car.fuelPct < 20 ? 'text-secondary' : 'text-amber-300'
+                }`}
+              >
+                {Math.round(car.fuelPct)}%
+              </span>
+            </div>
+            <div className="h-1.5 bg-white/10">
+              <div
+                className={`h-full ${car.fuelPct < 20 ? 'bg-secondary' : 'bg-amber-400'}`}
+                style={{ width: `${car.fuelPct}%` }}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-label-caps text-on-surface-variant">
+                {isGT ? 'FRENOS / CHASIS GT' : 'CONDICIÓN'}
+              </span>
+              <span className="font-data-mono font-bold text-emerald-400 tabular-nums">
+                {Math.round(car.condition)}%
+              </span>
+            </div>
+            <div className="h-1.5 bg-white/10">
+              <div
+                className={`h-full ${car.condition < 45 ? 'bg-secondary' : 'bg-emerald-400'}`}
+                style={{ width: `${car.condition}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between bg-[#090d18] border border-outline-variant/30 px-2.5 py-1.5">
+          <div className="flex items-center gap-2">
+            <span
+              className="w-6 h-6 rounded-full font-data-mono text-xs font-extrabold flex items-center justify-center shrink-0"
+              style={{ backgroundColor: comp.color, color: comp.textColor }}
+            >
+              {car.compound}
+            </span>
+            <div>
+              <span className="font-data-mono text-sm font-bold text-white block tabular-nums">
+                {Math.round(car.tyreWear)}%
+              </span>
+              <span className="font-label-caps text-[8px] text-on-surface-variant">
+                {comp.label}
+              </span>
+            </div>
+          </div>
+          <div className="text-right">
+            <span className="font-data-mono text-xs text-primary-fixed-dim block tabular-nums">
+              {lapsRemaining.toFixed(1)} VUELTAS
+            </span>
+            <span className="font-data-mono text-[10px] text-on-surface-variant tabular-nums">
+              BOX ~{playerPitTimeSec}s · {car.pitStops}P
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-12 gap-1.5 items-center">
+          <div className="col-span-8 bg-[#090d18] border border-outline-variant/30 p-1.5">
+            <div className="flex items-center justify-between text-[9px] mb-1 px-0.5">
+              <span className="font-label-caps text-on-surface-variant">
+                {isEndurance ? 'MAPA' : 'RITMO'}
+              </span>
+              <span className="font-label-caps text-primary-fixed-dim">{paceLabel}</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  updatePlayerCar(slot, (c) => ({
+                    ...c,
+                    paceMode:
+                      c.paceMode === 'empujar'
+                        ? 'normal'
+                        : c.paceMode === 'normal'
+                          ? 'conservar'
+                          : 'conservar',
+                  }))
+                }
+                className="w-7 h-7 bg-white/5 hover:bg-white/15 border border-outline-variant/40 text-white font-bold cursor-pointer"
+                aria-label="Reducir ritmo"
+              >
+                -
+              </button>
+              <div className="flex-1 flex items-center justify-center gap-1.5">
+                {[0, 1, 2].map((step) => (
+                  <span
+                    key={step}
+                    className={`w-2.5 h-2.5 rounded-full ${
+                      step <= paceIdx
+                        ? paceIdx === 2
+                          ? 'bg-secondary'
+                          : paceIdx === 1
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-400'
+                        : 'bg-white/15'
+                    }`}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  updatePlayerCar(slot, (c) => ({
+                    ...c,
+                    paceMode:
+                      c.paceMode === 'conservar'
+                        ? 'normal'
+                        : c.paceMode === 'normal'
+                          ? 'empujar'
+                          : 'empujar',
+                  }))
+                }
+                className="w-7 h-7 bg-white/5 hover:bg-white/15 border border-outline-variant/40 text-white font-bold cursor-pointer"
+                aria-label="Subir ritmo"
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isGT && car.p2pCharges === 0 && !car.ersEnabled}
+            onClick={() =>
+              updatePlayerCar(slot, (c) => ({
+                ...c,
+                ersEnabled: !c.ersEnabled,
+              }))
+            }
+            className={`col-span-4 h-full min-h-[48px] border flex flex-col items-center justify-center cursor-pointer transition-colors disabled:opacity-45 ${
+              car.ersEnabled || (!isGT && car.drsActive)
+                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                : 'bg-[#090d18] border-outline-variant/35 text-on-surface-variant hover:text-white'
+            }`}
+          >
+            <span className="material-symbols-outlined text-lg leading-none">bolt</span>
+            <span className="font-data-mono text-[9px] font-bold mt-0.5 tabular-nums">
+              {isGT
+                ? `P2P x${car.p2pCharges}`
+                : car.drsActive
+                  ? 'DRS'
+                  : `${Math.round(car.ersCharge)}%`}
+            </span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div className="flex border border-outline-variant/40 bg-[#090d18]">
+            {(['S', 'M', 'H'] as CompoundId[]).map((cmp) => (
+              <button
+                key={cmp}
+                type="button"
+                onClick={() => updatePlayerCar(slot, (c) => ({ ...c, nextCompound: cmp }))}
+                className={`w-7 h-8 font-data-mono text-[11px] font-bold cursor-pointer ${
+                  car.nextCompound === cmp
+                    ? 'text-white ring-1 ring-inset ring-white/80'
+                    : 'text-on-surface-variant opacity-60 hover:opacity-100'
+                }`}
+                style={{
+                  backgroundColor:
+                    car.nextCompound === cmp ? COMPOUND_META[cmp].color : 'transparent',
+                  color: car.nextCompound === cmp ? COMPOUND_META[cmp].textColor : undefined,
+                }}
+              >
+                {cmp}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              updatePlayerCar(slot, (c) => ({
+                ...c,
+                pitRequested: c.inPit ? false : !c.pitRequested,
+              }))
+            }
+            className={`flex-1 h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors ${
+              car.inPit
+                ? 'bg-amber-500 text-slate-950'
+                : car.pitRequested
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-[#94b828] hover:bg-[#a6ce2e] text-slate-950'
+            }`}
+          >
+            {car.inPit
+              ? isEndurance
+                ? 'REPOSTANDO...'
+                : 'EN BOXES...'
+              : car.pitRequested
+                ? 'BOXES LISTO ✓'
+                : isEndurance
+                  ? 'BOX + REPOSTAR'
+                  : 'BOXES'}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="relative w-full bg-[#070913] border border-outline-variant/45 overflow-hidden">
+      {rainForecastMsg && (
+        <div className="bg-amber-950/90 border-b border-amber-400/60 px-4 py-2 text-center font-data-mono text-xs text-amber-200">
+          {rainForecastMsg}
+        </div>
+      )}
+
+      <div className="w-full h-[640px] lg:h-[700px] relative">
+        {viewMode === '3d' ? (
+          <Suspense
+            fallback={
+              <div className="w-full h-full bg-[#070913] flex items-center justify-center font-label-caps text-xs text-primary-fixed-dim">
+                INICIALIZANDO CÁMARA SATÉLITE 3D...
+              </div>
+            }
+          >
+            <RaceTrack3D
+              circuit={circuit}
+              discipline={activeDiscipline}
+              trackSkin={activeTrackSkin}
+              enduranceNightFactor={enduranceNightFactor}
+              playerLivery={activeLivery}
+              playerProgress={((p1Car.totalDist % 1) + 1) % 1}
+              rivalProgress={((p2Car.totalDist % 1) + 1) % 1}
+              drsActive={p1Car.drsActive || p2Car.drsActive}
+              raceCars={raceCars3D}
+              defaultCamMode="satelite"
+              camModeOverride={camMode}
+              onCamModeChange={setCamMode}
+              focusDriver={focusDriver}
+              onFocusDriverChange={setFocusDriver}
+              weather={weather}
+              hideCameraDock
+              hideTopBadge
+              className="w-full h-full border-0"
+            />
+          </Suspense>
+        ) : (
+          <div className="w-full h-full bg-[#090d17] flex items-center justify-center p-4 lg:px-[280px]">
+            <CircuitTrack2D
+              circuit={circuit}
+              cars={cars2D}
+              showDetails
+              className="w-full max-w-4xl h-auto"
+            />
+          </div>
+        )}
+      </div>
+
+      {showTower && (
+        <aside className="absolute top-3 left-3 z-20 w-[238px] sm:w-[252px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col max-h-[calc(100%-82px)]">
+          <div className="grid grid-cols-2 border-b border-outline-variant/40 text-center bg-[#141b2d]">
+            <div className="py-2 px-2 border-r border-outline-variant/30">
+              <span className="font-headline-md text-[11px] text-white block">
+                {isEndurance ? 'RESISTENCIA' : isGT ? 'GT · BoP' : 'CARRERA'}
+              </span>
+              <span className="font-data-mono text-[10px] text-primary-fixed-dim tabular-nums">
+                Vuelta {leaderLap}/{totalSimLaps}
+              </span>
+            </div>
+            <div className="py-2 px-2">
+              <span className="font-headline-md text-[11px] text-white block">
+                {onlineRaceConfig ? 'LIGA ONLINE' : 'PUNTOS'}
+              </span>
+              <span className="font-data-mono text-[10px] text-on-surface-variant">
+                {isEndurance ? enduranceTimeLabel : 'Top 10'}
+              </span>
+            </div>
+          </div>
+
+          <div className="overflow-y-auto custom-scrollbar divide-y divide-white/[0.05]">
+            {cars.map((c) => {
+              const delta = c.startGrid - c.position;
+              const isPlayer = Boolean(c.driverIndex);
+              const comp = COMPOUND_META[c.compound];
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    if (c.driverIndex) {
+                      setFocusDriver(c.driverIndex);
+                      setCamMode('satelite');
+                    }
+                  }}
+                  className={`w-full px-2 py-1 flex items-center gap-1.5 text-left text-[11px] tabular-nums transition-colors ${
+                    isPlayer
+                      ? 'bg-white/[0.15] hover:bg-white/[0.22] cursor-pointer'
+                      : 'hover:bg-white/[0.04]'
+                  } ${c.position === 10 ? 'border-b border-emerald-400/50' : ''}`}
+                >
+                  <span className="w-4 text-right font-data-mono text-[10px] text-on-surface-variant shrink-0">
+                    {c.position}
+                  </span>
+                  <span
+                    className="w-1 h-3.5 shrink-0"
+                    style={{
+                      backgroundColor:
+                        c.driverIndex === 1
+                          ? '#00f7ff'
+                          : c.driverIndex === 2
+                            ? '#facc15'
+                            : c.teamColor,
+                    }}
+                  />
+                  <span
+                    className={`flex-1 truncate font-medium ${
+                      isPlayer ? 'text-white font-bold' : 'text-on-surface'
+                    }`}
+                  >
+                    {c.shortName}
+                  </span>
+                  <span
+                    className="w-3.5 h-3.5 rounded-full text-[8px] font-bold flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: comp.color, color: comp.textColor }}
+                  >
+                    {c.compound}
+                  </span>
+                  <span className="w-7 text-right font-data-mono text-[10px] text-on-surface-variant shrink-0">
+                    {Math.round(c.tyreWear)}%
+                  </span>
+                  <span
+                    className={`w-12 text-right font-data-mono text-[10px] shrink-0 ${
+                      c.inPit
+                        ? 'text-amber-400 font-bold'
+                        : c.position === 1
+                          ? 'text-primary-fixed-dim'
+                          : 'text-white/90'
+                    }`}
+                  >
+                    {c.inPit
+                      ? 'BOX'
+                      : c.position === 1
+                        ? 'Líder'
+                        : `+${c.gapToLeaderSec.toFixed(2)}`}
+                  </span>
+                  <span
+                    className={`w-5 text-right font-data-mono text-[9px] shrink-0 ${
+                      delta > 0
+                        ? 'text-emerald-400'
+                        : delta < 0
+                          ? 'text-secondary'
+                          : 'text-transparent'
+                    }`}
+                  >
+                    {delta > 0 ? `▲${delta}` : delta < 0 ? `▼${Math.abs(delta)}` : '·'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+      )}
+
+      <aside className="mt-3 md:mt-0 md:absolute md:top-3 md:right-3 z-20 w-full md:w-[268px] flex flex-col gap-3 px-3 md:px-0 pb-20 md:pb-0">
+        {renderDriverPanel(p1Car, 1)}
+        {renderDriverPanel(p2Car, 2)}
+      </aside>
+
+      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[96vw] bg-[#101524]/95 border border-outline-variant/50 px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-2 shadow-2xl">
+        <button
+          type="button"
+          onClick={() => setShowTower((v) => !v)}
+          className="hidden md:flex items-center justify-center w-8 h-8 border border-outline-variant/40 text-on-surface hover:text-primary-fixed-dim cursor-pointer"
+          title="Mostrar u ocultar torre de tiempos"
+        >
+          <span className="material-symbols-outlined text-base">menu</span>
+        </button>
+
+        <div className="flex border border-outline-variant/40 bg-[#090d18]">
+          <button
+            type="button"
+            onClick={() => setViewMode('3d')}
+            className={`px-2.5 py-1.5 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+              viewMode === '3d'
+                ? 'bg-primary-fixed-dim text-on-primary'
+                : 'text-on-surface-variant hover:text-white'
+            }`}
+          >
+            3D SATÉLITE
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('2d')}
+            className={`px-2.5 py-1.5 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+              viewMode === '2d'
+                ? 'bg-primary-fixed-dim text-on-primary'
+                : 'text-on-surface-variant hover:text-white'
+            }`}
+          >
+            MAPA 2D
+          </button>
+        </div>
+
+        {viewMode === '3d' && (
+          <div className="flex items-center gap-1 border border-outline-variant/35 bg-[#090d18] px-1 py-0.5">
+            {(
+              [
+                { id: 'satelite', label: 'SATÉLITE' },
+                { id: 'seguir', label: 'P1' },
+                { id: 'seguir2', label: 'P2' },
+                { id: 'helicoptero', label: 'HELI' },
+                { id: 'libre', label: 'LIBRE' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setCamMode(m.id);
+                  if (m.id === 'satelite') setFocusDriver('ambos');
+                }}
+                className={`px-2 py-1 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+                  camMode === m.id
+                    ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
+                    : 'text-on-surface-variant hover:text-white'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-[#090d18] border border-outline-variant/30 text-[10px] font-data-mono text-on-surface-variant whitespace-nowrap">
+          <span className="material-symbols-outlined text-sm text-amber-300">
+            {weather === 'lluvia' ? 'rainy' : weather === 'nublado' ? 'partly_cloudy_day' : 'wb_sunny'}
+          </span>
+          <span>
+            {weather === 'soleado' ? 'Seco' : weather === 'nublado' ? 'Nublado' : 'Lluvia'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 border border-outline-variant/40 bg-[#151c2f] px-2 py-1">
+          <button
+            type="button"
+            onClick={() => setRunning((r) => !r)}
+            className="w-7 h-7 flex items-center justify-center bg-primary-fixed-dim/20 text-primary-fixed-dim hover:bg-primary-fixed-dim/30 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-base">
+              {running ? 'pause' : 'play_arrow'}
+            </span>
+          </button>
+
+          <span className="font-headline-md text-[11px] text-white px-2 whitespace-nowrap tabular-nums">
+            VUELTA {leaderLap}/{totalSimLaps}
+          </span>
+
+          {([1, 2, 4] as const).map((spd) => (
+            <button
+              key={spd}
+              type="button"
+              onClick={() => setSpeedMult(spd)}
+              className={`px-2 py-1 font-data-mono text-[10px] font-bold cursor-pointer ${
+                speedMult === spd
+                  ? 'bg-secondary-container text-white'
+                  : 'text-on-surface-variant hover:text-white'
+              }`}
+            >
+              {spd}X
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

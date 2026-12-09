@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MS Manager — Acceso</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=JetBrains+Mono&family=Source+Serif+4&display=swap" rel="stylesheet">
+
+<style>
+  :root {
+    --ink: #070809;
+    --amber: #d9a441;
+    --amber-dim: #7a6230;
+    --steel-dim: #3a4048;
+    --text-hi: #eef1f4;
+    --text-lo: #8b95a3;
+    --bad: #c0524a;
+    --font-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+    --font-mono: 'JetBrains Mono', 'Courier New', monospace;
+    --font-body: 'Source Serif 4', Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: var(--ink);
+    font-family: var(--font-body);
+    color: var(--text-hi);
+    overflow: hidden;
+  }
+
+  /* ---------- intro "Lights Out" ---------- */
+  .intro-screen { position: fixed; inset: 0; z-index: 5; background: var(--ink); overflow: hidden; }
+  .intro-screen.fade-out { opacity: 0; transition: opacity .9s ease; pointer-events: none; }
+  .intro-screen.bg-mode { z-index: 0; }
+  #intro-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity 1s ease; }
+  .vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,.82) 100%); }
+
+  /* barras de cine: se abren al apagarse las luces */
+  .bar { position: absolute; left: 0; right: 0; height: 12vh; background: #000; transition: height 1.4s cubic-bezier(.7,0,.2,1); }
+  .bar-top { top: 0; }
+  .bar-bottom { bottom: 0; }
+  .s-go .bar { height: 0; }
+
+  .brand { position: absolute; top: 4vh; left: clamp(24px, 6vw, 90px); font: 18px var(--font-display); letter-spacing: .16em; text-transform: uppercase; }
+  .brand span { color: var(--amber); }
+  .hud { position: absolute; top: 4vh; right: clamp(24px, 6vw, 90px); display: flex; gap: 10px; z-index: 20; }
+  .hud button { background: transparent; border: 1px solid #333; color: var(--text-lo); font: 11px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; padding: 8px 14px; cursor: pointer; }
+  .hud button:hover { border-color: var(--text-lo); color: var(--text-hi); }
+
+  .radio { position: absolute; left: clamp(24px, 6vw, 90px); bottom: 17vh; max-width: min(520px, 80vw); border-left: 2px solid var(--amber); padding: 6px 14px; font: 11px/1.6 var(--font-mono); letter-spacing: .05em; color: var(--text-lo); opacity: 0; transition: opacity .8s ease; }
+  .radio b { display: block; color: var(--text-hi); font-weight: 400; }
+  .s-radio .radio { opacity: 1; }
+  .s-go .radio { opacity: 0; }
+
+  /* semáforo de salida */
+  .gantry { position: absolute; top: 16%; left: 50%; transform: translateX(-50%); display: flex; gap: clamp(8px, 1.6vw, 18px); opacity: 0; transition: opacity .8s ease, transform 1s cubic-bezier(.6,0,.9,.4); }
+  .s-gantry .gantry { opacity: 1; }
+  .s-go .gantry { opacity: 0; transform: translate(-50%, -140%); }
+  .light { width: clamp(34px, 6vw, 62px); display: grid; gap: clamp(6px, 1vw, 10px); padding: clamp(6px, 1vw, 10px); background: #0b0c0e; border: 1px solid #262b31; border-radius: 10px; }
+  .light i { aspect-ratio: 1; border-radius: 50%; background: #2a1411; transition: background .08s, box-shadow .08s; }
+  .light.on i { background: #ff3b2a; box-shadow: 0 0 22px 6px rgba(255,59,42,.7), inset 0 0 8px #ffc2b8; }
+
+  .title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+  .title h1 { margin: 0; font: clamp(44px, 9vw, 110px) var(--font-display); text-transform: uppercase; letter-spacing: .6em; opacity: 0; filter: blur(14px); transition: all 1.6s cubic-bezier(.2,.8,.2,1); text-shadow: 0 4px 30px rgba(0,0,0,.85); }
+  .title h1 span { color: var(--amber); }
+  .title p { margin: 12px 0 0; font: 12px var(--font-mono); letter-spacing: .3em; text-transform: uppercase; color: var(--amber); opacity: 0; transition: opacity 1s ease 1s; }
+  .s-title .title h1 { opacity: 1; letter-spacing: .12em; filter: none; }
+  .s-title .title p { opacity: 1; }
+
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .flash.fire { animation: flash .8s ease-out; }
+  @keyframes flash { from { opacity: .9; } to { opacity: 0; } }
+
+  /* al pasar al login: la carretera queda de fondo y se oculta el resto */
+  .bg-mode #intro-canvas { opacity: .5; }
+  .bg-mode .bar { height: 0; }
+  .bg-mode .brand, .bg-mode .hud, .bg-mode .radio, .bg-mode .gantry, .bg-mode .title { opacity: 0; pointer-events: none; transition: opacity .6s ease; }
+
+  /* ---------- formulario de acceso ---------- */
+  #auth-screen {
+    position: fixed; inset: 0;
+    z-index: 1;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #auth-screen.hidden { display: none; }
+
+  #box {
+    width: min(400px, 90vw);
+    padding: 28px 26px;
+    background: rgba(7,8,9,0.72);
+    border: 1px solid var(--steel-dim);
+    backdrop-filter: blur(6px);
+  }
+
+  .wordmark {
+    text-align: center;
+    font-family: var(--font-display);
+    font-size: 26px; letter-spacing: 0.18em; text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+  .wordmark span { color: var(--amber); }
+  .tagline {
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--text-lo);
+    margin-bottom: 30px;
+  }
+
+  .tabs { display: flex; margin-bottom: 22px; border-bottom: 1px solid var(--steel-dim); }
+  .tab {
+    flex: 1; text-align: center;
+    padding: 12px 0;
+    font-family: var(--font-mono);
+    font-size: 11.5px; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--text-lo);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+  }
+  .tab.active { color: var(--amber); border-color: var(--amber); }
+
+  form { display: none; flex-direction: column; gap: 12px; }
+  form.active { display: flex; }
+
+  input {
+    background: #14161a;
+    border: 1px solid var(--steel-dim);
+    color: var(--text-hi);
+    font-family: var(--font-body);
+    font-size: 14.5px;
+    padding: 12px 14px;
+    outline: none;
+  }
+  input:focus { border-color: var(--amber-dim); }
+
+  .checkbox-row {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 10.5px; color: var(--text-lo);
+  }
+
+  .submit-btn {
+    font-family: var(--font-mono);
+    font-size: 12.5px; letter-spacing: 0.1em; text-transform: uppercase;
+    background: transparent;
+    border: 1px solid var(--amber);
+    color: var(--amber);
+    padding: 13px;
+    cursor: pointer;
+    margin-top: 6px;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .submit-btn:hover { background: var(--amber); color: #1a1206; }
+
+  .error-msg {
+    font-family: var(--font-mono);
+    font-size: 11.5px; color: var(--bad);
+    min-height: 1.4em;
+    text-align: center;
+  }
+
+  /* Compatibilidad con la intro 3D original */
+  .intro-screen.fade-out { opacity: 0; transition: opacity 1s ease; pointer-events: none; }
+  .intro-screen.bg-mode .hud { opacity: 0; pointer-events: none; transition: opacity .6s ease; }
+  .intro-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+  .intro-overlay .vignette { position: absolute; inset: 0; }
+  .flash-overlay { position: absolute; inset: 0; background: #fff; opacity: 0; }
+  .title-overlay { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; opacity: 0; transform: scale(.92); pointer-events: none; }
+  .title-overlay .intro-title { margin: 0; font: clamp(42px, 9vw, 92px) var(--font-display); letter-spacing: .12em; text-transform: uppercase; color: var(--text-hi); text-shadow: 0 4px 30px rgba(0,0,0,.85); opacity: 1; }
+  .title-overlay .intro-subtitle { margin: 10px 0 0; font: 13px var(--font-mono); letter-spacing: .24em; text-transform: uppercase; color: var(--amber); opacity: 1; }
+  .loading-container { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); width: min(360px, 70vw); z-index: 3; }
+  .loading-bar { height: 3px; background: rgba(255,255,255,.15); }
+  .loading-progress { width: 0; height: 100%; background: var(--amber); box-shadow: 0 0 10px rgba(217,164,65,.7); }
+  .loading-text { margin: 12px 0 0; text-align: center; color: var(--text-lo); font: 11px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
+  #auth-screen { justify-content: flex-end; padding: 0 clamp(28px, 8vw, 130px) 0 30px; }
+  #box { border-color: rgba(217,164,65,.55); box-shadow: 0 20px 70px rgba(0,0,0,.45); }
+  #intro-audio { position: relative; z-index: 20; pointer-events: auto; }
+  @media (max-width: 700px) { #auth-screen { justify-content: center; padding: 20px; } }
+
+</style>
+</head>
+<body>
+
+<div id="intro-screen" class="intro-screen">
+  <canvas id="intro-canvas"></canvas>
+  <div class="vignette"></div>
+  <div class="bar bar-top"></div>
+  <div class="bar bar-bottom"></div>
+
+  <div class="brand">MS <span>MANAGER</span></div>
+  <div class="hud">
+    <button id="intro-audio">Audio / on</button>
+    <button id="skip-intro">Saltar</button>
+  </div>
+
+  <div class="radio"><b>RUTHERFORD / RADIO</b>«La pista está abierta. El resto depende de lo que hagas con ella.»</div>
+
+  <div class="gantry">
+    <div class="light"><i></i><i></i></div>
+    <div class="light"><i></i><i></i></div>
+    <div class="light"><i></i><i></i></div>
+    <div class="light"><i></i><i></i></div>
+    <div class="light"><i></i><i></i></div>
+  </div>
+
+  <div class="title title-overlay">
+    <h1 class="intro-title">MS <span>MANAGER</span></h1>
+    <p class="intro-subtitle">Racing Team Management</p>
+  </div>
+
+  <div class="loading-container"><div class="loading-bar"><div class="loading-progress" id="loading-progress"></div></div><p class="loading-text" id="loading-text">Cargando circuito...</p></div>
+  <div class="flash flash-overlay" id="flash-overlay"></div>
+</div>
+
+<audio id="opening-music" src="/audio/opening.mp3" preload="auto"></audio>
+
+<div id="auth-screen" class="hidden">
+  <div id="box">
+    <div class="wordmark">MS <span>MANAGER</span></div>
+    <div class="tagline">Racing Team Management</div>
+
+    <div class="tabs">
+      <div class="tab active" data-tab="login">Iniciar sesión</div>
+      <div class="tab" data-tab="register">Registrarse</div>
+    </div>
+
+    <form id="loginForm" class="active">
+      <input type="text" id="loginUsername" placeholder="Nombre de usuario" autocomplete="username" required>
+      <input type="password" id="loginPassword" placeholder="Contraseña" autocomplete="current-password" required>
+      <div class="error-msg" id="loginError"></div>
+      <button type="submit" class="submit-btn">Entrar</button>
+    </form>
+
+    <form id="registerForm">
+      <input type="text" id="regUsername" placeholder="Nombre de usuario" autocomplete="username" required>
+      <input type="text" id="regTeamName" placeholder="Nombre del equipo" required>
+      <input type="email" id="regEmail" placeholder="Email (opcional)" autocomplete="email">
+      <input type="password" id="regPassword" placeholder="Contraseña (mín. 6 caracteres)" autocomplete="new-password" required>
+      <input type="password" id="regPasswordConfirm" placeholder="Confirmar contraseña" autocomplete="new-password" required>
+      <label class="checkbox-row">
+        <input type="checkbox" id="regTerms" style="width:auto;" required>
+        Acepto los términos y condiciones
+      </label>
+      <div class="error-msg" id="registerError"></div>
+      <button type="submit" class="submit-btn">Crear cuenta</button>
+    </form>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="/js/intro3d.js"></script>
+<script>
+(function () {
+  const audioButton = document.getElementById('intro-audio');
+  const openingMusic = document.getElementById('opening-music');
+  let audioEnabled = localStorage.getItem('msmanager_audio') !== 'off';
+  function syncAudio() {
+    audioButton.textContent = audioEnabled ? 'Audio / on' : 'Audio / off';
+    audioButton.setAttribute('aria-pressed', String(audioEnabled));
+    if (audioEnabled) openingMusic.play().catch(() => {});
+    else openingMusic.pause();
+  }
+  audioButton.addEventListener('click', () => {
+    audioEnabled = !audioEnabled;
+    localStorage.setItem('msmanager_audio', audioEnabled ? 'on' : 'off');
+    syncAudio();
+  });
+  syncAudio();
+
+  document.querySelectorAll('.tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('form').forEach((f) => f.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById(tab.dataset.tab + 'Form').classList.add('active');
+    });
+  });
+
+  async function callApi(path, body) {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Algo ha ido mal');
+    return data;
+  }
+
+  function onSuccess(data) {
+    localStorage.setItem('msmanager_token', data.token);
+    localStorage.setItem('msmanager_account', JSON.stringify(data.account));
+    window.location.href = '/index.html';
+  }
+
+  document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('loginError');
+    errorEl.textContent = '';
+    try {
+      const data = await callApi('/api/auth/login', {
+        username: document.getElementById('loginUsername').value.trim(),
+        password: document.getElementById('loginPassword').value
+      });
+      onSuccess(data);
+    } catch (err) {
+      errorEl.textContent = err.message;
+    }
+  });
+
+  document.getElementById('registerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('registerError');
+    errorEl.textContent = '';
+
+    const password = document.getElementById('regPassword').value;
+    const confirm = document.getElementById('regPasswordConfirm').value;
+    if (password !== confirm) {
+      errorEl.textContent = 'Las contraseñas no coinciden';
+      return;
+    }
+
+    try {
+      const data = await callApi('/api/auth/register', {
+        username: document.getElementById('regUsername').value.trim(),
+        teamName: document.getElementById('regTeamName').value.trim(),
+        email: document.getElementById('regEmail').value.trim(),
+        password
+      });
+      onSuccess(data);
+    } catch (err) {
+      errorEl.textContent = err.message;
+    }
+  });
+})();
+</script>
+
+</body>
+</html>

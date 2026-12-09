@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>PADDOCK COMMAND | Technical Center</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&amp;family=Rajdhani:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<style>
+        .glass-panel {
+            background: rgba(15, 20, 40, 0.95);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .tech-glow:hover {
+            box-shadow: 0 0 15px rgba(0, 247, 255, 0.2);
+            border-color: #00dce3;
+        }
+        .rarity-strip {
+            height: 4px;
+            width: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        .scanline {
+            width: 100%;
+            height: 2px;
+            background: rgba(0, 247, 255, 0.2);
+            position: absolute;
+            top: 0;
+            animation: scan 4s linear infinite;
+            z-index: 10;
+        }
+        @keyframes scan {
+            0% { top: 0%; }
+            100% { top: 100%; }
+        }
+        body {
+            background-color: #0A0A14;
+            color: #e4e1f0;
+            overflow-x: hidden;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #00dce3;
+        }
+    </style>
+</head>
+<body class="font-body-base text-body-base">
+<!-- TopNavBar -->
+<header class="fixed top-0 w-full z-50 bg-surface/95 dark:bg-surface/95 backdrop-blur-xl border-b border-outline-variant/30 shadow-[0_0_15px_rgba(0,247,255,0.1)] flex justify-between items-center px-margin-desktop h-16 w-full">
+<div class="flex items-center gap-4">
+<span class="font-display-lg text-headline-md tracking-widest text-primary dark:text-primary-fixed-dim">PADDOCK COMMAND</span>
+</div>
+<div class="hidden md:flex gap-8 items-center">
+<nav class="flex gap-6">
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-primary dark:hover:text-primary-fixed-dim transition-colors font-body-base text-body-base uppercase tracking-wider" href="#">Laps</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-primary dark:hover:text-primary-fixed-dim transition-colors font-body-base text-body-base uppercase tracking-wider" href="#">Strategy</a>
+<a class="text-primary dark:text-primary-fixed-dim font-bold font-body-base text-body-base uppercase tracking-wider" href="#">R&amp;D Center</a>
+</nav>
+<div class="flex gap-4 items-center ml-4 border-l border-outline-variant/30 pl-6">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary-fixed-dim">account_balance_wallet</span>
+<span class="font-data-mono text-data-mono text-primary">$124.5M</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-tertiary-fixed-dim">trophy</span>
+<span class="font-data-mono text-data-mono text-primary">2,450</span>
+</div>
+<button class="material-symbols-outlined text-on-surface-variant hover:text-primary active:scale-95 duration-200">calendar_today</button>
+</div>
+</div>
+</header>
+<!-- SideNavBar -->
+<aside class="fixed left-0 top-0 h-full w-64 z-40 bg-surface-container-low/95 dark:bg-surface-container-low/95 backdrop-blur-2xl border-r border-outline-variant/20 flex flex-col pt-20 pb-8 h-full hidden md:flex">
+<div class="px-6 mb-8">
+<h2 class="font-headline-md text-headline-md text-secondary dark:text-secondary">STRATEGY HUB</h2>
+<p class="font-label-caps text-label-caps text-on-surface-variant opacity-70">PIT WALL ALPHA-1</p>
+</div>
+<nav class="flex-1">
+<ul class="space-y-1">
+<li>
+<a class="flex items-center gap-4 px-6 py-3 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant/50 transition-all duration-300 ease-in-out font-label-caps text-label-caps" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+                        DASHBOARD
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-4 px-6 py-3 text-primary dark:text-primary-fixed-dim border-l-4 border-primary dark:border-primary-fixed-dim bg-primary/10 transition-all duration-300 ease-in-out font-label-caps text-label-caps" href="#">
+<span class="material-symbols-outlined">precision_manufacturing</span>
+                        TECHNICAL CENTER
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-4 px-6 py-3 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant/50 transition-all duration-300 ease-in-out font-label-caps text-label-caps" href="#">
+<span class="material-symbols-outlined">groups</span>
+                        STAFF MANAGEMENT
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-4 px-6 py-3 text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-variant/50 transition-all duration-300 ease-in-out font-label-caps text-label-caps" href="#">
+<span class="material-symbols-outlined">query_stats</span>
+                        RACE STRATEGY
+                    </a>
+</li>
+</ul>
+</nav>
+<div class="px-6 mt-auto space-y-4">
+<button class="w-full bg-secondary-container text-on-secondary-container py-3 font-label-caps text-label-caps tracking-[3px] hover:brightness-110 active:scale-95 transition-all">
+                INITIATE SESSION
+            </button>
+<div class="pt-4 border-t border-outline-variant/20 flex flex-col gap-2">
+<a class="flex items-center gap-3 text-on-surface-variant hover:text-primary font-label-caps text-label-caps" href="#">
+<span class="material-symbols-outlined text-[18px]">settings</span> SETTINGS
+                </a>
+<a class="flex items-center gap-3 text-on-surface-variant hover:text-primary font-label-caps text-label-caps" href="#">
+<span class="material-symbols-outlined text-[18px]">terminal</span> TELEMETRY LOG
+                </a>
+</div>
+</div>
+</aside>
+<!-- Main Content Canvas -->
+<main class="md:ml-64 pt-24 px-6 md:px-margin-desktop pb-12">
+<div class="max-w-[1400px] mx-auto">
+<!-- Header Status -->
+<div class="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 gap-6">
+<div>
+<h1 class="font-display-lg text-[40px] leading-tight text-primary uppercase">R&amp;D Command</h1>
+<p class="text-on-surface-variant font-body-base">Season 2024 • Development Cycle 04/12</p>
+</div>
+<!-- Resources HUD -->
+<div class="grid grid-cols-2 gap-4 w-full md:w-auto">
+<div class="glass-panel p-4 flex flex-col gap-1 border-l-4 border-primary-container min-w-[180px]">
+<span class="font-label-caps text-label-caps text-primary-container">TECHNICAL POINTS</span>
+<div class="flex items-baseline gap-2">
+<span class="font-stat-xl text-stat-xl">4,820</span>
+<span class="text-xs text-green-400 font-data-mono">+120/wk</span>
+</div>
+</div>
+<div class="glass-panel p-4 flex flex-col gap-1 border-l-4 border-secondary min-w-[180px]">
+<span class="font-label-caps text-label-caps text-secondary">DEV BUDGET</span>
+<div class="flex items-baseline gap-2">
+<span class="font-stat-xl text-stat-xl">$32.8M</span>
+<span class="text-xs text-on-surface-variant font-data-mono">CAP: $135M</span>
+</div>
+</div>
+</div>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter">
+<!-- Centerpiece: Car Schematic -->
+<div class="lg:col-span-8 flex flex-col gap-gutter">
+<div class="glass-panel relative h-[450px] overflow-hidden group">
+<div class="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(0,247,255,0.05)_0%,transparent_70%)]"></div>
+<div class="scanline"></div>
+<div class="absolute top-6 left-6 z-20">
+<h3 class="font-label-caps text-label-caps text-on-surface-variant">ACTIVE SCHEMATIC: MCL-38X</h3>
+</div>
+<!-- Car Silhouette Placeholder with high-detail prompt -->
+<div class="absolute inset-0 flex items-center justify-center p-12">
+<img alt="Car Schematic View" class="w-full h-full object-contain mix-blend-screen opacity-80" data-alt="A futuristic, high-tech top-down schematic blueprint of a Formula 1 race car. The image is rendered in a glowing neon cyan and deep charcoal grey palette, with translucent layers showing internal components like the ERS system and power unit. Floating digital telemetry data points and wireframe highlights surround the front wing and sidepods to indicate active development. The lighting is dark and moody, simulating a mission control dashboard with sharp geometric lines and technical precision." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAxZeMqiMcrvTONr1GDETLJIiUmLIyrMX4sMZKysw8TJK4jZl02rJsORhh23zKTtPyyME2kzCTgQFJEQyuDdQ_xEJPf9n41bECIAPiy_uxxXXJlgOazoaX3n0i8eYFreMxJn89c3pMhWGGm-NkkacU1IRmP1a7oGTJIYVwOJHYbqUhMUdL4pDqZo_Vpl44geJfZ1mEqy2h4nygl5hqeUnp6-_9X7LRZ4Ahh-pS-BPxSiAV-gWkYABYlQONsB9K3z2uknldKVLFxsuxo"/>
+<!-- Interactive Hotspots -->
+<div class="absolute top-[35%] left-[15%] w-4 h-4 bg-primary rounded-full animate-ping"></div>
+<div class="absolute top-[35%] left-[15%] w-3 h-3 bg-primary rounded-full border-2 border-white cursor-pointer group/spot">
+<div class="hidden group-hover/spot:block absolute left-6 top-1/2 -translate-y-1/2 w-48 glass-panel p-3 z-30">
+<p class="font-label-caps text-[10px] text-primary">FRONT WING</p>
+<p class="font-data-mono text-xs text-white">UPGRADE: VORTEX FINS IV</p>
+<p class="font-data-mono text-[10px] text-on-surface-variant mt-1">PROGRESS: 68%</p>
+</div>
+</div>
+<div class="absolute bottom-[35%] right-[25%] w-4 h-4 bg-secondary-container rounded-full animate-pulse"></div>
+<div class="absolute bottom-[35%] right-[25%] w-3 h-3 bg-secondary-container rounded-full border-2 border-white cursor-pointer group/spot-2">
+<div class="hidden group-hover/spot-2:block absolute right-6 top-1/2 -translate-y-1/2 w-48 glass-panel p-3 z-30">
+<p class="font-label-caps text-[10px] text-secondary">POWER UNIT</p>
+<p class="font-data-mono text-xs text-white">MGU-H OPTIMIZATION</p>
+<p class="font-data-mono text-[10px] text-on-surface-variant mt-1">ETA: 4 DAYS</p>
+</div>
+</div>
+</div>
+<div class="absolute bottom-6 left-6 z-20 flex gap-4">
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 bg-primary"></div>
+<span class="font-label-caps text-[10px]">AERODYNAMICS</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-3 h-3 bg-secondary"></div>
+<span class="font-label-caps text-[10px]">POWER UNIT</span>
+</div>
+</div>
+</div>
+<!-- Bottom Stats Row -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-gutter">
+<div class="glass-panel p-5">
+<div class="flex justify-between mb-4">
+<span class="font-label-caps text-label-caps">TOP SPEED</span>
+<span class="font-data-mono text-primary">342 KM/H</span>
+</div>
+<div class="h-1 bg-white/10 w-full overflow-hidden">
+<div class="h-full bg-primary" style="width: 88%"></div>
+</div>
+</div>
+<div class="glass-panel p-5">
+<div class="flex justify-between mb-4">
+<span class="font-label-caps text-label-caps">DOWNFORCE</span>
+<span class="font-data-mono text-primary">LEVEL 92</span>
+</div>
+<div class="h-1 bg-white/10 w-full overflow-hidden">
+<div class="h-full bg-primary" style="width: 92%"></div>
+</div>
+</div>
+<div class="glass-panel p-5">
+<div class="flex justify-between mb-4">
+<span class="font-label-caps text-label-caps">RELIABILITY</span>
+<span class="font-data-mono text-secondary">82%</span>
+</div>
+<div class="h-1 bg-white/10 w-full overflow-hidden">
+<div class="h-full bg-secondary-container" style="width: 82%"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Right Rail: Upgrade Grid -->
+<div class="lg:col-span-4 flex flex-col gap-4">
+<h2 class="font-headline-md text-headline-md border-l-4 border-primary pl-4 mb-2">UPGRADE QUEUE</h2>
+<div class="flex flex-col gap-3 overflow-y-auto custom-scrollbar pr-2 max-h-[700px]">
+<!-- Front Wing Card -->
+<div class="glass-panel relative p-4 tech-glow transition-all duration-300">
+<div class="rarity-strip bg-blue-500"></div>
+<div class="flex justify-between items-start mb-3">
+<div>
+<h4 class="font-label-caps text-label-caps text-white">FRONT WING</h4>
+<p class="font-body-base text-[13px] text-on-surface-variant">Active: Vortex Fins IV</p>
+</div>
+<span class="font-data-mono text-xs text-primary bg-primary/10 px-2 py-1">LVL 08</span>
+</div>
+<div class="flex justify-between items-end">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[14px]">timer</span>
+<span class="font-data-mono text-[12px]">ETA: 18:24:00</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[14px]">payments</span>
+<span class="font-data-mono text-[12px]">$4.2M</span>
+</div>
+</div>
+<button class="bg-primary/20 text-primary border border-primary/40 px-4 py-2 font-label-caps text-[10px] hover:bg-primary hover:text-on-primary transition-colors">ACCELERATE</button>
+</div>
+<div class="mt-4 h-1.5 bg-white/5 w-full">
+<div class="h-full bg-primary" style="width: 68%"></div>
+</div>
+</div>
+<!-- Rear Wing Card -->
+<div class="glass-panel relative p-4 tech-glow transition-all duration-300">
+<div class="rarity-strip bg-purple-500"></div>
+<div class="flex justify-between items-start mb-3">
+<div>
+<h4 class="font-label-caps text-label-caps text-white">REAR WING</h4>
+<p class="font-body-base text-[13px] text-on-surface-variant">Pending: DRS Actuator</p>
+</div>
+<span class="font-data-mono text-xs text-on-surface-variant bg-white/5 px-2 py-1">LVL 06</span>
+</div>
+<div class="flex items-center gap-2 mb-4">
+<span class="material-symbols-outlined text-[14px] text-primary">memory</span>
+<span class="font-data-mono text-[12px]">COST: 1,200 TP</span>
+</div>
+<button class="w-full border border-white/20 py-2 font-label-caps text-[10px] hover:border-primary hover:text-primary transition-all">START RESEARCH</button>
+</div>
+<!-- Power Unit Card -->
+<div class="glass-panel relative p-4 tech-glow border-secondary/30 transition-all duration-300">
+<div class="rarity-strip bg-secondary"></div>
+<div class="flex justify-between items-start mb-3">
+<div>
+<h4 class="font-label-caps text-label-caps text-white">POWER UNIT</h4>
+<p class="font-body-base text-[13px] text-secondary">Active: MGU-H V3</p>
+</div>
+<span class="font-data-mono text-xs text-secondary bg-secondary/10 px-2 py-1">LVL 09</span>
+</div>
+<div class="flex justify-between items-end">
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2 text-secondary">
+<span class="material-symbols-outlined text-[14px]">timer</span>
+<span class="font-data-mono text-[12px]">ETA: 4 DAYS</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[14px]">payments</span>
+<span class="font-data-mono text-[12px]">$8.5M</span>
+</div>
+</div>
+<button class="bg-secondary/20 text-secondary border border-secondary/40 px-4 py-2 font-label-caps text-[10px] hover:bg-secondary hover:text-on-secondary transition-colors">BOOST</button>
+</div>
+<div class="mt-4 h-1.5 bg-white/5 w-full">
+<div class="h-full bg-secondary" style="width: 24%"></div>
+</div>
+</div>
+<!-- Sidepods Card -->
+<div class="glass-panel relative p-4 tech-glow opacity-60">
+<div class="rarity-strip bg-gray-500"></div>
+<div class="flex justify-between items-start mb-3">
+<div>
+<h4 class="font-label-caps text-label-caps text-white">SIDEPODS</h4>
+<p class="font-body-base text-[13px] text-on-surface-variant">LVL 10 Maxed</p>
+</div>
+<span class="material-symbols-outlined text-green-500">check_circle</span>
+</div>
+<div class="flex justify-center py-2">
+<span class="font-label-caps text-[10px] tracking-widest text-on-surface-variant">MAXIMUM PERFORMANCE REACHED</span>
+</div>
+</div>
+<!-- ERS System Card -->
+<div class="glass-panel relative p-4 tech-glow transition-all duration-300">
+<div class="rarity-strip bg-yellow-500"></div>
+<div class="flex justify-between items-start mb-3">
+<div>
+<h4 class="font-label-caps text-label-caps text-white">ERS SYSTEM</h4>
+<p class="font-body-base text-[13px] text-on-surface-variant">Software Update 2.1</p>
+</div>
+<span class="font-data-mono text-xs text-on-surface-variant bg-white/5 px-2 py-1">LVL 04</span>
+</div>
+<div class="flex items-center gap-2 mb-4">
+<span class="material-symbols-outlined text-[14px] text-primary">memory</span>
+<span class="font-data-mono text-[12px]">COST: 850 TP</span>
+</div>
+<button class="w-full border border-white/20 py-2 font-label-caps text-[10px] hover:border-primary hover:text-primary transition-all">START RESEARCH</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Mobile Bottom NavBar (Visible only on mobile) -->
+<nav class="md:hidden fixed bottom-0 left-0 w-full bg-surface-container-high border-t border-outline-variant/30 flex justify-around items-center h-16 z-50">
+<button class="flex flex-col items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined">dashboard</span>
+<span class="text-[9px] font-label-caps">DASHBOARD</span>
+</button>
+<button class="flex flex-col items-center gap-1 text-primary">
+<span class="material-symbols-outlined">precision_manufacturing</span>
+<span class="text-[9px] font-label-caps">R&amp;D</span>
+</button>
+<button class="flex flex-col items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined">groups</span>
+<span class="text-[9px] font-label-caps">STAFF</span>
+</button>
+<button class="flex flex-col items-center gap-1 text-on-surface-variant">
+<span class="material-symbols-outlined">query_stats</span>
+<span class="text-[9px] font-label-caps">STRATEGY</span>
+</button>
+</nav>
+<!-- Micro-interaction Scripts -->
+<script>
+        // Simple ambient pulse for "glowing" elements
+        document.addEventListener('DOMContentLoaded', () => {
+            const hotSpots = document.querySelectorAll('.animate-ping');
+            hotSpots.forEach(spot => {
+                spot.style.animationDuration = (Math.random() * 2 + 2) + 's';
+            });
+            
+            // Interaction feedback
+            const buttons = document.querySelectorAll('button');
+            buttons.forEach(btn => {
+                btn.addEventListener('mouseenter', () => {
+                    const audio = new Audio('https://www.soundjay.com/buttons/sounds/button-37.mp3');
+                    audio.volume = 0.05;
+                    // audio.play(); // Disabled for silence by default but coded for logic
+                });
+            });
+        });
+    </script>
+</body></html>
