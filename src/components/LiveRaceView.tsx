@@ -25,6 +25,8 @@ import {
 } from '../types';
 import {
   buildCircuitCurvatureProfile,
+  computePitLaneAnchor,
+  didCrossTrackProgress,
   resolveWheelToWheelStep,
   sampleTrackCurvature,
 } from '../utils/racePhysics';
@@ -86,6 +88,17 @@ interface SimCarState {
   gapToLeaderSec: number;
   pitRequested: boolean;
   inPit: boolean;
+  pitPhase: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting';
+  pitProgress: number; // 0..1 por el carril real del pitlane
+  pitSlotIndex: number; // 0..9 cajón asignado a la escudería
+  pitBoxT: number; // Posición del cajón dentro del pitlane
+  pitStartTotalDist: number;
+  pitSpanDist: number;
+  pitStopDurationSec: number;
+  pitStopElapsedSec: number;
+  pitTyresFitted: boolean;
+  pitDoubleStackWait: boolean;
+  freshTyreBonusTimer: number; // Agarre extra al salir con gomas nuevas (undercut)
   pitTimerSec: number;
   pitStops: number;
   lastPitLap: number;
@@ -204,6 +217,17 @@ function buildInitialGrid(
     gapToLeaderSec: (p1Grid - 1) * 0.35,
     pitRequested: false,
     inPit: false,
+    pitPhase: 'none',
+    pitProgress: 0,
+    pitSlotIndex: 2,
+    pitBoxT: 0.22 + (2 / 9) * 0.56,
+    pitStartTotalDist: 0,
+    pitSpanDist: 0.16,
+    pitStopDurationSec: 0,
+    pitStopElapsedSec: 0,
+    pitTyresFitted: false,
+    pitDoubleStackWait: false,
+    freshTyreBonusTimer: 0,
     pitTimerSec: 0,
     pitStops: 0,
     lastPitLap: 0,
@@ -241,6 +265,17 @@ function buildInitialGrid(
     gapToLeaderSec: (p2Grid - 1) * 0.35,
     pitRequested: false,
     inPit: false,
+    pitPhase: 'none',
+    pitProgress: 0,
+    pitSlotIndex: 2,
+    pitBoxT: 0.22 + (2 / 9) * 0.56,
+    pitStartTotalDist: 0,
+    pitSpanDist: 0.16,
+    pitStopDurationSec: 0,
+    pitStopElapsedSec: 0,
+    pitTyresFitted: false,
+    pitDoubleStackWait: false,
+    freshTyreBonusTimer: 0,
     pitTimerSec: 0,
     pitStops: 0,
     lastPitLap: 0,
@@ -267,6 +302,9 @@ function buildInitialGrid(
       const aiName = customLeagueMember
         ? `${customLeagueMember.managerName.split(' ')[0]} ${drv.short}`
         : drv.name;
+
+      const rivalBoxSlots = [0, 1, 3, 4, 5, 6, 7, 8, 9];
+      const slotIdx = rivalBoxSlots[tIdx % rivalBoxSlots.length];
 
       cars.push({
         id: drv.id,
@@ -298,6 +336,17 @@ function buildInitialGrid(
         gapToLeaderSec: (grid - 1) * 0.35,
         pitRequested: false,
         inPit: false,
+        pitPhase: 'none',
+        pitProgress: 0,
+        pitSlotIndex: slotIdx,
+        pitBoxT: 0.22 + (slotIdx / 9) * 0.56,
+        pitStartTotalDist: 0,
+        pitSpanDist: 0.16,
+        pitStopDurationSec: 0,
+        pitStopElapsedSec: 0,
+        pitTyresFitted: false,
+        pitDoubleStackWait: false,
+        freshTyreBonusTimer: 0,
         pitTimerSec: 0,
         pitStops: 0,
         lastPitLap: 0,
@@ -437,6 +486,10 @@ export function LiveRaceView({
     () => buildCircuitCurvatureProfile(circuit.svg.trackPath),
     [circuit.svg.trackPath]
   );
+  const pitAnchor = useMemo(
+    () => computePitLaneAnchor(circuit.svg.trackPath, circuit.svg.pitPath),
+    [circuit.svg.trackPath, circuit.svg.pitPath]
+  );
 
   // Cuenta atrás oficial con semáforo de salida (5 luces rojas -> apagado -> racing)
   useEffect(() => {
@@ -489,29 +542,30 @@ export function LiveRaceView({
 
         const intendedInputs = next.map((car, i) => {
           const carAhead = i > 0 ? next[i - 1] : null;
-          const lapFrac = ((car.totalDist % 1) + 1) % 1;
           const currentLap = Math.max(1, Math.floor(car.totalDist));
 
-          // Estrategia automática de IA según disciplina, lluvia y desgaste
-          if (!car.driverIndex && !car.inPit && !car.pitRequested) {
+          // Estrategia automática de IA: desgaste, lluvia, combustible y ventana agresiva de undercut
+          if (!car.driverIndex && car.pitPhase === 'none' && !car.pitRequested) {
             const lapsLeft = totalSimLaps - currentLap;
             const needRainPit = isRainingNow && car.compound !== 'W' && lapsLeft >= 2;
             const needDryPit = !isRainingNow && car.compound === 'W' && lapsLeft >= 2;
             const needFuelPit = isEndurance && car.fuelPct < 22 && lapsLeft >= 2;
-            const needTyrePit = car.tyreWear < 29 && lapsLeft >= 2;
-            if ((needRainPit || needDryPit || needFuelPit || needTyrePit) && car.pitStops < 4) {
+            const undercutWindow =
+              Boolean(carAhead) &&
+              car.gapAheadSec < 1.8 &&
+              car.tyreWear < 43 &&
+              car.tyreWear > 26 &&
+              lapsLeft >= 4 &&
+              !carAhead?.inPit &&
+              car.lastPitLap + 3 < currentLap;
+            const needTyrePit = car.tyreWear < 30 && lapsLeft >= 2;
+            if ((needRainPit || needDryPit || needFuelPit || needTyrePit || undercutWindow) && car.pitStops < 4) {
               car.pitRequested = true;
-              car.nextCompound = needRainPit ? 'W' : lapsLeft > 7 ? 'H' : 'M';
+              car.nextCompound = needRainPit ? 'W' : undercutWindow ? 'S' : lapsLeft > 7 ? 'H' : 'M';
             }
           }
 
-          if (car.pitRequested && !car.inPit && lapFrac > 0.78) {
-            car.inPit = true;
-            car.pitRequested = false;
-            car.pitTimerSec = car.driverIndex ? playerPitTimeSec : isEndurance ? 4.4 : 2.9;
-          }
-
-          if (car.inPit) {
+          if (car.pitPhase !== 'none') {
             return {
               id: car.id,
               driverIndex: car.driverIndex,
@@ -524,7 +578,7 @@ export function LiveRaceView({
               paceMode: car.paceMode,
               drsActive: false,
               ersEnabled: false,
-              intendedSpeedFactor: 0.42,
+              intendedSpeedFactor: 0.45,
             };
           }
 
@@ -578,6 +632,8 @@ export function LiveRaceView({
           const boostBonus =
             (wantBoost && car.ersCharge > 0.1 ? (isGT ? 0.022 : 0.018) : 0) +
             (!isGT && car.drsActive ? (car.driverIndex ? drsExtraSpeed : 0.012) : 0);
+          const freshTyreBoost =
+            car.freshTyreBonusTimer > 0 && (!isRainingNow || car.compound === 'W') ? 0.013 : 0;
           const cliffPenalty = car.tyreWear < 24 ? -0.025 * (1 - car.tyreWear / 24) : 0;
           const fuelLimpPenalty = isEndurance && car.fuelPct < 5 ? -0.085 : 0;
           const rainEffect = isRainingNow
@@ -601,6 +657,7 @@ export function LiveRaceView({
               compMeta.paceBonus +
               paceBonus +
               boostBonus +
+              freshTyreBoost +
               cliffPenalty +
               fuelLimpPenalty +
               rainEffect +
@@ -636,29 +693,85 @@ export function LiveRaceView({
           const car = next[i];
           const currentLap = Math.max(1, Math.floor(car.totalDist));
 
-          if (car.inPit) {
-            car.pitTimerSec -= dtSim;
-            car.totalDist += baseLapRate * 0.42 * dtSim;
+          if (car.pitPhase !== 'none') {
+            const pitFastRate = (baseLapRate / Math.max(0.06, car.pitSpanDist)) * 0.54;
+            car.inPit = true;
             car.drsActive = false;
             car.isBattling = false;
-            if (car.pitTimerSec <= 0) {
-              car.inPit = false;
-              car.compound = car.nextCompound;
-              car.tyreWear = 100;
-              car.fuelPct = 100;
-              if (isEndurance) car.stintNumber += 1;
-              car.condition = Math.min(100, car.condition + (isEndurance ? 25 : 8));
-              car.pitStops += 1;
-              car.lastPitLap = currentLap;
+
+            if (car.pitPhase === 'entering') {
+              car.pitProgress += pitFastRate * dtSim;
+              if (car.pitProgress >= car.pitBoxT - 0.11) {
+                car.pitPhase = 'braking';
+              }
+            } else if (car.pitPhase === 'braking') {
+              const teammateInBox = next.some(
+                (other) =>
+                  other.id !== car.id &&
+                  other.pitSlotIndex === car.pitSlotIndex &&
+                  (other.pitPhase === 'stopped' ||
+                    (other.pitPhase === 'braking' && other.pitProgress > car.pitProgress))
+              );
+
+              if (teammateInBox && car.pitProgress >= car.pitBoxT - 0.068) {
+                car.pitDoubleStackWait = true;
+              } else {
+                car.pitDoubleStackWait = false;
+                const distToBox = Math.max(0.001, car.pitBoxT - car.pitProgress);
+                const decelFactor = Math.max(0.18, Math.min(1, distToBox / 0.11));
+                car.pitProgress += pitFastRate * decelFactor * dtSim;
+                if (car.pitProgress >= car.pitBoxT - 0.002) {
+                  car.pitProgress = car.pitBoxT;
+                  car.pitPhase = 'stopped';
+                  car.pitStopElapsedSec = 0;
+                }
+              }
+            } else if (car.pitPhase === 'stopped') {
+              car.pitProgress = car.pitBoxT;
+              car.pitStopElapsedSec += dtSim;
+              car.pitTimerSec = Math.max(0, car.pitStopDurationSec - car.pitStopElapsedSec);
+
+              if (!car.pitTyresFitted && car.pitStopElapsedSec >= car.pitStopDurationSec * 0.58) {
+                car.pitTyresFitted = true;
+                car.compound = car.nextCompound;
+                car.tyreWear = 100;
+                car.fuelPct = 100;
+              }
+
+              if (car.pitStopElapsedSec >= car.pitStopDurationSec) {
+                car.pitPhase = 'exiting';
+                car.pitTimerSec = 0;
+                car.pitStops += 1;
+                car.lastPitLap = currentLap;
+                car.condition = Math.min(100, car.condition + (isEndurance ? 25 : 8));
+                if (isEndurance) car.stintNumber += 1;
+                car.freshTyreBonusTimer = 26;
+              }
+            } else if (car.pitPhase === 'exiting') {
+              const distFromBox = Math.max(0.01, car.pitProgress - car.pitBoxT);
+              const accelFactor = Math.max(0.28, Math.min(1.08, 0.28 + distFromBox / 0.12));
+              car.pitProgress += pitFastRate * accelFactor * dtSim;
+              if (car.pitProgress >= 1.0) {
+                car.pitPhase = 'none';
+                car.inPit = false;
+                car.pitProgress = 0;
+                car.totalDist = car.pitStartTotalDist + car.pitSpanDist;
+                continue;
+              }
             }
+
+            car.totalDist =
+              car.pitStartTotalDist + Math.min(1, car.pitProgress) * car.pitSpanDist;
             continue;
           }
 
+          const prevDist = car.totalDist;
           const w2w = w2wMap.get(car.id);
           const finalSpeed = w2w ? w2w.finalSpeedFactor : intendedInputs[i].intendedSpeedFactor;
           const lapInc = baseLapRate * finalSpeed * dtSim;
           car.totalDist += lapInc;
           car.isBattling = Boolean(w2w?.isBattling);
+          car.freshTyreBonusTimer = Math.max(0, car.freshTyreBonusTimer - dtSim);
 
           const compMeta = TYRE_COMPOUND_META[car.compound];
           const wetSurfaceWearMult =
@@ -682,6 +795,41 @@ export function LiveRaceView({
 
           if (w2w) {
             car.lateralOffset = car.lateralOffset * 0.76 + w2w.targetLateralOffset * 0.24;
+          }
+
+          // Cruce real de la entrada del pitlane en el trazado actual
+          if (
+            car.pitRequested &&
+            car.totalDist > 1.25 &&
+            didCrossTrackProgress(prevDist, car.totalDist, pitAnchor.entryTrackT)
+          ) {
+            const baseStop = car.driverIndex
+              ? playerPitTimeSec
+              : isEndurance
+                ? 5.0
+                : isGT
+                  ? 3.75
+                  : 2.55;
+            const fumble =
+              (car.driverIndex && reliabilityLvl < 3 && Math.random() < 0.08) ||
+              (!car.driverIndex && Math.random() < 0.06)
+                ? 1.15
+                : 0;
+            const variance = (Math.random() - 0.45) * 0.55;
+
+            car.pitRequested = false;
+            car.inPit = true;
+            car.pitPhase = 'entering';
+            car.pitProgress = 0;
+            car.pitStartTotalDist = car.totalDist;
+            car.pitSpanDist = pitAnchor.trackSpan;
+            car.pitStopDurationSec = Number(Math.max(1.9, baseStop + variance + fumble).toFixed(2));
+            car.pitStopElapsedSec = 0;
+            car.pitTimerSec = car.pitStopDurationSec;
+            car.pitTyresFitted = false;
+            car.pitDoubleStackWait = false;
+            car.drsActive = false;
+            car.isBattling = false;
           }
         }
 
@@ -723,6 +871,7 @@ export function LiveRaceView({
     running,
     totalSimLaps,
     playerPitTimeSec,
+    reliabilityLvl,
     tyreWearMitigation,
     discWearMult,
     batteryDrainRate,
@@ -732,6 +881,7 @@ export function LiveRaceView({
     isEndurance,
     activeDiscipline,
     curvatureProfile,
+    pitAnchor,
   ]);
 
   const leaderDist = cars[0]?.totalDist ?? 1;
@@ -770,6 +920,7 @@ export function LiveRaceView({
       boostActive: Boolean(focusCar?.drsActive || focusCar?.ersEnabled),
       inPit: Boolean(focusCar?.inPit),
       battling: Boolean(focusCar?.isBattling),
+      isRaining: weather === 'lluvia',
     });
   }, [
     activeDiscipline,
@@ -783,6 +934,7 @@ export function LiveRaceView({
     p1Car,
     p2Car,
     curvatureProfile,
+    weather,
   ]);
 
   useEffect(() => {
@@ -833,6 +985,9 @@ export function LiveRaceView({
         progress: ((c.totalDist % 1) + 1) % 1,
         lateralOffset: c.lateralOffset,
         inPit: c.inPit,
+        pitPhase: c.pitPhase,
+        pitProgress: c.pitProgress,
+        pitBoxT: c.pitBoxT,
         drsActive: c.drsActive,
         tyreCompound: c.compound,
         tyreWear: c.tyreWear,
@@ -846,6 +1001,7 @@ export function LiveRaceView({
       cars.map((c) => ({
         id: c.id,
         progress: ((c.totalDist % 1) + 1) % 1,
+        pitProgress: c.pitProgress,
         color: c.driverIndex === 1 ? '#00f7ff' : c.driverIndex === 2 ? '#facc15' : c.teamColor,
         positionNumber: c.position,
         isPlayer: Boolean(c.driverIndex),
@@ -1125,9 +1281,15 @@ export function LiveRaceView({
             }`}
           >
             {car.inPit
-              ? isEndurance
-                ? 'REPOSTANDO...'
-                : 'EN BOXES...'
+              ? car.pitPhase === 'stopped'
+                ? `EN BOX · ${car.pitTimerSec.toFixed(1)}s`
+                : car.pitDoubleStackWait
+                  ? 'DOBLE PARADA...'
+                  : car.pitPhase === 'braking'
+                    ? 'FRENANDO AL BOX'
+                    : car.pitPhase === 'exiting'
+                      ? 'SALIENDO A PISTA'
+                      : 'POR PITLANE...'
               : car.pitRequested
                 ? 'BOXES LISTO ✓'
                 : isEndurance
@@ -1534,7 +1696,9 @@ export function LiveRaceView({
                     }`}
                   >
                     {c.inPit
-                      ? 'BOX'
+                      ? c.pitPhase === 'stopped'
+                        ? `BOX ${c.pitTimerSec.toFixed(1)}s`
+                        : 'PIT'
                       : c.position === 1
                         ? 'Líder'
                         : `+${c.gapToLeaderSec.toFixed(2)}`}

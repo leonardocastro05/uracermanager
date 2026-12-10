@@ -3,16 +3,24 @@ import { audioEngine } from '../audio/rockAudioEngine';
 import { useGame } from '../context/GameContext';
 
 export function AudioController() {
-  const { settings, musicEnergyMode, showToast } = useGame();
+  const { view, settings, musicEnergyMode, showToast } = useGame();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const interactedRef = useRef(false);
+
+  // Silenciar la música inicial en Modo Historia y Modo Online para priorizar motor, velocidad y lluvia
+  const suppressBackgroundMusic =
+    view === 'online_mode' ||
+    view === 'story_pc' ||
+    view === 'category_select' ||
+    view === 'prologue_1986' ||
+    view === 'car_customizer';
 
   const syncPlayback = () => {
     audioEngine.setVolumes(settings.musicVolume, settings.sfxVolume);
     audioEngine.setEnergyMode(musicEnergyMode);
 
     const el = audioRef.current;
-    if (!settings.audioEnabled) {
+    if (!settings.audioEnabled || suppressBackgroundMusic) {
       audioEngine.stopAllMusic();
       if (el) el.pause();
       return;
@@ -43,6 +51,8 @@ export function AudioController() {
   useEffect(() => {
     syncPlayback();
   }, [
+    view,
+    suppressBackgroundMusic,
     settings.audioEnabled,
     settings.musicVolume,
     settings.sfxVolume,
@@ -72,6 +82,8 @@ export function AudioController() {
     window.addEventListener('keydown', onFirstGesture, { passive: true });
     return cleanup;
   }, [
+    view,
+    suppressBackgroundMusic,
     settings.audioEnabled,
     settings.musicVolume,
     settings.sfxVolume,

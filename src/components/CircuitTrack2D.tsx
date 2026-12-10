@@ -4,6 +4,7 @@ import { CircuitSpec } from '../types';
 export interface TrackCarMarker {
   id: string;
   progress: number; // 0..1 along circuit path
+  pitProgress?: number; // 0..1 along pit lane path
   color: string;
   label?: string;
   subLabel?: string;
@@ -68,10 +69,14 @@ export function CircuitTrack2D({
 
   const { svg } = circuit;
 
-  const getPoint = (progress: number, inPit?: boolean) => {
+  const getPoint = (progress: number, inPit?: boolean, pitProgress?: number) => {
     if (inPit && sampledPitPoints.length > 0) {
-      const midIdx = Math.floor(sampledPitPoints.length * 0.5);
-      return sampledPitPoints[midIdx];
+      const pNorm = Math.max(0, Math.min(1, pitProgress ?? 0.5));
+      const idx = Math.min(
+        sampledPitPoints.length - 1,
+        Math.floor(pNorm * (sampledPitPoints.length - 1))
+      );
+      return sampledPitPoints[idx];
     }
     if (sampledPoints.length === 0) {
       return { x: svg.startLine.x1, y: svg.startLine.y1 };
@@ -303,7 +308,7 @@ export function CircuitTrack2D({
       {/* Coches animados siguiendo la longitud real del trazado */}
       {sampledPoints.length > 0 &&
         sortedCars.map((car) => {
-          const pt = getPoint(car.progress, car.inPit);
+          const pt = getPoint(car.progress, car.inPit, car.pitProgress);
           const r = car.radius ?? (car.isPlayer ? 9.5 : 6.5);
           return (
             <g key={car.id}>

@@ -28,6 +28,9 @@ export interface RaceCar3DInput {
   progress: number;
   lateralOffset?: number;
   inPit?: boolean;
+  pitPhase?: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting';
+  pitProgress?: number;
+  pitBoxT?: number;
   drsActive?: boolean;
   tyreCompound?: 'S' | 'M' | 'H' | 'W';
   tyreWear?: number;
@@ -44,6 +47,7 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _right = new THREE.Vector3();
 const _proj = new THREE.Vector3();
 const _satAnchor = new THREE.Vector3();
+const _splashDummy = new THREE.Object3D();
 
 const RIVAL_LIVERIES: CarLivery[] = [
   { primaryColor: '#e00600', secondaryColor: '#1a1a24', accentColor: '#ffdd50', number: '16', finish: 'brillo' },
@@ -69,6 +73,8 @@ interface ManagedCar3D {
   wheelMeshes: THREE.Object3D[];
   smoothProgress: number;
   smoothLateral: number;
+  smoothPitProgress: number;
+  wasInPit: boolean;
   lastCompound?: 'S' | 'M' | 'H' | 'W';
 }
 
@@ -258,6 +264,60 @@ export function RaceTrack3D({
     controls.enabled = false;
 
     // ---------------------------------------------------------
+    // SISTEMA DE LLUVIA 3D (Gotas cayendo + salpicaduras al impactar en el suelo)
+    // ---------------------------------------------------------
+    const rainGroup = new THREE.Group();
+    rainGroup.visible = false;
+    scene.add(rainGroup);
+
+    const RAIN_DROP_COUNT = 440;
+    const rainPositions = new Float32Array(RAIN_DROP_COUNT * 6);
+    const rainSeeds = new Float32Array(RAIN_DROP_COUNT * 4); // relX, y, relZ, speed
+    for (let i = 0; i < RAIN_DROP_COUNT; i++) {
+      const rx = (((i * 73) % 1000) / 1000 - 0.5) * 145;
+      const ry = ((i * 211) % 1000) / 1000 * 44;
+      const rz = (((i * 389) % 1000) / 1000 - 0.5) * 145;
+      const spd = 38 + (i % 7) * 2.8;
+      rainSeeds[i * 4] = rx;
+      rainSeeds[i * 4 + 1] = ry;
+      rainSeeds[i * 4 + 2] = rz;
+      rainSeeds[i * 4 + 3] = spd;
+    }
+    const rainLinesGeo = new THREE.BufferGeometry();
+    const rainPosAttr = new THREE.BufferAttribute(rainPositions, 3);
+    rainPosAttr.setUsage(THREE.DynamicDrawUsage);
+    rainLinesGeo.setAttribute('position', rainPosAttr);
+    const rainLinesMat = new THREE.LineBasicMaterial({
+      color: 0xcbe7ff,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    const rainLines = new THREE.LineSegments(rainLinesGeo, rainLinesMat);
+    rainLines.frustumCulled = false;
+    rainGroup.add(rainLines);
+
+    const SPLASH_COUNT = 140;
+    const splashGeo = new THREE.RingGeometry(0.14, 0.3, 12);
+    splashGeo.rotateX(-Math.PI / 2);
+    const splashMat = new THREE.MeshBasicMaterial({
+      color: 0xdbeafe,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    });
+    const splashInst = new THREE.InstancedMesh(splashGeo, splashMat, SPLASH_COUNT);
+    splashInst.frustumCulled = false;
+    const splashData = new Float32Array(SPLASH_COUNT * 4); // relX, relZ, phase, rate
+    for (let i = 0; i < SPLASH_COUNT; i++) {
+      splashData[i * 4] = (((i * 127) % 1000) / 1000 - 0.5) * 120;
+      splashData[i * 4 + 1] = (((i * 313) % 1000) / 1000 - 0.5) * 120;
+      splashData[i * 4 + 2] = (i % SPLASH_COUNT) / SPLASH_COUNT;
+      splashData[i * 4 + 3] = 2.1 + (i % 5) * 0.35;
+    }
+    rainGroup.add(splashInst);
+
+    // ---------------------------------------------------------
     // MODO A: Coches simples heredados (Prólogo 1986 / Qualy / Preview)
     // ---------------------------------------------------------
     const playerContainer = new THREE.Group();
@@ -381,6 +441,8 @@ export function RaceTrack3D({
         wheelMeshes: proc.wheelMeshes,
         smoothProgress: input.progress,
         smoothLateral: input.lateralOffset ?? 0,
+        smoothPitProgress: input.pitProgress ?? 0,
+        wasInPit: Boolean(input.inPit),
         lastCompound: input.tyreCompound,
       };
       if (input.tyreCompound) {
@@ -517,6 +579,47 @@ export function RaceTrack3D({
       }
     };
 
+    const computePitLateralOffset = (tPit: number, boxT: number): number => {
+      const pullWindow = 0.095;
+      const dist = Math.abs(tPit - boxT);
+      if (dist >= pullWindow) return 0;
+      const u = 1 - dist / pullWindow;
+      const smoothU = u * u * (3 - 2 * u);
+      return built.pitAwaySign * 3.15 * smoothU;
+    };
+
+    const placeCarOnPitCurve = (
+      obj: THREE.Object3D,
+      pitT: number,
+      boxT: number,
+      wheelSpinRad: number,
+      wheels: THREE.Object3D[]
+    ) => {
+      const t = Math.max(0.001, Math.min(0.999, pitT));
+      const lat = computePitLateralOffset(t, boxT);
+      built.pitCurve.getPointAt(t, _pos);
+      built.pitCurve.getTangentAt(t, _tang).normalize();
+      _right.crossVectors(_tang, _up).normalize();
+      obj.position.copy(_pos).addScaledVector(_right, lat);
+
+      // Muestrear punto ligeramente adelantado para girar el morro al entrar y salir del cajón de box
+      const tAhead = Math.min(0.999, t + 0.018);
+      if (tAhead > t + 0.002) {
+        const latAhead = computePitLateralOffset(tAhead, boxT);
+        built.pitCurve.getPointAt(tAhead, _pos2);
+        built.pitCurve.getTangentAt(tAhead, _look).normalize();
+        _right.crossVectors(_look, _up).normalize();
+        _look.copy(_pos2).addScaledVector(_right, latAhead);
+      } else {
+        _look.copy(obj.position).add(_tang);
+      }
+      obj.lookAt(_look);
+
+      for (let i = 0; i < wheels.length; i++) {
+        wheels[i].rotation.x += wheelSpinRad;
+      }
+    };
+
     const shortestWrapDelta = (current: number, target: number) => {
       let d = (target - current) % 1;
       if (d > 0.5) d -= 1;
@@ -598,6 +701,12 @@ export function RaceTrack3D({
       }
       activeSky.lerp(desiredSky, Math.min(1, dt * 2.5));
       fog.color.copy(activeSky);
+      const baseFogDensity = built.isNight ? 0.0026 : 0.0017;
+      fog.density = THREE.MathUtils.lerp(
+        fog.density,
+        s.weather === 'lluvia' ? baseFogDensity * 1.65 : baseFogDensity,
+        Math.min(1, dt * 2.2)
+      );
       const dayIntensity =
         s.weather === 'lluvia'
           ? built.isNight
@@ -641,24 +750,57 @@ export function RaceTrack3D({
             entry.lastCompound = mc.tyreCompound;
             entry.proc.updateTyreCompound?.(mc.tyreCompound);
           }
-          const pDelta = shortestWrapDelta(entry.smoothProgress, mc.progress);
-          entry.smoothProgress = (entry.smoothProgress + pDelta * Math.min(1, dt * 9) + 1) % 1;
 
-          const targetLat = mc.inPit ? built.pitSide * 9.5 : mc.lateralOffset ?? 0;
-          entry.smoothLateral = THREE.MathUtils.lerp(
-            entry.smoothLateral,
-            targetLat,
-            Math.min(1, dt * 6.5)
-          );
-
-          const spin = wheelSpinBase * (mc.drsActive ? 1.28 : mc.inPit ? 0.45 : 1.0);
-          placeCarOnCurve(
-            entry.container,
-            entry.smoothProgress,
-            entry.smoothLateral,
-            spin,
-            entry.wheelMeshes
-          );
+          const inPitLane = Boolean(mc.inPit && mc.pitPhase && mc.pitPhase !== 'none');
+          if (inPitLane) {
+            const targetPitP = mc.pitProgress ?? 0;
+            if (!entry.wasInPit) {
+              entry.smoothPitProgress = targetPitP;
+              entry.wasInPit = true;
+            } else {
+              entry.smoothPitProgress = THREE.MathUtils.lerp(
+                entry.smoothPitProgress,
+                targetPitP,
+                Math.min(1, dt * 11)
+              );
+            }
+            const pitSpin =
+              mc.pitPhase === 'stopped'
+                ? 0
+                : mc.pitPhase === 'braking'
+                  ? wheelSpinBase * 0.25
+                  : wheelSpinBase * 0.48;
+            placeCarOnPitCurve(
+              entry.container,
+              entry.smoothPitProgress,
+              mc.pitBoxT ?? 0.34,
+              pitSpin,
+              entry.wheelMeshes
+            );
+            entry.smoothProgress = mc.progress;
+          } else {
+            if (entry.wasInPit) {
+              entry.smoothProgress = mc.progress;
+              entry.smoothLateral = mc.lateralOffset ?? 0;
+              entry.wasInPit = false;
+            } else {
+              const pDelta = shortestWrapDelta(entry.smoothProgress, mc.progress);
+              entry.smoothProgress = (entry.smoothProgress + pDelta * Math.min(1, dt * 9) + 1) % 1;
+              entry.smoothLateral = THREE.MathUtils.lerp(
+                entry.smoothLateral,
+                mc.lateralOffset ?? 0,
+                Math.min(1, dt * 6.5)
+              );
+            }
+            const spin = wheelSpinBase * (mc.drsActive ? 1.28 : 1.0);
+            placeCarOnCurve(
+              entry.container,
+              entry.smoothProgress,
+              entry.smoothLateral,
+              spin,
+              entry.wheelMeshes
+            );
+          }
 
           if (mc.driverIndex === 1) {
             p1Entry = entry;
@@ -760,6 +902,49 @@ export function RaceTrack3D({
           controls.target.lerp(_desiredTarget, dampFactor);
           camera.lookAt(controls.target);
         }
+      }
+
+      // Actualizar gotas de lluvia cayendo y salpicaduras en el suelo alrededor de la vista
+      const isRaining = s.weather === 'lluvia';
+      rainGroup.visible = isRaining;
+      if (isRaining) {
+        const cx = controls.target.x;
+        const cz = controls.target.z;
+        for (let i = 0; i < RAIN_DROP_COUNT; i++) {
+          const base = i * 4;
+          let ry = rainSeeds[base + 1] - rainSeeds[base + 3] * dt;
+          if (ry < 0) {
+            ry += 44;
+          }
+          rainSeeds[base + 1] = ry;
+          const x = cx + rainSeeds[base];
+          const z = cz + rainSeeds[base + 2];
+          const vBase = i * 6;
+          rainPositions[vBase] = x;
+          rainPositions[vBase + 1] = ry + 1.55;
+          rainPositions[vBase + 2] = z + 0.22;
+          rainPositions[vBase + 3] = x - 0.14;
+          rainPositions[vBase + 4] = Math.max(0.05, ry);
+          rainPositions[vBase + 5] = z;
+        }
+        rainPosAttr.needsUpdate = true;
+
+        for (let i = 0; i < SPLASH_COUNT; i++) {
+          const base = i * 4;
+          let phase = splashData[base + 2] + splashData[base + 3] * dt;
+          if (phase >= 1) {
+            phase -= 1;
+            splashData[base] = (((i * 97 + Math.floor(elapsed * 43)) % 1000) / 1000 - 0.5) * 120;
+            splashData[base + 1] = (((i * 193 + Math.floor(elapsed * 71)) % 1000) / 1000 - 0.5) * 120;
+          }
+          splashData[base + 2] = phase;
+          const sc = (0.35 + phase * 1.45) * (1 - phase * 0.65);
+          _splashDummy.position.set(cx + splashData[base], 0.11, cz + splashData[base + 1]);
+          _splashDummy.scale.set(sc, 1, sc);
+          _splashDummy.updateMatrix();
+          splashInst.setMatrixAt(i, _splashDummy.matrix);
+        }
+        splashInst.instanceMatrix.needsUpdate = true;
       }
 
       renderer.render(scene, camera);

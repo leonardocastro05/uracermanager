@@ -272,3 +272,89 @@ export function resolveWheelToWheelStep(
 
   return results;
 }
+
+export interface PitLaneAnchor {
+  entryTrackT: number;
+  exitTrackT: number;
+  trackSpan: number;
+}
+
+export function computePitLaneAnchor(
+  trackPath: string,
+  pitPath: string
+): PitLaneAnchor {
+  const fallback: PitLaneAnchor = {
+    entryTrackT: 0.86,
+    exitTrackT: 0.04,
+    trackSpan: 0.18,
+  };
+
+  if (typeof document === 'undefined' || !trackPath || !pitPath) {
+    return fallback;
+  }
+
+  try {
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const trackEl = document.createElementNS(svgNs, 'path');
+    trackEl.setAttribute('d', trackPath);
+    const trackLen = trackEl.getTotalLength();
+
+    const pitEl = document.createElementNS(svgNs, 'path');
+    pitEl.setAttribute('d', pitPath);
+    const pitLen = pitEl.getTotalLength();
+
+    if (!Number.isFinite(trackLen) || trackLen <= 1 || !Number.isFinite(pitLen) || pitLen <= 1) {
+      return fallback;
+    }
+
+    const pitStart = pitEl.getPointAtLength(0);
+    const pitEnd = pitEl.getPointAtLength(pitLen);
+
+    const N = 260;
+    let entryTrackT = 0;
+    let exitTrackT = 0;
+    let bestEntryDist = Infinity;
+    let bestExitDist = Infinity;
+
+    for (let i = 0; i < N; i++) {
+      const t = i / N;
+      const p = trackEl.getPointAtLength(t * trackLen);
+      const de = (p.x - pitStart.x) ** 2 + (p.y - pitStart.y) ** 2;
+      if (de < bestEntryDist) {
+        bestEntryDist = de;
+        entryTrackT = t;
+      }
+      const dx = (p.x - pitEnd.x) ** 2 + (p.y - pitEnd.y) ** 2;
+      if (dx < bestExitDist) {
+        bestExitDist = dx;
+        exitTrackT = t;
+      }
+    }
+
+    let span = (exitTrackT - entryTrackT + 1) % 1;
+    if (span < 0.05 || span > 0.45) {
+      span = 0.16;
+    }
+
+    return {
+      entryTrackT,
+      exitTrackT,
+      trackSpan: span,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function didCrossTrackProgress(
+  prevTotalDist: number,
+  nextTotalDist: number,
+  targetT: number
+): boolean {
+  const step = nextTotalDist - prevTotalDist;
+  if (step <= 0) return false;
+  const prevFrac = ((prevTotalDist % 1) + 1) % 1;
+  const distToTarget = (targetT - prevFrac + 1) % 1;
+  return distToTarget <= step + 0.0025;
+}
+

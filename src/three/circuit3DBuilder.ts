@@ -4,6 +4,8 @@ import { CircuitSpec, TrackSkinId } from '../types';
 export interface BuiltCircuit3D {
   worldGroup: THREE.Group;
   curve: THREE.CatmullRomCurve3;
+  pitCurve: THREE.CatmullRomCurve3;
+  pitAwaySign: 1 | -1;
   isNight: boolean;
   skyColor: THREE.Color;
   startPoint: THREE.Vector3;
@@ -281,6 +283,150 @@ function buildTrackRibbonGeometry(
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
+}
+
+function buildOpenRibbonGeometry(
+  curve: THREE.CatmullRomCurve3,
+  segments: number,
+  innerOffset: number,
+  outerOffset: number,
+  yOffset: number,
+  tStart = 0,
+  tEnd = 1
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const lastRight = new THREE.Vector3(1, 0, 0);
+
+  for (let i = 0; i <= segments; i++) {
+    const frac = i / segments;
+    const t = tStart + (tEnd - tStart) * frac;
+    const pt = curve.getPointAt(t);
+    const tangent = curve.getTangentAt(t);
+    if (tangent.lengthSq() > 1e-6) {
+      tangent.normalize();
+    } else {
+      tangent.set(0, 0, 1);
+    }
+    const right = new THREE.Vector3().crossVectors(tangent, up);
+    if (right.lengthSq() > 1e-6) {
+      right.normalize();
+      lastRight.copy(right);
+    } else {
+      right.copy(lastRight);
+    }
+
+    const pInner = pt.clone().addScaledVector(right, innerOffset);
+    const pOuter = pt.clone().addScaledVector(right, outerOffset);
+
+    positions.push(pInner.x, pt.y + yOffset, pInner.z);
+    positions.push(pOuter.x, pt.y + yOffset, pOuter.z);
+
+    uvs.push(0, frac);
+    uvs.push(1, frac);
+
+    if (i < segments) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function sampleSvgPitCurve(
+  circuit: CircuitSpec,
+  trackCurve: THREE.CatmullRomCurve3,
+  denseSamples: THREE.Vector3[],
+  fallbackAnchor: THREE.Vector3,
+  fallbackTangent: THREE.Vector3,
+  fallbackRight: THREE.Vector3
+): THREE.CatmullRomCurve3 {
+  const svgNs = 'http://www.w3.org/2000/svg';
+  const pitEl = document.createElementNS(svgNs, 'path');
+  pitEl.setAttribute('d', circuit.svg.pitPath || '');
+  const totalLen = pitEl.getTotalLength();
+
+  const pts: THREE.Vector3[] = [];
+  if (Number.isFinite(totalLen) && totalLen > 2) {
+    const count = 26;
+    for (let i = 0; i < count; i++) {
+      const p = pitEl.getPointAtLength((i / (count - 1)) * totalLen);
+      pts.push(
+        new THREE.Vector3(
+          (p.x - 320) * WORLD_SCALE,
+          0.085,
+          (p.y - 140) * WORLD_SCALE
+        )
+      );
+    }
+  } else {
+    for (let i = 0; i < 16; i++) {
+      const f = i / 15 - 0.5;
+      const lat = Math.sin((i / 15) * Math.PI) * 9.6;
+      pts.push(
+        fallbackAnchor
+          .clone()
+          .addScaledVector(fallbackTangent, f * 48)
+          .addScaledVector(fallbackRight, lat)
+          .setY(0.085)
+      );
+    }
+  }
+
+  const snapEndpointToTrack = (pt: THREE.Vector3) => {
+    let bestT = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < 200; i++) {
+      const t = i / 200;
+      const tp = trackCurve.getPointAt(t);
+      const d = (tp.x - pt.x) ** 2 + (tp.z - pt.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        bestT = t;
+      }
+    }
+    const snapped = trackCurve.getPointAt(bestT);
+    pt.set(snapped.x, Math.max(0.085, snapped.y + 0.005), snapped.z);
+  };
+
+  snapEndpointToTrack(pts[0]);
+  snapEndpointToTrack(pts[pts.length - 1]);
+
+  // Garantizar holgura limpia en la zona central de boxes respecto a la pista principal
+  for (let i = 3; i < pts.length - 3; i++) {
+    let nearestIdx = 0;
+    let nearestD = Infinity;
+    for (let j = 0; j < denseSamples.length; j++) {
+      const dx = pts[i].x - denseSamples[j].x;
+      const dz = pts[i].z - denseSamples[j].z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < nearestD) {
+        nearestD = dSq;
+        nearestIdx = j;
+      }
+    }
+    const dist = Math.sqrt(nearestD);
+    if (dist < 9.4 && dist > 0.05) {
+      const near = denseSamples[nearestIdx];
+      const pushX = (pts[i].x - near.x) / dist;
+      const pushZ = (pts[i].z - near.z) / dist;
+      pts[i].x = near.x + pushX * 9.4;
+      pts[i].z = near.z + pushZ * 9.4;
+    }
+  }
+
+  return new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.25);
 }
 
 function minDistanceToTrack(x: number, z: number, samples: THREE.Vector3[]): number {
@@ -831,150 +977,357 @@ export function buildCircuit3DWorld(
   checkLine.rotation.z = -angleY;
   worldGroup.add(checkLine);
 
-  // 4. Complejo de Boxes, Carril Pit Lane, Paddock VIP y Torre de Control paralelos a la recta principal
-  const buildPitLaneAndPaddock = (sideSign: 1 | -1, alongOffset: number) => {
-    const anchor = startPoint.clone().addScaledVector(startTangent, alongOffset);
-    const angle = Math.atan2(startTangent.x, startTangent.z);
+  // 4. Pit Lane real siguiendo svg.pitPath + 10 Boxes de escuderías + Mecánicos + Garajes + Paddock
+  const pitCurve = sampleSvgPitCurve(
+    circuit,
+    curve,
+    denseSamples,
+    startPoint,
+    startTangent,
+    startRight
+  );
+  const pitSamples = pitCurve.getPoints(64);
+  const pitMid = pitCurve.getPointAt(0.5);
+  const pitMidTan = pitCurve.getTangentAt(0.5).normalize();
+  const pitMidRight = new THREE.Vector3()
+    .crossVectors(pitMidTan, new THREE.Vector3(0, 1, 0))
+    .normalize();
 
-    // Carril de boxes paralelo al asfalto
-    const pitLaneGroup = new THREE.Group();
-    pitLaneGroup.position.copy(anchor).addScaledVector(startRight, sideSign * 9.8);
-    pitLaneGroup.rotation.y = angle;
+  // Detectar de qué lado queda la pista vs los garajes
+  let nearestTrackToPit = denseSamples[0];
+  let nearestTrackDist = Infinity;
+  for (let i = 0; i < denseSamples.length; i++) {
+    const d = pitMid.distanceToSquared(denseSamples[i]);
+    if (d < nearestTrackDist) {
+      nearestTrackDist = d;
+      nearestTrackToPit = denseSamples[i];
+    }
+  }
+  const awayDir = new THREE.Vector3(
+    pitMid.x - nearestTrackToPit.x,
+    0,
+    pitMid.z - nearestTrackToPit.z
+  );
+  const pitAwaySign: 1 | -1 = awayDir.dot(pitMidRight) >= 0 ? 1 : -1;
+  const pitSide: 1 | -1 = pitMid.clone().sub(startPoint).dot(startRight) >= 0 ? 1 : -1;
 
-    const pitAsphalt = new THREE.Mesh(
-      new THREE.PlaneGeometry(6.8, 44),
-      new THREE.MeshStandardMaterial({ color: 0x202430, roughness: 0.78, metalness: 0.08 })
-    );
-    pitAsphalt.rotation.x = -Math.PI / 2;
-    pitAsphalt.position.y = 0.065;
-    pitAsphalt.receiveShadow = true;
-    pitLaneGroup.add(pitAsphalt);
+  // Calzada principal del Pit Lane (Fast Lane) siguiendo pitCurve
+  const pitAsphaltGeo = buildOpenRibbonGeometry(pitCurve, 64, -2.15, 2.15, 0.084);
+  const pitAsphaltMat = new THREE.MeshStandardMaterial({
+    color: skin === 'galactic' ? 0x1a1333 : 0x1e2330,
+    roughness: 0.78,
+    metalness: 0.09,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const pitRoadMesh = new THREE.Mesh(pitAsphaltGeo, pitAsphaltMat);
+  pitRoadMesh.receiveShadow = true;
+  worldGroup.add(pitRoadMesh);
 
-    // Línea delimitadora blanca/cian de pit lane
-    const pitLine = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.28, 42),
+  // Zona de trabajo frente a los boxes (Working Apron)
+  const apronInner = pitAwaySign > 0 ? 1.85 : -4.85;
+  const apronOuter = pitAwaySign > 0 ? 4.85 : -1.85;
+  const pitWorkGeo = buildOpenRibbonGeometry(pitCurve, 42, apronInner, apronOuter, 0.082, 0.16, 0.84);
+  const pitWorkMat = new THREE.MeshStandardMaterial({
+    color: 0x2b3142,
+    roughness: 0.85,
+    metalness: 0.08,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const pitWorkMesh = new THREE.Mesh(pitWorkGeo, pitWorkMat);
+  pitWorkMesh.receiveShadow = true;
+  worldGroup.add(pitWorkMesh);
+
+  // Línea blanca/cian separadora entre fast lane y cajones de parada
+  const pitLaneDivGeo = buildOpenRibbonGeometry(
+    pitCurve,
+    42,
+    pitAwaySign * 1.9,
+    pitAwaySign * 2.12,
+    0.09,
+    0.14,
+    0.86
+  );
+  worldGroup.add(
+    new THREE.Mesh(
+      pitLaneDivGeo,
       new THREE.MeshStandardMaterial({
         color: 0xf8fafc,
         emissive: 0x00dce3,
-        emissiveIntensity: 0.35,
-        roughness: 0.5,
+        emissiveIntensity: 0.4,
+        roughness: 0.4,
+      })
+    )
+  );
+
+  // Muro de boxes (Pit Wall) entre el trazado principal y el fast lane
+  const pitWallSegments = 18;
+  const pitWallWallSpots: { x: number; z: number; yaw: number }[] = [];
+  for (let i = 0; i < pitWallSegments; i++) {
+    const t = 0.18 + (i / (pitWallSegments - 1)) * 0.64;
+    const pp = pitCurve.getPointAt(t);
+    const ptan = pitCurve.getTangentAt(t).normalize();
+    const pright = new THREE.Vector3().crossVectors(ptan, new THREE.Vector3(0, 1, 0)).normalize();
+    const wc = pp.clone().addScaledVector(pright, -pitAwaySign * 2.55);
+    if (minDistanceToTrack(wc.x, wc.z, denseSamples) >= TRACK_HALF_WIDTH + 0.55) {
+      pitWallWallSpots.push({ x: wc.x, z: wc.z, yaw: Math.atan2(ptan.x, ptan.z) });
+    }
+  }
+  if (pitWallWallSpots.length > 0) {
+    const wallBlockLen = Math.max(1.8, (pitCurve.getLength() * 0.68) / pitWallSegments);
+    const pwGeo = new THREE.BoxGeometry(0.36, 0.92, wallBlockLen);
+    pwGeo.translate(0, 0.46, 0);
+    const pwMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5, metalness: 0.25 });
+    const pwInst = new THREE.InstancedMesh(pwGeo, pwMat, pitWallWallSpots.length);
+    const pwDummy = new THREE.Object3D();
+    pitWallWallSpots.forEach((w, idx) => {
+      pwDummy.position.set(w.x, 0, w.z);
+      pwDummy.rotation.set(0, w.yaw, 0);
+      pwDummy.updateMatrix();
+      pwInst.setMatrixAt(idx, pwDummy.matrix);
+    });
+    pwInst.instanceMatrix.needsUpdate = true;
+    pwInst.computeBoundingSphere();
+    worldGroup.add(pwInst);
+  }
+
+  // Pórtico de límite de velocidad a la entrada (60 km/h) y semáforo verde a la salida de pitlane
+  const placePitSign = (t: number, isExit: boolean) => {
+    const sp = pitCurve.getPointAt(t);
+    const stan = pitCurve.getTangentAt(t).normalize();
+    const sright = new THREE.Vector3().crossVectors(stan, new THREE.Vector3(0, 1, 0)).normalize();
+    const g = new THREE.Group();
+    g.position.copy(sp);
+    g.lookAt(sp.clone().add(stan));
+
+    const line = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.3, 0.38),
+      new THREE.MeshStandardMaterial({
+        color: isExit ? 0x10b981 : 0xfacc15,
+        emissive: isExit ? 0x10b981 : 0xfacc15,
+        emissiveIntensity: 0.85,
       })
     );
-    pitLine.rotation.x = -Math.PI / 2;
-    pitLine.position.set(sideSign > 0 ? -3.1 : 3.1, 0.075, 0);
-    pitLaneGroup.add(pitLine);
+    line.rotation.x = -Math.PI / 2;
+    line.position.y = 0.095;
+    g.add(line);
 
-    // Marcas de garajes (cajones de parada rojo/blanco)
-    const boxSlotMat = new THREE.MeshStandardMaterial({ color: 0xe00600, roughness: 0.6 });
-    for (let s = -3; s <= 3; s++) {
-      const slot = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.8), boxSlotMat);
-      slot.rotation.x = -Math.PI / 2;
-      slot.position.set(sideSign > 0 ? 1.8 : -1.8, 0.074, s * 5.2);
-      pitLaneGroup.add(slot);
-    }
-    worldGroup.add(pitLaneGroup);
+    const postPos = sp.clone().addScaledVector(sright, pitAwaySign * 2.45);
+    const mast = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.12, 3.6, 8),
+      new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7 })
+    );
+    mast.position.set(postPos.x, 1.8, postPos.z);
+    const beacon = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 0.65, 0.25),
+      new THREE.MeshStandardMaterial({
+        color: isExit ? 0x10b981 : 0xef4444,
+        emissive: isExit ? 0x10b981 : 0xf59e0b,
+        emissiveIntensity: 1.6,
+      })
+    );
+    beacon.position.set(postPos.x, 3.55, postPos.z);
+    beacon.lookAt(sp.x, 3.55, sp.z);
+    worldGroup.add(g, mast, beacon);
+  };
+  placePitSign(0.14, false);
+  placePitSign(0.86, true);
 
-    // Explanada del Paddock detrás de los garajes (siempre que no invada pista)
-    const paddockCenter = anchor.clone().addScaledVector(startRight, sideSign * 29.5);
-    if (minDistanceToTrack(paddockCenter.x, paddockCenter.z, denseSamples) >= 17) {
-      const paddockGroup = new THREE.Group();
-      paddockGroup.position.set(paddockCenter.x, 0, paddockCenter.z);
-      paddockGroup.rotation.y = angle;
+  // 10 cajones de boxes pintados + 40 mecánicos preparados junto a cada box (InstancedMesh)
+  const teamBoxColors = [
+    0xef4444,
+    0xf97316,
+    0x00dce3, // Box #2 escudería del jugador destacada en cian
+    0x10b981,
+    0x3b82f6,
+    0xeab308,
+    0xa855f7,
+    0xec4899,
+    0xf8fafc,
+    0x14b8a6,
+  ];
+  const crewSuitTransforms: { x: number; z: number; yaw: number; color: number }[] = [];
+  for (let slot = 0; slot < 10; slot++) {
+    const tSlot = 0.22 + (slot / 9) * 0.56;
+    const sp = pitCurve.getPointAt(tSlot);
+    const stan = pitCurve.getTangentAt(tSlot).normalize();
+    const sright = new THREE.Vector3().crossVectors(stan, new THREE.Vector3(0, 1, 0)).normalize();
+    const boxCenter = sp.clone().addScaledVector(sright, pitAwaySign * 3.15);
+    const boxYaw = Math.atan2(stan.x, stan.z);
+    const accentHex = teamBoxColors[slot];
 
-      const plaza = new THREE.Mesh(
-        new THREE.PlaneGeometry(18, 42),
-        new THREE.MeshStandardMaterial({ color: 0x262a34, roughness: 0.88 })
+    const boxPad = new THREE.Group();
+    boxPad.position.set(boxCenter.x, 0.09, boxCenter.z);
+    boxPad.rotation.y = boxYaw;
+
+    const frame = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.15, 4.4),
+      new THREE.MeshStandardMaterial({
+        color: slot === 2 ? 0x063847 : 0x181d2b,
+        roughness: 0.7,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    frame.rotation.x = -Math.PI / 2;
+    boxPad.add(frame);
+
+    const stopStrip = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.15, 0.34),
+      new THREE.MeshStandardMaterial({
+        color: accentHex,
+        emissive: accentHex,
+        emissiveIntensity: slot === 2 ? 1.1 : 0.45,
+      })
+    );
+    stopStrip.rotation.x = -Math.PI / 2;
+    stopStrip.position.set(0, 0.006, 2.05);
+    boxPad.add(stopStrip);
+
+    // Bandas laterales de posicionamiento de ruedas
+    [-1.02, 1.02].forEach((lx) => {
+      const sideLine = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.14, 4.2),
+        new THREE.MeshStandardMaterial({
+          color: accentHex,
+          emissive: accentHex,
+          emissiveIntensity: 0.4,
+        })
       );
-      plaza.rotation.x = -Math.PI / 2;
-      plaza.position.y = 0.03;
-      plaza.receiveShadow = true;
-      paddockGroup.add(plaza);
+      sideLine.rotation.x = -Math.PI / 2;
+      sideLine.position.set(lx, 0.005, 0);
+      boxPad.add(sideLine);
+    });
+    worldGroup.add(boxPad);
 
-      // Hospitalities y motorhomes blancos de equipos
-      const whiteRoofMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.25 });
-      const slateWallMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 });
-      const truckMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.5 });
-
-      // Pabellón redondo central del paddock (estilo Image 2)
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.6, 3.6, 12), whiteRoofMat);
-      hub.position.set(-1.5, 1.8, -10);
-      hub.castShadow = true;
-      paddockGroup.add(hub);
-
-      [-1, 1].forEach((rowSign, idx) => {
-        const hall = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.4, 11), whiteRoofMat);
-        hall.position.set(rowSign * 2.4, 1.7, 6 + idx * 12.5);
-        hall.castShadow = true;
-        paddockGroup.add(hall);
+    // 4 mecánicos por box situados a ambos lados del cajón listos para cambiar ruedas
+    [
+      { lat: -1.35, along: 1.2 },
+      { lat: 1.35, along: 1.2 },
+      { lat: -1.35, along: -1.2 },
+      { lat: 1.35, along: -1.2 },
+    ].forEach((mPos) => {
+      const mWorld = boxCenter
+        .clone()
+        .addScaledVector(sright, mPos.lat)
+        .addScaledVector(stan, mPos.along);
+      crewSuitTransforms.push({
+        x: mWorld.x,
+        z: mWorld.z,
+        yaw: boxYaw + (mPos.lat > 0 ? -Math.PI / 2 : Math.PI / 2),
+        color: accentHex,
       });
+    });
+  }
 
-      // Trailers de escuderías en fila
-      for (let t = -3; t <= 2; t++) {
-        const truck = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.2, 2.1), truckMat);
-        truck.position.set(4.5, 1.1, t * 5.6);
-        truck.castShadow = true;
-        paddockGroup.add(truck);
+  if (crewSuitTransforms.length > 0) {
+    const crewBodyGeo = new THREE.CylinderGeometry(0.19, 0.22, 0.92, 8);
+    crewBodyGeo.translate(0, 0.46, 0);
+    const crewBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+    const crewHelmetGeo = new THREE.SphereGeometry(0.16, 8, 6);
+    crewHelmetGeo.translate(0, 1.05, 0);
+    const crewHelmetMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.5 });
 
-        const cab = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.8, 1.9), slateWallMat);
-        cab.position.set(7.4, 0.9, t * 5.6);
-        paddockGroup.add(cab);
-      }
+    const crewBodyInst = new THREE.InstancedMesh(crewBodyGeo, crewBodyMat, crewSuitTransforms.length);
+    const crewHeadInst = new THREE.InstancedMesh(crewHelmetGeo, crewHelmetMat, crewSuitTransforms.length);
+    const cDummy = new THREE.Object3D();
+    const cCol = new THREE.Color();
 
-      worldGroup.add(paddockGroup);
-    }
-  };
+    crewSuitTransforms.forEach((cr, idx) => {
+      cDummy.position.set(cr.x, 0.08, cr.z);
+      cDummy.rotation.set(0, cr.yaw, 0);
+      cDummy.updateMatrix();
+      crewBodyInst.setMatrixAt(idx, cDummy.matrix);
+      crewHeadInst.setMatrixAt(idx, cDummy.matrix);
+      cCol.setHex(cr.color);
+      crewBodyInst.setColorAt(idx, cCol);
+    });
+    crewBodyInst.instanceMatrix.needsUpdate = true;
+    if (crewBodyInst.instanceColor) crewBodyInst.instanceColor.needsUpdate = true;
+    crewHeadInst.instanceMatrix.needsUpdate = true;
+    crewBodyInst.computeBoundingSphere();
+    crewHeadInst.computeBoundingSphere();
+    worldGroup.add(crewBodyInst, crewHeadInst);
+  }
 
-  const tryPlaceParallelToStart = (
-    alongMeters: number,
-    sideMeters: number,
-    halfSpanAlong: number,
-    obj: THREE.Object3D,
-    minClearance: number
-  ) => {
-    const anchor = startPoint.clone().addScaledVector(startTangent, alongMeters);
-    const pos = anchor.clone().addScaledVector(startRight, sideMeters);
-    const endA = pos.clone().addScaledVector(startTangent, -halfSpanAlong);
-    const endB = pos.clone().addScaledVector(startTangent, halfSpanAlong);
-
-    if (
-      minDistanceToTrack(pos.x, pos.z, denseSamples) >= minClearance &&
-      minDistanceToTrack(endA.x, endA.z, denseSamples) >= minClearance &&
-      minDistanceToTrack(endB.x, endB.z, denseSamples) >= minClearance
-    ) {
-      obj.position.set(pos.x, 0, pos.z);
-      // Apuntar +Z hacia el asfalto para que los 36m del edificio queden paralelos a la recta
-      obj.lookAt(anchor.x, 0, anchor.z);
-      worldGroup.add(obj);
-      return true;
-    }
-    return false;
-  };
-
-  let pitSide: 1 | -1 = 1;
-  let pitAlong = 0;
+  // Edificio de Garajes + VIP Paddock Club alineado justo detrás de los 10 boxes
   const pitBuilding = buildPitComplex();
-  if (tryPlaceParallelToStart(0, 17.5, 18, pitBuilding, 12.2)) {
-    pitSide = 1;
-    pitAlong = 0;
-  } else if (tryPlaceParallelToStart(0, -17.5, 18, pitBuilding, 12.2)) {
-    pitSide = -1;
-    pitAlong = 0;
-  } else if (tryPlaceParallelToStart(10, 19, 18, pitBuilding, 12.2)) {
-    pitSide = 1;
-    pitAlong = 10;
-  } else {
-    tryPlaceParallelToStart(-10, -19, 18, pitBuilding, 12.2);
-    pitSide = -1;
-    pitAlong = -10;
+  const pitGaragePos = pitMid.clone().addScaledVector(pitMidRight, pitAwaySign * 10.6);
+  const pitGarageEndA = pitGaragePos.clone().addScaledVector(pitMidTan, -16);
+  const pitGarageEndB = pitGaragePos.clone().addScaledVector(pitMidTan, 16);
+  if (
+    minDistanceToTrack(pitGaragePos.x, pitGaragePos.z, denseSamples) >= 12.5 &&
+    minDistanceToTrack(pitGarageEndA.x, pitGarageEndA.z, denseSamples) >= 11.5 &&
+    minDistanceToTrack(pitGarageEndB.x, pitGarageEndB.z, denseSamples) >= 11.5
+  ) {
+    pitBuilding.position.set(pitGaragePos.x, 0, pitGaragePos.z);
+    pitBuilding.lookAt(pitMid.x, 0, pitMid.z);
+    worldGroup.add(pitBuilding);
   }
-  buildPitLaneAndPaddock(pitSide, pitAlong);
 
+  // Explanada del Paddock detrás de los garajes
+  const paddockCenter = pitMid.clone().addScaledVector(pitMidRight, pitAwaySign * 24.5);
+  if (minDistanceToTrack(paddockCenter.x, paddockCenter.z, denseSamples) >= 17) {
+    const paddockGroup = new THREE.Group();
+    paddockGroup.position.set(paddockCenter.x, 0, paddockCenter.z);
+    paddockGroup.rotation.y = Math.atan2(pitMidTan.x, pitMidTan.z);
+
+    const plaza = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 42),
+      new THREE.MeshStandardMaterial({ color: 0x262a34, roughness: 0.88 })
+    );
+    plaza.rotation.x = -Math.PI / 2;
+    plaza.position.y = 0.03;
+    plaza.receiveShadow = true;
+    paddockGroup.add(plaza);
+
+    const whiteRoofMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.25 });
+    const slateWallMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 });
+    const truckMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.5 });
+
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.6, 3.6, 12), whiteRoofMat);
+    hub.position.set(-1.5, 1.8, -10);
+    hub.castShadow = true;
+    paddockGroup.add(hub);
+
+    [-1, 1].forEach((rowSign, idx) => {
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.4, 11), whiteRoofMat);
+      hall.position.set(rowSign * 2.4, 1.7, 6 + idx * 12.5);
+      hall.castShadow = true;
+      paddockGroup.add(hall);
+    });
+
+    for (let t = -3; t <= 2; t++) {
+      const truck = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.2, 2.1), truckMat);
+      truck.position.set(4.5, 1.1, t * 5.6);
+      truck.castShadow = true;
+      paddockGroup.add(truck);
+
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.8, 1.9), slateWallMat);
+      cab.position.set(7.4, 0.9, t * 5.6);
+      paddockGroup.add(cab);
+    }
+
+    worldGroup.add(paddockGroup);
+  }
+
+  // Torre de control junto a la salida de pitlane
   const tower = buildControlTower();
-  if (!tryPlaceParallelToStart(pitAlong + 25, pitSide * 16.5, 3.5, tower, 11.5)) {
-    tryPlaceParallelToStart(pitAlong + 25, -pitSide * 16.5, 3.5, tower, 11.5);
+  const exitPt = pitCurve.getPointAt(0.88);
+  const exitTan = pitCurve.getTangentAt(0.88).normalize();
+  const exitRight = new THREE.Vector3().crossVectors(exitTan, new THREE.Vector3(0, 1, 0)).normalize();
+  const towerCand = exitPt.clone().addScaledVector(exitRight, pitAwaySign * 10.5);
+  if (minDistanceToTrack(towerCand.x, towerCand.z, denseSamples) >= 11.2) {
+    tower.position.set(towerCand.x, 0, towerCand.z);
+    tower.lookAt(exitPt.x, 0, exitPt.z);
+    worldGroup.add(tower);
   }
 
-  // 4b. Escapatorias de grava en curvas clave exteriores
+  // 4b. Escapatorias de grava en curvas clave exteriores (evitando invadir el pitlane)
   const gravelMat = new THREE.MeshStandardMaterial({
     color: isNight ? 0x3b352d : 0x8f8069,
     roughness: 0.95,
@@ -990,7 +1343,10 @@ export function buildCircuit3DWorld(
     const right = new THREE.Vector3().crossVectors(tang, new THREE.Vector3(0, 1, 0)).normalize();
     const sign = i % 2 === 0 ? 1 : -1;
     const gPos = p.clone().addScaledVector(right, sign * 11.4);
-    if (minDistanceToTrack(gPos.x, gPos.z, denseSamples) >= 9.8) {
+    if (
+      minDistanceToTrack(gPos.x, gPos.z, denseSamples) >= 9.8 &&
+      minDistanceToTrack(gPos.x, gPos.z, pitSamples) >= 9.0
+    ) {
       const gMesh = new THREE.Mesh(gravelGeo, gravelMat);
       gMesh.position.set(gPos.x, 0.02, gPos.z);
       gMesh.scale.set(1.35, 1, 0.78);
@@ -1011,8 +1367,8 @@ export function buildCircuit3DWorld(
   for (let b = 0; b < bridgeSpecs.length; b++) {
     const t = ((bestT + bridgeSpecs[b].offset) % 1 + 1) % 1;
     const bp = curve.getPointAt(t);
-    // Evitar solapar con el puente de Suzuka ni la recta de boxes
     if (bp.y > 0.8) continue;
+    if (minDistanceToTrack(bp.x, bp.z, pitSamples) < 12) continue;
     const tang = curve.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tang, new THREE.Vector3(0, 1, 0)).normalize();
     const leftPier = bp.clone().addScaledVector(right, -(TRACK_HALF_WIDTH + 3.3));
@@ -1030,10 +1386,9 @@ export function buildCircuit3DWorld(
     }
   }
 
-  // 4d. Muros urbanos de hormigón y vallas de seguridad / guardarraíles perimetrales
+  // 4d. Muros urbanos de hormigón y vallas de seguridad / guardarraíles perimetrales (dejando libres entrada y salida de pitlane)
   const barrierSegments = 180;
   const barrierSpots: { x: number; z: number; yaw: number; post: boolean }[] = [];
-  const startTangFlat = new THREE.Vector3(startTangent.x, 0, startTangent.z).normalize();
   const barrierClearRadius = TRACK_HALF_WIDTH + CURB_WIDTH + (isUrban ? 0.82 : 1.8);
 
   for (let i = 0; i < barrierSegments; i++) {
@@ -1045,16 +1400,8 @@ export function buildCircuit3DWorld(
     const yaw = Math.atan2(tang.x, tang.z);
 
     for (const side of [-1, 1] as const) {
-      // No cerrar el acceso al carril de boxes junto a la recta principal
-      if (side === pitSide) {
-        const dx = p.x - startPoint.x;
-        const dz = p.z - startPoint.z;
-        const alongStart = dx * startTangFlat.x + dz * startTangFlat.z;
-        const perpStart = Math.abs(dx * startRight.x + dz * startRight.z);
-        if (Math.abs(alongStart) < 28 && perpStart < 14) continue;
-      }
-
       const cand = p.clone().addScaledVector(right, side * barrierClearRadius);
+      if (minDistanceToTrack(cand.x, cand.z, pitSamples) < 5.6) continue;
       if (minDistanceToTrack(cand.x, cand.z, denseSamples) >= TRACK_HALF_WIDTH + CURB_WIDTH + 0.15) {
         barrierSpots.push({ x: cand.x, z: cand.z, yaw, post: i % 2 === 0 });
       }
@@ -1138,7 +1485,10 @@ export function buildCircuit3DWorld(
       const bp = curve.getPointAt(tPos);
       if (bp.y > 0.6) return;
       const bCand = bp.clone().addScaledVector(rightBase, -(TRACK_HALF_WIDTH + CURB_WIDTH + 2.2));
-      if (minDistanceToTrack(bCand.x, bCand.z, denseSamples) >= TRACK_HALF_WIDTH + 1.5) {
+      if (
+        minDistanceToTrack(bCand.x, bCand.z, denseSamples) >= TRACK_HALF_WIDTH + 1.5 &&
+        minDistanceToTrack(bCand.x, bCand.z, pitSamples) >= 7.5
+      ) {
         const boardGroup = new THREE.Group();
         boardGroup.position.set(bCand.x, 0, bCand.z);
         boardGroup.lookAt(bp.x - tangBase.x * 10, 0, bp.z - tangBase.z * 10);
@@ -1162,7 +1512,10 @@ export function buildCircuit3DWorld(
     const mtang = curve.getTangentAt(mt).normalize();
     const mright = new THREE.Vector3().crossVectors(mtang, new THREE.Vector3(0, 1, 0)).normalize();
     const mcand = mp.clone().addScaledVector(mright, (m % 2 === 0 ? 1 : -1) * 12.2);
-    if (minDistanceToTrack(mcand.x, mcand.z, denseSamples) >= 10.6) {
+    if (
+      minDistanceToTrack(mcand.x, mcand.z, denseSamples) >= 10.6 &&
+      minDistanceToTrack(mcand.x, mcand.z, pitSamples) >= 10.5
+    ) {
       const mTower = new THREE.Group();
       mTower.position.set(mcand.x, 0, mcand.z);
       mTower.lookAt(mp.x, 0, mp.z);
@@ -1186,7 +1539,10 @@ export function buildCircuit3DWorld(
 
     for (const sign of [-1, 1]) {
       const cand = p.clone().addScaledVector(right, sign * 18.2);
-      if (minDistanceToTrack(cand.x, cand.z, denseSamples) >= 13.2) {
+      if (
+        minDistanceToTrack(cand.x, cand.z, denseSamples) >= 13.2 &&
+        minDistanceToTrack(cand.x, cand.z, pitSamples) >= 13.5
+      ) {
         const stand = buildGrandstand(standColors[standAnchors.length % standColors.length]);
         stand.position.set(cand.x, 0, cand.z);
         stand.lookAt(p.x, 0, p.z);
@@ -1715,6 +2071,8 @@ export function buildCircuit3DWorld(
   return {
     worldGroup,
     curve,
+    pitCurve,
+    pitAwaySign,
     isNight,
     skyColor,
     startPoint,

@@ -15,35 +15,47 @@ const BUILDING_LABELS: { id: HQBuildingId; label: string; icon: string }[] = [
   { id: 'tyres', label: 'Neumáticos', icon: 'tire_repair' },
 ];
 
-function createCampusSkyDome(mode: 'day' | 'golden'): THREE.Mesh {
+function createCampusSkyDome(mode: 'day' | 'night'): THREE.Mesh {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 256;
   const ctx = c.getContext('2d')!;
   const g = ctx.createLinearGradient(0, 0, 0, 256);
-  if (mode === 'golden') {
-    g.addColorStop(0, '#2a456b');
-    g.addColorStop(0.42, '#6283ab');
-    g.addColorStop(0.68, '#d7b59a');
-    g.addColorStop(0.84, '#f0d5b4');
-    g.addColorStop(1, '#4c5c4e');
+  if (mode === 'night') {
+    g.addColorStop(0, '#040711');
+    g.addColorStop(0.5, '#091224');
+    g.addColorStop(0.82, '#142038');
+    g.addColorStop(1, '#1a202c');
   } else {
-    g.addColorStop(0, '#2f659c');
-    g.addColorStop(0.45, '#6ca2d4');
-    g.addColorStop(0.75, '#c4dcf0');
-    g.addColorStop(1, '#586c5c');
+    g.addColorStop(0, '#2c6196');
+    g.addColorStop(0.45, '#689fd2');
+    g.addColorStop(0.75, '#c7d9e8');
+    g.addColorStop(1, '#827768');
   }
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Nubes tenues realistas
-  ctx.fillStyle = mode === 'golden' ? 'rgba(255,236,214,0.22)' : 'rgba(255,255,255,0.28)';
-  for (let i = 0; i < 18; i++) {
-    const cx = (i * 57) % 512;
-    const cy = 62 + ((i * 23) % 68);
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, 38 + (i % 3) * 18, 6 + (i % 2) * 4, 0, 0, Math.PI * 2);
-    ctx.fill();
+  if (mode === 'night') {
+    // Estrellas nítidas en el cielo nocturno
+    for (let i = 0; i < 160; i++) {
+      const sx = (i * 89 + 17) % 512;
+      const sy = 8 + ((i * 53) % 135);
+      const r = i % 7 === 0 ? 1.5 : 0.9;
+      ctx.fillStyle = i % 5 === 0 ? '#bae6fd' : '#f8fafc';
+      ctx.globalAlpha = 0.45 + (i % 4) * 0.14;
+      ctx.fillRect(sx, sy, r, r);
+    }
+    ctx.globalAlpha = 1;
+  } else {
+    // Nubes tenues de cielo industrial despejado
+    ctx.fillStyle = 'rgba(255,255,255,0.26)';
+    for (let i = 0; i < 16; i++) {
+      const cx = (i * 57) % 512;
+      const cy = 62 + ((i * 23) % 68);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 38 + (i % 3) * 18, 6 + (i % 2) * 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -65,13 +77,15 @@ export function HQ3DView() {
 
   const [selectedBuilding, setSelectedBuilding] = useState<HQBuildingId>('engine');
   const [cameraFocus, setCameraFocus] = useState<'satellite' | HQBuildingId>('satellite');
-  const [skyMode, setSkyMode] = useState<'day' | 'golden'>('day');
+  const [skyMode, setSkyMode] = useState<'day' | 'night'>('day');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [brandInput, setBrandInput] = useState('ApexGrip Slicks');
 
   const mountRef = useRef<HTMLDivElement>(null);
   const focusRef = useRef<'satellite' | HQBuildingId>('satellite');
   focusRef.current = cameraFocus;
+  const skyModeRef = useRef<'day' | 'night'>('day');
+  skyModeRef.current = skyMode;
 
   const tyresUnlocked = story ? isTyreBuildingUnlocked(story, account.level) : false;
   const avgPartHealth = story
@@ -106,56 +120,68 @@ export function HQ3DView() {
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = skyMode === 'golden' ? 1.06 : 1.02;
+    renderer.toneMappingExposure = skyModeRef.current === 'night' ? 1.15 : 1.02;
     renderer.shadowMap.enabled = !isSw;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
-    const horizonHex = skyMode === 'golden' ? 0xd9bfa4 : 0xbad4ea;
+    const dayHorizonColor = new THREE.Color(0xb8c8d8);
+    const nightHorizonColor = new THREE.Color(0x0b1322);
+    const activeBgColor = (skyModeRef.current === 'night' ? nightHorizonColor : dayHorizonColor).clone();
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(horizonHex);
-    scene.fog = new THREE.FogExp2(horizonHex, 0.0048);
+    scene.background = activeBgColor;
+    const fog = new THREE.FogExp2(activeBgColor.getHex(), 0.0044);
+    scene.fog = fog;
 
-    const skyDome = createCampusSkyDome(skyMode);
-    scene.add(skyDome);
+    const daySkyDome = createCampusSkyDome('day');
+    const nightSkyDome = createCampusSkyDome('night');
+    daySkyDome.visible = skyModeRef.current !== 'night';
+    nightSkyDome.visible = skyModeRef.current === 'night';
+    scene.add(daySkyDome, nightSkyDome);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.85;
+    scene.environmentIntensity = skyModeRef.current === 'night' ? 0.42 : 0.85;
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 280);
-    camera.position.set(0, 40, 36);
+    camera.position.set(0, 42, 42);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSw;
     controls.dampingFactor = 0.075;
     controls.maxPolarAngle = Math.PI * 0.45;
     controls.minDistance = 12;
-    controls.maxDistance = 88;
-    controls.target.set(0, 1.2, -1);
+    controls.maxDistance = 94;
+    controls.target.set(0, 1.2, 2);
 
+    const dayHemiSky = new THREE.Color(0xd6eaff);
+    const nightHemiSky = new THREE.Color(0x3b639b);
+    const dayHemiGround = new THREE.Color(0x4b4238);
+    const nightHemiGround = new THREE.Color(0x111827);
     const hemi = new THREE.HemisphereLight(
-      skyMode === 'golden' ? 0xfce7c8 : 0xd6eaff,
-      0x2f4030,
-      skyMode === 'golden' ? 0.88 : 0.95
+      skyModeRef.current === 'night' ? nightHemiSky : dayHemiSky,
+      skyModeRef.current === 'night' ? nightHemiGround : dayHemiGround,
+      skyModeRef.current === 'night' ? 0.48 : 0.92
     );
     scene.add(hemi);
 
+    const daySunColor = new THREE.Color(0xfff7ea);
+    const nightMoonColor = new THREE.Color(0x93c5fd);
     const sun = new THREE.DirectionalLight(
-      skyMode === 'golden' ? 0xffcb8c : 0xfff7ea,
-      skyMode === 'golden' ? 2.15 : 2.05
+      skyModeRef.current === 'night' ? nightMoonColor : daySunColor,
+      skyModeRef.current === 'night' ? 0.72 : 2.05
     );
-    sun.position.set(skyMode === 'golden' ? 42 : 30, skyMode === 'golden' ? 24 : 46, 28);
+    sun.position.set(30, 46, 28);
     if (!isSw) {
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
-      sun.shadow.camera.left = -44;
-      sun.shadow.camera.right = 44;
-      sun.shadow.camera.top = 44;
-      sun.shadow.camera.bottom = -44;
+      sun.shadow.camera.left = -46;
+      sun.shadow.camera.right = 46;
+      sun.shadow.camera.top = 46;
+      sun.shadow.camera.bottom = -46;
       sun.shadow.camera.near = 2;
-      sun.shadow.camera.far = 125;
+      sun.shadow.camera.far = 130;
       sun.shadow.bias = -0.0004;
       sun.shadow.normalBias = 0.02;
     }
@@ -164,6 +190,15 @@ export function HQ3DView() {
     const rimLight = new THREE.DirectionalLight(0x9ec5f8, 0.45);
     rimLight.position.set(-34, 22, -30);
     scene.add(rimLight);
+
+    // Luces cálidas de carretera y plaza para el modo noche (sin coste extra de sombras)
+    const nightCampusGlow = new THREE.PointLight(0xfde68a, skyModeRef.current === 'night' ? 28 : 0, 56, 1.5);
+    nightCampusGlow.position.set(0, 12, 4);
+    scene.add(nightCampusGlow);
+
+    const nightRoadGlow = new THREE.PointLight(0xfef08a, skyModeRef.current === 'night' ? 32 : 0, 70, 1.5);
+    nightRoadGlow.position.set(0, 9, 34);
+    scene.add(nightRoadGlow);
 
     const maxAniso = isSw ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const campus: HQCampusBuild = buildHQ3DCampus({
@@ -224,8 +259,8 @@ export function HQ3DView() {
 
     const syncTargetGoals = (mode: 'satellite' | HQBuildingId) => {
       if (mode === 'satellite') {
-        goalPos.set(0, 40, 36);
-        goalTarget.set(0, 1.2, -1);
+        goalPos.set(0, 42, 42);
+        goalTarget.set(0, 1.2, 2);
       } else {
         const b = campus.buildings[mode];
         goalPos.copy(b.cameraOffset);
@@ -250,6 +285,42 @@ export function HQ3DView() {
       timer.update();
       const dt = Math.min(0.06, Math.max(0.001, timer.getDelta()));
       const elapsed = timer.getElapsed();
+      const isNight = skyModeRef.current === 'night';
+
+      daySkyDome.visible = !isNight;
+      nightSkyDome.visible = isNight;
+
+      const lerpAlpha = Math.min(1, dt * 4.0);
+      activeBgColor.lerp(isNight ? nightHorizonColor : dayHorizonColor, lerpAlpha);
+      fog.color.copy(activeBgColor);
+      fog.density = THREE.MathUtils.lerp(fog.density, isNight ? 0.0052 : 0.0042, lerpAlpha);
+
+      hemi.color.lerp(isNight ? nightHemiSky : dayHemiSky, lerpAlpha);
+      hemi.groundColor.lerp(isNight ? nightHemiGround : dayHemiGround, lerpAlpha);
+      hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, isNight ? 0.48 : 0.92, lerpAlpha);
+
+      sun.color.lerp(isNight ? nightMoonColor : daySunColor, lerpAlpha);
+      sun.intensity = THREE.MathUtils.lerp(sun.intensity, isNight ? 0.72 : 2.05, lerpAlpha);
+      scene.environmentIntensity = THREE.MathUtils.lerp(
+        scene.environmentIntensity,
+        isNight ? 0.36 : 0.85,
+        lerpAlpha
+      );
+      nightCampusGlow.intensity = THREE.MathUtils.lerp(
+        nightCampusGlow.intensity,
+        isNight ? 28 : 0,
+        lerpAlpha
+      );
+      nightRoadGlow.intensity = THREE.MathUtils.lerp(
+        nightRoadGlow.intensity,
+        isNight ? 32 : 0,
+        lerpAlpha
+      );
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(
+        renderer.toneMappingExposure,
+        isNight ? 1.15 : 1.02,
+        lerpAlpha
+      );
 
       if (focusRef.current !== lastFocus) {
         lastFocus = focusRef.current;
@@ -280,6 +351,7 @@ export function HQ3DView() {
       if (campus.drsFlapPivot) {
         campus.drsFlapPivot.rotation.x = Math.max(0, Math.sin(elapsed * 1.6)) * 0.42;
       }
+      campus.update(dt, elapsed, isNight);
 
       controls.update();
       renderer.render(scene, camera);
@@ -335,7 +407,6 @@ export function HQ3DView() {
       }
     };
   }, [
-    skyMode,
     liveryKey,
     tyresUnlocked,
     avgPartHealth,
@@ -524,16 +595,16 @@ export function HQ3DView() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSkyMode('golden')}
+                  onClick={() => setSkyMode('night')}
                   className={`px-2 py-1 font-label-caps text-[10px] cursor-pointer flex items-center gap-1 ${
-                    skyMode === 'golden'
-                      ? 'bg-amber-400 text-slate-950'
+                    skyMode === 'night'
+                      ? 'bg-indigo-500 text-white'
                       : 'text-on-surface-variant hover:text-white'
                   }`}
-                  title="Hora dorada"
+                  title="Iluminación nocturna"
                 >
-                  <span className="material-symbols-outlined text-xs">wb_twilight</span>
-                  <span>ATARDECER</span>
+                  <span className="material-symbols-outlined text-xs">dark_mode</span>
+                  <span>NOCHE</span>
                 </button>
               </div>
             </>

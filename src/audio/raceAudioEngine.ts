@@ -41,6 +41,20 @@ function createAeroNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
   return buffer;
 }
 
+function createRainNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const len = Math.floor(ctx.sampleRate * 2.0);
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let lp = 0;
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    // Ruido rosa suave para lluvia realista con cuerpo y chisporroteo de agua
+    lp = lp * 0.52 + w * 0.48;
+    data[i] = Math.max(-0.95, Math.min(0.95, lp));
+  }
+  return buffer;
+}
+
 interface DisciplineSoundProfile {
   minHz: number;
   maxHz: number;
@@ -61,24 +75,24 @@ interface DisciplineSoundProfile {
 }
 
 const PROFILES: Record<DisciplineId, DisciplineSoundProfile> = {
-  // F1 V6 Turbo-Híbrido: agudo, afilado, turbo MGU-H
+  // F1 V6 Turbo-Híbrido: más grave y con cuerpo, sin estridencias agudas
   monoplazas: {
-    minHz: 185,
-    maxHz: 425,
+    minHz: 114,
+    maxHz: 258,
     h2Ratio: 2.0,
-    h3Ratio: 3.01,
-    h2Gain: 0.48,
-    h3Gain: 0.24,
-    whineMinHz: 1450,
-    whineMaxHz: 3150,
-    whineGain: 0.045,
-    filterMinHz: 1100,
-    filterMaxHz: 3400,
-    filterQ: 2.2,
-    drive: 2.1,
+    h3Ratio: 0.5,
+    h2Gain: 0.36,
+    h3Gain: 0.44,
+    whineMinHz: 680,
+    whineMaxHz: 1480,
+    whineGain: 0.02,
+    filterMinHz: 620,
+    filterMaxHz: 1720,
+    filterQ: 1.25,
+    drive: 2.25,
     mainWave: 'sawtooth',
     subWave: 'triangle',
-    aeroLevel: 0.06,
+    aeroLevel: 0.055,
   },
   // GT & Turismos: V8 / Flat-6 profundo, ronco, grueso
   gt: {
@@ -130,6 +144,7 @@ export interface RaceEngineAudioParams {
   boostActive: boolean;
   inPit: boolean;
   battling: boolean;
+  isRaining?: boolean;
 }
 
 class RaceAudioEngine {
@@ -146,6 +161,10 @@ class RaceAudioEngine {
   private whineGain: GainNode | null = null;
   private aeroSource: AudioBufferSourceNode | null = null;
   private aeroGain: GainNode | null = null;
+  private rainSource: AudioBufferSourceNode | null = null;
+  private rainGain: GainNode | null = null;
+  private rainDropGain: GainNode | null = null;
+  private nextRainDropAt = 0;
   private virtualGearRatio = 0.72;
 
   private ensureContext(): AudioContext | null {
@@ -206,7 +225,7 @@ class RaceAudioEngine {
 
     const dcBlock = ctx.createBiquadFilter();
     dcBlock.type = 'highpass';
-    dcBlock.frequency.value = 55;
+    dcBlock.frequency.value = 35;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -264,12 +283,34 @@ class RaceAudioEngine {
     aeroBp.connect(aeroGain);
     aeroGain.connect(comp);
 
+    // Canal de lluvia continua y salpicaduras sobre el asfalto
+    const rainSource = ctx.createBufferSource();
+    rainSource.buffer = createRainNoiseBuffer(ctx);
+    rainSource.loop = true;
+    const rainHp = ctx.createBiquadFilter();
+    rainHp.type = 'highpass';
+    rainHp.frequency.value = 420;
+    const rainLp = ctx.createBiquadFilter();
+    rainLp.type = 'lowpass';
+    rainLp.frequency.value = 4800;
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.0001;
+    rainSource.connect(rainHp);
+    rainHp.connect(rainLp);
+    rainLp.connect(rainGain);
+    rainGain.connect(master);
+
+    const rainDropGain = ctx.createGain();
+    rainDropGain.gain.value = 0.0001;
+    rainDropGain.connect(master);
+
     const now = ctx.currentTime;
     oscMain.start(now);
     oscH2.start(now);
     oscH3.start(now);
     oscWhine.start(now);
     aeroSource.start(now);
+    rainSource.start(now);
 
     this.masterGain = master;
     this.filter = filter;
@@ -280,7 +321,30 @@ class RaceAudioEngine {
     this.whineGain = whineGain;
     this.aeroSource = aeroSource;
     this.aeroGain = aeroGain;
+    this.rainSource = rainSource;
+    this.rainGain = rainGain;
+    this.rainDropGain = rainDropGain;
+    this.nextRainDropAt = now;
     this.active = true;
+  }
+
+  private triggerRainDroplet(ctx: AudioContext, dest: GainNode, when: number) {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const baseHz = 680 + Math.random() * 1150;
+    osc.frequency.setValueAtTime(baseHz, when);
+    osc.frequency.exponentialRampToValueAtTime(baseHz * 0.45, when + 0.036);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(0.34 + Math.random() * 0.24, when + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0008, when + 0.04);
+    g.gain.linearRampToValueAtTime(0, when + 0.046);
+
+    osc.connect(g);
+    g.connect(dest);
+    osc.start(when);
+    osc.stop(when + 0.05);
   }
 
   private teardownGraph() {
@@ -290,6 +354,7 @@ class RaceAudioEngine {
       this.oscH3,
       this.oscWhine,
       this.aeroSource,
+      this.rainSource,
     ];
     nodes.forEach((n) => {
       if (!n) return;
@@ -314,6 +379,9 @@ class RaceAudioEngine {
     this.whineGain = null;
     this.aeroSource = null;
     this.aeroGain = null;
+    this.rainSource = null;
+    this.rainGain = null;
+    this.rainDropGain = null;
     this.filter = null;
     this.masterGain = null;
     this.active = false;
@@ -375,13 +443,31 @@ class RaceAudioEngine {
       this.whineGain.gain.setTargetAtTime(targetWhine, now, 0.07);
     }
     if (this.aeroGain) {
-      const battleBoost = params.battling ? 1.25 : 1.0;
-      this.aeroGain.gain.setTargetAtTime(prof.aeroLevel * rawLoad * battleBoost, now, 0.08);
+      const battleBoost = params.battling ? 1.3 : 1.0;
+      const speedAero = params.speedMult === 4 ? 1.35 : params.speedMult === 2 ? 1.15 : 1.0;
+      this.aeroGain.gain.setTargetAtTime(prof.aeroLevel * rawLoad * battleBoost * speedAero, now, 0.08);
     }
 
-    // Nivel maestro controlado por volumen SFX de ajustes (nunca estridente)
+    // Sonido procedural de lluvia y gotas individuales cayendo sobre el suelo
+    const isRaining = Boolean(params.isRaining);
+    if (this.rainGain) {
+      this.rainGain.gain.setTargetAtTime(isRaining ? 0.68 : 0.0001, now, 0.14);
+    }
+    if (this.rainDropGain) {
+      this.rainDropGain.gain.setTargetAtTime(isRaining ? 0.85 : 0.0001, now, 0.1);
+      if (isRaining && now >= this.nextRainDropAt) {
+        this.triggerRainDroplet(ctx, this.rainDropGain, now + 0.008);
+        this.triggerRainDroplet(ctx, this.rainDropGain, now + 0.036);
+        this.triggerRainDroplet(ctx, this.rainDropGain, now + 0.064);
+        this.nextRainDropAt = now + 0.065 + Math.random() * 0.045;
+      }
+    }
+
+    // Nivel maestro con mayor protagonismo para el motor, velocidad y gotas
     const volScale = Math.max(0, Math.min(1, params.volumePct / 100));
-    const targetMaster = volScale * (params.inPit ? 0.14 : 0.24) * (params.battling ? 1.12 : 1.0);
+    const speedMasterBoost = params.speedMult === 4 ? 1.16 : params.speedMult === 2 ? 1.08 : 1.0;
+    const targetMaster =
+      volScale * (params.inPit ? 0.18 : 0.34) * (params.battling ? 1.12 : 1.0) * speedMasterBoost;
     this.masterGain.gain.setTargetAtTime(targetMaster, now, 0.08);
   }
 

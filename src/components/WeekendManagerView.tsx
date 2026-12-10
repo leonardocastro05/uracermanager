@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { raceAudioEngine } from '../audio/raceAudioEngine';
 import {
   ALL_COMPOUNDS,
   DISCIPLINES_CONFIG,
@@ -60,6 +61,7 @@ export function WeekendManagerView({
 }) {
   const {
     story,
+    settings,
     acknowledgeCalendarUnlock,
     setWeekendPhase,
     submitPracticeSetup,
@@ -227,6 +229,52 @@ export function WeekendManagerView({
     setQualyCurrentPos(livePos);
     setQualyGapRed(Number((0.12 + ((100 - evalRes.score) / 100) * 0.85).toFixed(3)));
   }, [qualyTimer, qualyRunning]);
+
+  // Motor de audio procedural activo también en Prácticas y Qualy
+  useEffect(() => {
+    const activeOnTrack = practiceLapRunning || qualyRunning;
+    if (!activeOnTrack || !story || story.weekend.phase === 'race') {
+      if (story?.weekend.phase !== 'race') {
+        raceAudioEngine.stop();
+      }
+      return;
+    }
+
+    const speedWave = practiceLapRunning
+      ? 0.5 + 0.5 * Math.sin(practiceLapProgress * Math.PI * 6 + 0.4)
+      : 0.5 + 0.5 * Math.sin((qualyAngle / 360) * Math.PI * 6 + 0.4);
+    const load = 0.46 + speedWave * 0.54;
+    const isFast = practiceLapRunning ? practiceFast : qualyFast;
+
+    raceAudioEngine.update({
+      discipline: story.discipline,
+      isRacing: true,
+      muted: !settings.audioEnabled,
+      volumePct: settings.sfxVolume,
+      speedMult: isFast ? 4 : 1,
+      throttleLoad: load,
+      boostActive: qualyRunning || speedWave > 0.82,
+      inPit: false,
+      battling: false,
+      isRaining: false,
+    });
+  }, [
+    practiceLapRunning,
+    practiceLapProgress,
+    practiceFast,
+    qualyRunning,
+    qualyAngle,
+    qualyFast,
+    story,
+    settings.audioEnabled,
+    settings.sfxVolume,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      raceAudioEngine.stop();
+    };
+  }, []);
 
   const discMeta = story ? DISCIPLINES_CONFIG[story.discipline] : DISCIPLINES_CONFIG.monoplazas;
   const tierMeta = story
@@ -421,12 +469,19 @@ export function WeekendManagerView({
       );
     }
 
-    // 3. PRÁCTICA EN PISTA: 1 VUELTA CON TELEMETRÍA EN VIVO (SIN CALENDARIO NI CLASIFICACIONES)
+    // 3. PRÁCTICA EN PISTA: 1 VUELTA CON TELEMETRÍA EN VIVO PARA AMBOS MONOPLAZAS
     if (practiceLapRunning) {
+      const p2LapProgress = ((practiceLapProgress * 0.96 + 0.91) % 1 + 1) % 1;
       const sector =
         practiceLapProgress < 0.333
           ? 'SECTOR 1'
           : practiceLapProgress < 0.666
+            ? 'SECTOR 2'
+            : 'SECTOR 3';
+      const sector2 =
+        p2LapProgress < 0.333
+          ? 'SECTOR 1'
+          : p2LapProgress < 0.666
             ? 'SECTOR 2'
             : 'SECTOR 3';
       const speedWave = 0.5 + 0.5 * Math.sin(practiceLapProgress * Math.PI * 6 + 0.4);
@@ -451,6 +506,7 @@ export function WeekendManagerView({
                 discipline={story.discipline}
                 playerLivery={story.livery}
                 playerProgress={practiceLapProgress}
+                rivalProgress={p2LapProgress}
                 drsActive={speedKmh > 272}
                 camModeOverride="satelite"
                 hideCameraDock
@@ -466,11 +522,27 @@ export function WeekendManagerView({
                     accentColor: story.livery.accentColor,
                     number: story.livery.number || '1',
                     progress: practiceLapProgress,
-                    lateralOffset: 0,
+                    lateralOffset: -0.9,
                     drsActive: speedKmh > 272,
                     tyreCompound: practiceCompound ?? 'M',
                     tyreWear: 100 - Math.round(practiceLapProgress * 4),
                     gapText: sector,
+                  },
+                  {
+                    id: 'practice-solo-p2',
+                    driverIndex: 2,
+                    shortName: p2Surname,
+                    position: 2,
+                    teamColor: story.livery.primaryColor,
+                    secondaryColor: story.livery.secondaryColor,
+                    accentColor: '#facc15',
+                    number: String((Number(story.livery.number) || 21) + 1),
+                    progress: p2LapProgress,
+                    lateralOffset: 0.9,
+                    drsActive: speedKmh > 276,
+                    tyreCompound: practiceCompound ?? 'M',
+                    tyreWear: 100 - Math.round(p2LapProgress * 4),
+                    gapText: sector2,
                   },
                 ]}
                 className="w-full h-full"
@@ -482,6 +554,14 @@ export function WeekendManagerView({
                 circuit={circuit}
                 className="w-full max-w-4xl h-auto max-h-[76vh]"
                 cars={[
+                  {
+                    id: 'practice-2d-p2',
+                    progress: p2LapProgress,
+                    color: '#facc15',
+                    radius: 7,
+                    glow: true,
+                    label: p2Surname,
+                  },
                   {
                     id: 'practice-2d-p1',
                     progress: practiceLapProgress,
@@ -495,8 +575,8 @@ export function WeekendManagerView({
             </div>
           )}
 
-          {/* HUD Superior Izquierdo: Sesión y Vuelta */}
-          <div className="absolute top-3 left-3 z-20 bg-[#080d1a]/92 border border-primary-fixed-dim/45 px-4 py-3 space-y-1.5 min-w-[240px]">
+          {/* HUD Superior Izquierdo: Sesión, Vuelta y Ambos Monoplazas */}
+          <div className="absolute top-3 left-3 z-20 bg-[#080d1a]/92 border border-primary-fixed-dim/45 px-4 py-3 space-y-1.5 min-w-[260px]">
             <div className="flex items-center justify-between gap-4">
               <span className="font-label-caps text-[10px] text-primary-fixed-dim">
                 {phase.toUpperCase()} · {circuit.name.toUpperCase()}
@@ -510,10 +590,14 @@ export function WeekendManagerView({
               />
             </div>
             <div className="flex items-center justify-between text-[11px] font-data-mono text-on-surface-variant">
-              <span>{p1Driver?.name ?? 'Piloto 1'}</span>
+              <span className="text-cyan-300">{p1Driver?.name ?? 'Piloto 1'}</span>
               <span className="text-primary-fixed-dim">
                 {sector} · {lapElapsedSec}s
               </span>
+            </div>
+            <div className="flex items-center justify-between text-[11px] font-data-mono text-on-surface-variant">
+              <span className="text-amber-300">{p2Driver?.name ?? 'Piloto 2'}</span>
+              <span className="text-amber-300">{sector2}</span>
             </div>
           </div>
 
