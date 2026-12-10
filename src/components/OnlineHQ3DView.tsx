@@ -42,8 +42,8 @@ export function OnlineHQ3DView({
     let timerId = 0;
     const isSoftwareGl = detectSoftwareGl();
 
-    const width = Math.max(container.clientWidth, 320);
-    const height = Math.max(container.clientHeight, 320);
+    const width = Math.max(container.clientWidth, 280);
+    const height = Math.max(container.clientHeight, 260);
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -207,8 +207,8 @@ export function OnlineHQ3DView({
 
     const onResize = () => {
       if (!container || disposed) return;
-      const w = Math.max(container.clientWidth, 320);
-      const h = Math.max(container.clientHeight, 320);
+      const w = Math.max(container.clientWidth, 280);
+      const h = Math.max(container.clientHeight, 260);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -242,9 +242,9 @@ export function OnlineHQ3DView({
   const canUpgrade = !cappedByOnlineLvl && !maxReached && canAfford;
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-      <div className="xl:col-span-8 relative border border-primary-fixed-dim/40 bg-[#0b111e] min-h-[420px] sm:min-h-[480px] overflow-hidden">
-        <div ref={mountRef} className="w-full h-[420px] sm:h-[480px]" />
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5">
+      <div className="xl:col-span-8 relative border border-primary-fixed-dim/40 bg-[#0b111e] min-h-[280px] sm:min-h-[420px] xl:min-h-[480px] overflow-hidden">
+        <div ref={mountRef} className="w-full h-[280px] sm:h-[420px] xl:h-[480px]" />
 
         {webglError && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0b111e] p-6 text-center gap-2">
@@ -257,22 +257,22 @@ export function OnlineHQ3DView({
           </div>
         )}
 
-        <div className="pointer-events-none absolute top-3 left-3 bg-[#101524]/95 border border-outline-variant/40 px-3 py-1.5">
-          <span className="font-label-caps text-[10px] text-primary-fixed-dim block">
-            CUARTEL GENERAL ONLINE 3D · TEXTURA MICRO-PIXEL
+        <div className="pointer-events-none absolute top-2.5 left-2.5 sm:top-3 sm:left-3 bg-[#101524]/95 border border-outline-variant/40 px-2.5 py-1.5">
+          <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block">
+            CUARTEL GENERAL ONLINE 3D
           </span>
-          <span className="font-data-mono text-[10px] text-on-surface-variant">
+          <span className="font-data-mono text-[9px] sm:text-[10px] text-on-surface-variant hidden sm:block">
             Tope actual de instalaciones: Nivel {onlineLevel} (igual a tu Nivel Online)
           </span>
         </div>
 
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-[#101524]/95 border border-outline-variant/50 px-2 py-1.5 flex flex-wrap justify-center gap-1 max-w-[95%]">
+        <div className="absolute bottom-2.5 sm:bottom-3 left-1/2 -translate-x-1/2 bg-[#101524]/95 border border-outline-variant/50 px-1.5 sm:px-2 py-1.5 flex flex-wrap justify-center gap-1 w-[95%] sm:w-auto max-w-[95%]">
           <button
             type="button"
             onClick={() => camFocusRef.current?.('overview')}
-            className="px-2.5 py-1 border border-outline-variant/40 text-on-surface-variant hover:text-white font-label-caps text-[9px] cursor-pointer"
+            className="px-2.5 py-1.5 min-h-[34px] border border-outline-variant/40 text-on-surface-variant hover:text-white font-label-caps text-[9px] cursor-pointer"
           >
-            SATÉLITE COMPLETO
+            SATÉLITE
           </button>
           {modules.map((m) => (
             <button
@@ -282,7 +282,7 @@ export function OnlineHQ3DView({
                 setSelectedId(m.id);
                 camFocusRef.current?.(m.id);
               }}
-              className={`px-2.5 py-1 border font-label-caps text-[9px] cursor-pointer ${
+              className={`px-2.5 py-1.5 min-h-[34px] border font-label-caps text-[9px] cursor-pointer ${
                 selectedId === m.id
                   ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
                   : 'border-transparent text-on-surface-variant hover:text-white'
@@ -378,7 +378,7 @@ export function OnlineHQ3DView({
             type="button"
             disabled={!canUpgrade}
             onClick={() => onUpgradeModule(activeMod.id)}
-            className="w-full py-3.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 disabled:opacity-40 cursor-pointer"
+            className="w-full min-h-[44px] py-3.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 disabled:opacity-40 cursor-pointer"
           >
             {maxReached
               ? 'NIVEL MÁXIMO (50) ALCANZADO'

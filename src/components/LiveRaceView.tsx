@@ -4,7 +4,6 @@ import { audioEngine } from '../audio/rockAudioEngine';
 import { useGame } from '../context/GameContext';
 import {
   ALL_COMPOUNDS,
-  ASSETS,
   estimateTyreStintLaps,
   getActualRaceLaps,
   getDisciplineWearMult,
@@ -25,12 +24,16 @@ import {
 } from '../types';
 import {
   buildCircuitCurvatureProfile,
+  computeDrsZoneRange,
   computePitLaneAnchor,
   didCrossTrackProgress,
+  isProgressInDrsZone,
   resolveWheelToWheelStep,
   sampleTrackCurvature,
 } from '../utils/racePhysics';
+import { BroadcastBoardEntry, BroadcastGridBoard } from './BroadcastGridBoard';
 import { CircuitTrack2D, TrackCarMarker } from './CircuitTrack2D';
+import { PersonPortrait } from './PersonPortrait';
 import type { CameraMode3D, RaceCar3DInput } from './RaceTrack3D';
 
 const RaceTrack3D = lazy(() =>
@@ -417,6 +420,7 @@ export function LiveRaceView({
     buildInitialGrid(story, story?.difficulty ?? 'desafiante', activeDiscipline, onlineRaceConfig)
   );
   const [startPhase, setStartPhase] = useState<'strategy' | 'lights' | 'go' | 'racing'>('strategy');
+  const [preRaceTab, setPreRaceTab] = useState<'strategy' | 'grid'>('strategy');
   const [startComp1, setStartComp1] = useState<TyreCompoundId | null>(null);
   const [startComp2, setStartComp2] = useState<TyreCompoundId | null>(null);
   const [nextTargetComp1, setNextTargetComp1] = useState<TyreCompoundId>('M');
@@ -428,6 +432,7 @@ export function LiveRaceView({
   const [camMode, setCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
   const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>('ambos');
   const [showTower, setShowTower] = useState(true);
+  const [showMobileTower, setShowMobileTower] = useState(false);
 
   const rainStartLap = useMemo(() => {
     const rainProne = [
@@ -489,6 +494,10 @@ export function LiveRaceView({
   const pitAnchor = useMemo(
     () => computePitLaneAnchor(circuit.svg.trackPath, circuit.svg.pitPath),
     [circuit.svg.trackPath, circuit.svg.pitPath]
+  );
+  const drsZoneRange = useMemo(
+    () => computeDrsZoneRange(circuit.svg.trackPath, circuit.svg.drsPaths[0]),
+    [circuit.svg.trackPath, circuit.svg.drsPaths]
   );
 
   // Cuenta atrás oficial con semáforo de salida (5 luces rojas -> apagado -> racing)
@@ -588,8 +597,13 @@ export function LiveRaceView({
           car.gapToLeaderSec =
             i === 0 ? 0 : Number(Math.max(0.08, (leaderDist - car.totalDist) * 92).toFixed(3));
 
+          const insideDrsStraight = isProgressInDrsZone(car.totalDist, drsZoneRange);
           const inDrsRange =
-            Boolean(carAhead) && approxGapAheadSec < (isGT ? 1.25 : 1.0) && currentLap >= 2 && !isRainingNow;
+            Boolean(carAhead) &&
+            approxGapAheadSec < (isGT ? 1.25 : 1.0) &&
+            currentLap >= 2 &&
+            !isRainingNow &&
+            (isGT || insideDrsStraight);
 
           // En GT: Push-to-Pass (P2P); en F1/Resistencia: Batería no recargable (cada % gastado se pierde)
           let wantBoost = false;
@@ -882,6 +896,7 @@ export function LiveRaceView({
     activeDiscipline,
     curvatureProfile,
     pitAnchor,
+    drsZoneRange,
   ]);
 
   const leaderDist = cars[0]?.totalDist ?? 1;
@@ -1030,7 +1045,6 @@ export function LiveRaceView({
       (slot === 1 && camMode === 'seguir') ||
       (slot === 2 && camMode === 'seguir2');
 
-    const avatarSrc = slot === 1 ? ASSETS.driverMarcus : ASSETS.driverElara;
     const paceIdx = car.paceMode === 'conservar' ? 0 : car.paceMode === 'normal' ? 1 : 2;
     const paceLabel =
       car.paceMode === 'conservar' ? 'Conservar' : car.paceMode === 'normal' ? 'Normal' : 'Empujar';
@@ -1044,7 +1058,7 @@ export function LiveRaceView({
               ? 'border-primary-fixed-dim'
               : 'border-amber-400'
             : 'border-outline-variant/45'
-        } p-3 space-y-2 shadow-xl`}
+        } p-2.5 sm:p-3 space-y-2 shadow-xl`}
       >
         <button
           type="button"
@@ -1054,18 +1068,27 @@ export function LiveRaceView({
               setCamMode(slot === 1 ? 'seguir' : 'seguir2');
             }
           }}
-          className="w-full flex items-center gap-2.5 text-left cursor-pointer group"
+          className="w-full flex items-center gap-2.5 text-left cursor-pointer group min-h-[44px]"
         >
-          <img
-            src={avatarSrc}
-            alt={car.fullName}
-            className="w-10 h-10 object-cover border border-outline-variant/60 shrink-0"
+          <PersonPortrait
+            seedKey={car.fullName}
+            role="driver"
+            teamColor={slot === 1 ? activeLivery.primaryColor : '#facc15'}
+            size={42}
+            className="w-10 h-10 border border-outline-variant/60 shrink-0"
           />
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1">
-              <span className="font-headline-md text-lg text-white tabular-nums">
-                {car.position}º
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-headline-md text-lg text-white tabular-nums">
+                  {car.position}º
+                </span>
+                {!isGT && car.drsActive && (
+                  <span className="px-1.5 py-0.5 bg-emerald-500/20 border border-emerald-400/60 font-data-mono text-[8px] font-bold text-emerald-300">
+                    DRS
+                  </span>
+                )}
+              </div>
               <span className="font-label-caps text-[9px] text-primary-fixed-dim">
                 {isEndurance ? `STINT ${car.stintNumber} · V${driverLap}` : `VUELTA ${driverLap}`}
               </span>
@@ -1220,7 +1243,7 @@ export function LiveRaceView({
               }))
             }
             className={`col-span-4 h-full min-h-[48px] border flex flex-col items-center justify-center cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
-              car.ersEnabled || (!isGT && car.drsActive)
+              car.ersEnabled
                 ? 'bg-amber-400/20 border-amber-400 text-amber-300'
                 : 'bg-[#090d18] border-outline-variant/35 text-on-surface-variant hover:text-white'
             }`}
@@ -1231,9 +1254,7 @@ export function LiveRaceView({
                 ? `P2P x${car.p2pCharges}`
                 : car.ersCharge <= 0.1
                   ? '0%'
-                  : car.drsActive && !car.ersEnabled
-                    ? 'DRS'
-                    : `${Math.round(car.ersCharge)}%`}
+                  : `${Math.round(car.ersCharge)}%`}
             </span>
           </button>
         </div>
@@ -1246,7 +1267,7 @@ export function LiveRaceView({
                 type="button"
                 title={TYRE_COMPOUND_META[cmp].label}
                 onClick={() => updatePlayerCar(slot, (c) => ({ ...c, nextCompound: cmp }))}
-                className={`w-6 h-8 font-data-mono text-[10px] font-bold cursor-pointer ${
+                className={`w-7 h-9 sm:w-6 sm:h-8 font-data-mono text-[10px] font-bold cursor-pointer ${
                   car.nextCompound === cmp
                     ? 'text-white ring-1 ring-inset ring-white/80'
                     : cmp === 'W' && weather === 'lluvia'
@@ -1272,7 +1293,7 @@ export function LiveRaceView({
                 pitRequested: c.inPit ? false : !c.pitRequested,
               }))
             }
-            className={`flex-1 h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors ${
+            className={`flex-1 h-9 sm:h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors ${
               car.inPit
                 ? 'bg-amber-500 text-slate-950'
                 : car.pitRequested
@@ -1301,211 +1322,294 @@ export function LiveRaceView({
     );
   };
 
+  const preRaceGridEntries: BroadcastBoardEntry[] = useMemo(() => {
+    const savedGrid = story?.weekend.gridResults;
+    if (savedGrid && savedGrid.length >= 10) {
+      return [...savedGrid]
+        .sort((a, b) => a.position - b.position)
+        .map((r) => {
+          const mins = Math.floor(r.lapTimeSec / 60);
+          const secs = (r.lapTimeSec % 60).toFixed(3).padStart(6, '0');
+          return {
+            id: r.id,
+            position: r.position,
+            name: r.name,
+            teamName: r.teamName,
+            teamColor: r.teamColor,
+            isPlayer: r.isPlayer,
+            metricPrimary: r.position === 1 ? `${mins}:${secs}` : `+${r.gapSec.toFixed(2)}s`,
+            showPortrait: true,
+          };
+        });
+    }
+    return [...cars]
+      .sort((a, b) => a.startGrid - b.startGrid)
+      .map((c) => ({
+        id: c.id,
+        position: c.startGrid,
+        name: c.fullName,
+        teamName: c.teamName,
+        teamColor: c.teamColor,
+        isPlayer: Boolean(c.driverIndex),
+        metricPrimary: `#${c.number}`,
+        showPortrait: true,
+      }));
+  }, [story?.weekend.gridResults, cars]);
+
   return (
     <div
       className={
         fullscreen
-          ? 'relative w-full h-screen bg-[#070913] overflow-hidden'
-          : 'relative w-full bg-[#070913] border border-outline-variant/45 overflow-hidden'
+          ? 'relative w-full min-h-screen md:h-screen bg-[#070913] overflow-x-hidden md:overflow-hidden flex flex-col md:block'
+          : 'relative w-full bg-[#070913] border border-outline-variant/45 overflow-hidden flex flex-col md:block'
       }
     >
       {rainForecastMsg && (
-        <div className="bg-amber-950/90 border-b border-amber-400/60 px-4 py-2 text-center font-data-mono text-xs text-amber-200 relative z-30">
+        <div className="bg-amber-950/90 border-b border-amber-400/60 px-3 py-1.5 text-center font-data-mono text-[11px] sm:text-xs text-amber-200 relative z-30">
           {rainForecastMsg}
         </div>
       )}
 
-      {/* Selector Obligatorio de Neumáticos y Calculador de Vueltas antes de Parrilla */}
+      {/* Selector Obligatorio de Neumáticos y Parrilla TV antes del Semáforo */}
       {startPhase === 'strategy' && (
-        <div className="absolute inset-0 z-50 bg-[#050812]/90 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#0a1020] border border-primary-fixed-dim/60 max-w-4xl w-full p-5 sm:p-7 space-y-5 shadow-[0_0_60px_rgba(0,220,227,0.22)]">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <div className="fixed md:absolute inset-0 z-50 bg-[#050812]/94 flex items-start sm:items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-[#0a1020] border border-primary-fixed-dim/60 max-w-4xl w-full p-4 sm:p-6 space-y-4 shadow-[0_0_60px_rgba(0,220,227,0.22)] my-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3">
               <div>
                 <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                  ESTRATEGIA DE SALIDA · {circuit.name.toUpperCase()}
+                  PREVIA DE CARRERA · {circuit.name.toUpperCase()}
                 </span>
-                <h2 className="font-display-lg text-2xl sm:text-3xl text-white mt-0.5">
-                  Neumáticos y Calculador de Stints
+                <h2 className="font-display-lg text-xl sm:text-3xl text-white mt-0.5">
+                  {preRaceTab === 'strategy' ? 'Neumáticos y Stints' : 'Parrilla de Salida'}
                 </h2>
               </div>
-              <div className="flex flex-wrap gap-2 font-data-mono text-xs">
-                <span className="px-3 py-1.5 bg-[#070b15] border border-primary-fixed-dim/45 text-primary-fixed-dim">
-                  {totalSimLaps} VUELTAS TOTALES
-                </span>
-                <span className="px-3 py-1.5 bg-[#070b15] border border-outline-variant/40 text-white">
-                  {weather === 'nublado' ? 'CIELO NUBLADO' : 'PISTA SECA'}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex border border-outline-variant/45 bg-[#070b15] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setPreRaceTab('strategy')}
+                    className={`px-3 py-2 min-h-[38px] font-label-caps text-[10px] cursor-pointer ${
+                      preRaceTab === 'strategy'
+                        ? 'bg-primary-fixed-dim text-on-primary'
+                        : 'text-on-surface-variant hover:text-white'
+                    }`}
+                  >
+                    ESTRATEGIA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreRaceTab('grid')}
+                    className={`px-3 py-2 min-h-[38px] font-label-caps text-[10px] cursor-pointer ${
+                      preRaceTab === 'grid'
+                        ? 'bg-primary-fixed-dim text-on-primary'
+                        : 'text-on-surface-variant hover:text-white'
+                    }`}
+                  >
+                    PARRILLA TV
+                  </button>
+                </div>
+                <span className="px-2.5 py-2 bg-[#070b15] border border-primary-fixed-dim/45 font-data-mono text-[11px] text-primary-fixed-dim">
+                  {totalSimLaps} VUELTAS
                 </span>
               </div>
             </div>
 
-            {/* Calculador de Vueltas por Compuesto */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-label-caps text-on-surface-variant">
-                  CALCULADOR DE VUELTAS ESTIMADAS (HASTA DESGASTE CRÍTICO)
-                </span>
-                <span className="font-data-mono text-primary-fixed-dim">
-                  META: {totalSimLaps} VUELTAS
-                </span>
+            {preRaceTab === 'grid' ? (
+              <div className="animate-broadcast-slide max-h-[56vh] overflow-y-auto custom-scrollbar pr-1">
+                <BroadcastGridBoard
+                  title="PARRILLA DE SALIDA"
+                  subtitle={`GP ${circuit.name.toUpperCase()} · ${totalSimLaps} VUELTAS`}
+                  entries={preRaceGridEntries}
+                  mode="grid"
+                  compact
+                />
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {ALL_COMPOUNDS.map((cmp) => {
-                  const cm = TYRE_COMPOUND_META[cmp];
-                  const est = estimateTyreStintLaps(cmp, {
-                    discipline: activeDiscipline,
-                    reliabilityLvl,
-                    tyresLvl,
-                    totalRaceLaps: totalSimLaps,
-                    isRaining: weather === 'lluvia',
-                  });
-                  const pctBar = Math.min(100, Math.round((est.usableLaps / totalSimLaps) * 100));
-                  return (
-                    <div
-                      key={cmp}
-                      className="p-3 bg-[#070b15] border border-outline-variant/35 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="w-6 h-6 rounded-full font-data-mono text-xs font-extrabold flex items-center justify-center shrink-0"
-                            style={{ backgroundColor: cm.color, color: cm.textColor }}
-                          >
-                            {cmp}
-                          </span>
-                          <span className="font-label-caps text-[10px] text-white">{cm.label}</span>
-                        </div>
-                        <span className="font-data-mono text-xs text-primary-fixed-dim font-bold tabular-nums">
-                          ~{est.usableLaps.toFixed(1)} v
-                        </span>
-                      </div>
-                      <div className="h-1.5 bg-white/10 overflow-hidden">
+            ) : (
+              <div className="animate-broadcast-slide space-y-4">
+                {/* Calculador de Vueltas por Compuesto */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[10px] sm:text-[11px]">
+                    <span className="font-label-caps text-on-surface-variant">
+                      ESTIMACIÓN DE DURACIÓN POR COMPUESTO
+                    </span>
+                    <span className="font-data-mono text-primary-fixed-dim">
+                      {weather === 'nublado' ? 'NUBLADO' : 'SECO'} · {totalSimLaps} V
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {ALL_COMPOUNDS.map((cmp) => {
+                      const cm = TYRE_COMPOUND_META[cmp];
+                      const est = estimateTyreStintLaps(cmp, {
+                        discipline: activeDiscipline,
+                        reliabilityLvl,
+                        tyresLvl,
+                        totalRaceLaps: totalSimLaps,
+                        isRaining: weather === 'lluvia',
+                      });
+                      const pctBar = Math.min(100, Math.round((est.usableLaps / totalSimLaps) * 100));
+                      return (
                         <div
-                          className="h-full transition-all"
-                          style={{ width: `${pctBar}%`, backgroundColor: cm.color }}
-                        />
-                      </div>
-                      <span
-                        className={`block font-label-caps text-[9px] ${
-                          est.coversRace ? 'text-emerald-400' : 'text-amber-300'
-                        }`}
-                      >
-                        {est.coversRace ? 'CUBRE LA CARRERA' : 'REQUIERE PARADA'}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Selección obligatoria de compuesto para Piloto 1 y Piloto 2 */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {[
-                {
-                  slot: 1 as const,
-                  car: p1Car,
-                  selectedComp: startComp1,
-                  onPickStart: setStartComp1,
-                  targetNext: nextTargetComp1,
-                  onPickNext: setNextTargetComp1,
-                },
-                {
-                  slot: 2 as const,
-                  car: p2Car,
-                  selectedComp: startComp2,
-                  onPickStart: setStartComp2,
-                  targetNext: nextTargetComp2,
-                  onPickNext: setNextTargetComp2,
-                },
-              ].map((cfg) => (
-                <div
-                  key={cfg.slot}
-                  className="p-4 bg-[#070b15] border border-outline-variant/45 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
-                        PILOTO {cfg.slot} · SALIDA P{cfg.car.startGrid}
-                      </span>
-                      <span className="font-headline-md text-base text-white">{cfg.car.fullName}</span>
-                    </div>
-                    <span className="font-data-mono text-[10px] text-on-surface-variant">
-                      {cfg.selectedComp
-                        ? TYRE_COMPOUND_META[cfg.selectedComp].label
-                        : 'SIN ELEGIR'}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="font-label-caps text-[9px] text-on-surface-variant block mb-1.5">
-                      NEUMÁTICO DE SALIDA (OBLIGATORIO)
-                    </span>
-                    <div className="grid grid-cols-4 gap-2">
-                      {ALL_COMPOUNDS.map((cmp) => {
-                        const cm = TYRE_COMPOUND_META[cmp];
-                        const active = cfg.selectedComp === cmp;
-                        return (
-                          <button
-                            key={cmp}
-                            type="button"
-                            onClick={() => cfg.onPickStart(cmp)}
-                            className={`py-2 border flex flex-col items-center gap-1 cursor-pointer transition-all ${
-                              active
-                                ? 'border-primary-fixed-dim bg-primary-fixed-dim/18 ring-1 ring-primary-fixed-dim'
-                                : 'border-outline-variant/35 bg-[#0b101d] hover:border-white/60'
-                            }`}
-                          >
-                            <span
-                              className="w-5 h-5 rounded-full font-data-mono text-[10px] font-extrabold flex items-center justify-center"
-                              style={{ backgroundColor: cm.color, color: cm.textColor }}
-                            >
-                              {cmp}
+                          key={cmp}
+                          className="p-2.5 bg-[#070b15] border border-outline-variant/35 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className="w-5 h-5 rounded-full font-data-mono text-[10px] font-extrabold flex items-center justify-center shrink-0"
+                                style={{ backgroundColor: cm.color, color: cm.textColor }}
+                              >
+                                {cmp}
+                              </span>
+                              <span className="font-label-caps text-[9px] text-white truncate">
+                                {cm.label}
+                              </span>
+                            </div>
+                            <span className="font-data-mono text-[11px] text-primary-fixed-dim font-bold tabular-nums shrink-0">
+                              ~{est.usableLaps.toFixed(1)}v
                             </span>
-                            <span className="font-label-caps text-[8px] text-white">{cm.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
-                    <span className="font-label-caps text-[9px] text-on-surface-variant">
-                      SIGUIENTE STINT (BOX)
-                    </span>
-                    <div className="flex gap-1">
-                      {ALL_COMPOUNDS.map((cmp) => {
-                        const cm = TYRE_COMPOUND_META[cmp];
-                        const active = cfg.targetNext === cmp;
-                        return (
-                          <button
-                            key={cmp}
-                            type="button"
-                            onClick={() => cfg.onPickNext(cmp)}
-                            className={`w-6 h-6 font-data-mono text-[10px] font-bold border cursor-pointer ${
-                              active ? 'border-white' : 'border-outline-variant/40 opacity-55 hover:opacity-100'
+                          </div>
+                          <div className="h-1.5 bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full transition-all"
+                              style={{ width: `${pctBar}%`, backgroundColor: cm.color }}
+                            />
+                          </div>
+                          <span
+                            className={`block font-label-caps text-[8px] ${
+                              est.coversRace ? 'text-emerald-400' : 'text-amber-300'
                             }`}
-                            style={{
-                              backgroundColor: active ? cm.color : 'transparent',
-                              color: active ? cm.textColor : '#cbd5e1',
-                            }}
                           >
-                            {cmp}
-                          </button>
-                        );
-                      })}
-                    </div>
+                            {est.coversRace ? 'CUBRE CARRERA' : '1+ PARADA'}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-              ))}
-            </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                {/* Selección obligatoria de compuesto para Piloto 1 y Piloto 2 */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {[
+                    {
+                      slot: 1 as const,
+                      car: p1Car,
+                      selectedComp: startComp1,
+                      onPickStart: setStartComp1,
+                      targetNext: nextTargetComp1,
+                      onPickNext: setNextTargetComp1,
+                    },
+                    {
+                      slot: 2 as const,
+                      car: p2Car,
+                      selectedComp: startComp2,
+                      onPickStart: setStartComp2,
+                      targetNext: nextTargetComp2,
+                      onPickNext: setNextTargetComp2,
+                    },
+                  ].map((cfg) => (
+                    <div
+                      key={cfg.slot}
+                      className="p-3.5 bg-[#070b15] border border-outline-variant/45 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <PersonPortrait
+                            seedKey={cfg.car.fullName}
+                            role="driver"
+                            teamColor={cfg.slot === 1 ? activeLivery.primaryColor : '#facc15'}
+                            size={36}
+                            className="w-9 h-9 border border-white/15 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
+                              PILOTO {cfg.slot} · SALIDA P{cfg.car.startGrid}
+                            </span>
+                            <span className="font-headline-md text-sm sm:text-base text-white truncate block">
+                              {cfg.car.fullName}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="font-data-mono text-[10px] text-on-surface-variant shrink-0">
+                          {cfg.selectedComp
+                            ? TYRE_COMPOUND_META[cfg.selectedComp].label
+                            : 'SIN ELEGIR'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <span className="font-label-caps text-[9px] text-on-surface-variant block mb-1.5">
+                          NEUMÁTICO DE SALIDA
+                        </span>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {ALL_COMPOUNDS.map((cmp) => {
+                            const cm = TYRE_COMPOUND_META[cmp];
+                            const active = cfg.selectedComp === cmp;
+                            return (
+                              <button
+                                key={cmp}
+                                type="button"
+                                onClick={() => cfg.onPickStart(cmp)}
+                                className={`py-2 min-h-[48px] border flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
+                                  active
+                                    ? 'border-primary-fixed-dim bg-primary-fixed-dim/18 ring-1 ring-primary-fixed-dim'
+                                    : 'border-outline-variant/35 bg-[#0b101d] hover:border-white/60'
+                                }`}
+                              >
+                                <span
+                                  className="w-5 h-5 rounded-full font-data-mono text-[10px] font-extrabold flex items-center justify-center"
+                                  style={{ backgroundColor: cm.color, color: cm.textColor }}
+                                >
+                                  {cmp}
+                                </span>
+                                <span className="font-label-caps text-[8px] text-white">{cm.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/5">
+                        <span className="font-label-caps text-[9px] text-on-surface-variant">
+                          SIGUIENTE STINT
+                        </span>
+                        <div className="flex gap-1.5">
+                          {ALL_COMPOUNDS.map((cmp) => {
+                            const cm = TYRE_COMPOUND_META[cmp];
+                            const active = cfg.targetNext === cmp;
+                            return (
+                              <button
+                                key={cmp}
+                                type="button"
+                                onClick={() => cfg.onPickNext(cmp)}
+                                className={`w-7 h-7 font-data-mono text-[10px] font-bold border cursor-pointer ${
+                                  active ? 'border-white' : 'border-outline-variant/40 opacity-55 hover:opacity-100'
+                                }`}
+                                style={{
+                                  backgroundColor: active ? cm.color : 'transparent',
+                                  color: active ? cm.textColor : '#cbd5e1',
+                                }}
+                              >
+                                {cmp}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-white/10">
               {onExitPaddock ? (
                 <button
                   type="button"
                   onClick={onExitPaddock}
-                  className="px-5 py-3 border border-outline-variant/45 font-label-caps text-[10px] text-on-surface-variant hover:text-white cursor-pointer"
+                  className="px-4 py-3 min-h-[44px] border border-outline-variant/45 font-label-caps text-[10px] text-on-surface-variant hover:text-white cursor-pointer"
                 >
-                  VOLVER AL PADDOCK
+                  PADDOCK
                 </button>
               ) : (
                 <div />
@@ -1531,10 +1635,10 @@ export function LiveRaceView({
                   );
                   setStartPhase('lights');
                 }}
-                className="px-8 py-3.5 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                className="flex-1 sm:flex-none px-6 py-3 min-h-[44px] bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 {startComp1 && startComp2
-                  ? 'CONFIRMAR NEUMÁTICOS E IR AL SEMÁFORO'
+                  ? 'CONFIRMAR E IR AL SEMÁFORO'
                   : 'ELIGE NEUMÁTICOS PARA AMBOS PILOTOS'}
               </button>
             </div>
@@ -1572,7 +1676,7 @@ export function LiveRaceView({
         </div>
       )}
 
-      <div className={fullscreen ? 'w-full h-full relative' : 'w-full h-[640px] lg:h-[700px] relative'}>
+      <div className={fullscreen ? 'w-full h-[38vh] min-h-[220px] md:h-full relative shrink-0' : 'w-full h-[38vh] min-h-[220px] md:h-[640px] lg:h-[700px] relative shrink-0'}>
         {viewMode === '3d' ? (
           <Suspense
             fallback={
@@ -1721,12 +1825,8 @@ export function LiveRaceView({
         </aside>
       )}
 
-      <aside className="mt-3 md:mt-0 md:absolute md:top-3 md:right-3 z-20 w-full md:w-[268px] flex flex-col gap-3 px-3 md:px-0 pb-20 md:pb-0">
-        {renderDriverPanel(p1Car, 1)}
-        {renderDriverPanel(p2Car, 2)}
-      </aside>
-
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[96vw] bg-[#101524]/95 border border-outline-variant/50 px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-2 shadow-2xl">
+      {/* Barra de control unificada (en móvil va pegada bajo el trazado; en desktop flota abajo) */}
+      <div className="relative md:absolute md:bottom-3 md:left-1/2 md:-translate-x-1/2 z-20 w-full md:w-auto md:max-w-[96vw] bg-[#101524]/95 border-y md:border border-outline-variant/50 px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-2xl">
         <button
           type="button"
           onClick={() => setShowTower((v) => !v)}
@@ -1736,36 +1836,49 @@ export function LiveRaceView({
           <span className="material-symbols-outlined text-base">menu</span>
         </button>
 
+        <button
+          type="button"
+          onClick={() => setShowMobileTower((v) => !v)}
+          className={`flex md:hidden items-center gap-1 px-2.5 h-9 border font-label-caps text-[9px] cursor-pointer ${
+            showMobileTower
+              ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
+              : 'border-outline-variant/40 text-on-surface'
+          }`}
+        >
+          <span className="material-symbols-outlined text-sm">format_list_numbered</span>
+          <span>POS</span>
+        </button>
+
         <div className="flex border border-outline-variant/40 bg-[#090d18]">
           <button
             type="button"
             onClick={() => setViewMode('3d')}
-            className={`px-2.5 py-1.5 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+            className={`px-2.5 h-9 sm:h-8 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
               viewMode === '3d'
                 ? 'bg-primary-fixed-dim text-on-primary'
                 : 'text-on-surface-variant hover:text-white'
             }`}
           >
-            3D SATÉLITE
+            3D
           </button>
           <button
             type="button"
             onClick={() => setViewMode('2d')}
-            className={`px-2.5 py-1.5 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+            className={`px-2.5 h-9 sm:h-8 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
               viewMode === '2d'
                 ? 'bg-primary-fixed-dim text-on-primary'
                 : 'text-on-surface-variant hover:text-white'
             }`}
           >
-            MAPA 2D
+            2D
           </button>
         </div>
 
         {viewMode === '3d' && (
-          <div className="flex items-center gap-1 border border-outline-variant/35 bg-[#090d18] px-1 py-0.5">
+          <div className="flex items-center gap-0.5 sm:gap-1 border border-outline-variant/35 bg-[#090d18] px-1 py-0.5 overflow-x-auto max-w-full">
             {(
               [
-                { id: 'satelite', label: 'SATÉLITE' },
+                { id: 'satelite', label: 'SAT' },
                 { id: 'seguir', label: 'P1' },
                 { id: 'seguir2', label: 'P2' },
                 { id: 'helicoptero', label: 'HELI' },
@@ -1779,7 +1892,7 @@ export function LiveRaceView({
                   setCamMode(m.id);
                   if (m.id === 'satelite') setFocusDriver('ambos');
                 }}
-                className={`px-2 py-1 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+                className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
                   camMode === m.id
                     ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
                     : 'text-on-surface-variant hover:text-white'
@@ -1800,20 +1913,20 @@ export function LiveRaceView({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 border border-outline-variant/40 bg-[#151c2f] px-2 py-1">
+        <div className="flex items-center gap-1 border border-outline-variant/40 bg-[#151c2f] px-1.5 py-0.5">
           <button
             type="button"
             disabled={startPhase === 'strategy' || startPhase === 'lights'}
             onClick={() => setRunning((r) => !r)}
-            className="w-7 h-7 flex items-center justify-center bg-primary-fixed-dim/20 text-primary-fixed-dim hover:bg-primary-fixed-dim/30 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-8 h-8 flex items-center justify-center bg-primary-fixed-dim/20 text-primary-fixed-dim hover:bg-primary-fixed-dim/30 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <span className="material-symbols-outlined text-base">
               {running ? 'pause' : 'play_arrow'}
             </span>
           </button>
 
-          <span className="font-headline-md text-[11px] text-white px-2 whitespace-nowrap tabular-nums">
-            VUELTA {leaderLap}/{totalSimLaps}
+          <span className="font-headline-md text-[11px] text-white px-1.5 whitespace-nowrap tabular-nums">
+            V{leaderLap}/{totalSimLaps}
           </span>
 
           {([1, 2, 4] as const).map((spd) => (
@@ -1821,7 +1934,7 @@ export function LiveRaceView({
               key={spd}
               type="button"
               onClick={() => setSpeedMult(spd)}
-              className={`px-2 py-1 font-data-mono text-[10px] font-bold cursor-pointer ${
+              className={`px-2 h-8 sm:h-7 font-data-mono text-[10px] font-bold cursor-pointer ${
                 speedMult === spd
                   ? 'bg-secondary-container text-white'
                   : 'text-on-surface-variant hover:text-white'
@@ -1836,13 +1949,63 @@ export function LiveRaceView({
           <button
             type="button"
             onClick={onExitPaddock}
-            className="px-2.5 py-1.5 border border-outline-variant/40 text-on-surface-variant hover:text-white font-label-caps text-[9px] cursor-pointer whitespace-nowrap"
+            className="px-2.5 h-9 sm:h-8 border border-outline-variant/40 text-on-surface-variant hover:text-white font-label-caps text-[9px] cursor-pointer whitespace-nowrap"
             title="Volver al paddock en la tablet"
           >
             PADDOCK
           </button>
         )}
       </div>
+
+      {/* Torre de tiempos móvil desplegable */}
+      {showMobileTower && (
+        <div className="md:hidden bg-[#0c1120] border-b border-outline-variant/40 px-2.5 py-2">
+          <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto custom-scrollbar">
+            {cars.map((c) => {
+              const isPlayer = Boolean(c.driverIndex);
+              const comp = TYRE_COMPOUND_META[c.compound];
+              return (
+                <div
+                  key={c.id}
+                  className={`flex items-center gap-1.5 px-2 py-1 text-[10px] tabular-nums border ${
+                    isPlayer ? 'bg-cyan-500/15 border-cyan-400/50' : 'bg-[#080c17] border-white/5'
+                  }`}
+                >
+                  <span className="w-4 font-data-mono text-white/75">{c.position}</span>
+                  <span
+                    className="w-1 h-3 shrink-0"
+                    style={{
+                      backgroundColor:
+                        c.driverIndex === 1
+                          ? '#00f7ff'
+                          : c.driverIndex === 2
+                            ? '#facc15'
+                            : c.teamColor,
+                    }}
+                  />
+                  <span className={`flex-1 truncate ${isPlayer ? 'text-white font-bold' : 'text-on-surface'}`}>
+                    {c.shortName}
+                  </span>
+                  <span
+                    className="w-3.5 h-3.5 rounded-full text-[8px] font-bold flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: comp.color, color: comp.textColor }}
+                  >
+                    {c.compound}
+                  </span>
+                  <span className="font-data-mono text-[9px] text-white/75">
+                    {c.inPit ? 'PIT' : c.position === 1 ? 'LÍD' : `+${c.gapToLeaderSec.toFixed(1)}`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <aside className="md:absolute md:top-3 md:right-3 z-20 w-full md:w-[268px] grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-col gap-2.5 p-2.5 md:p-0">
+        {renderDriverPanel(p1Car, 1)}
+        {renderDriverPanel(p2Car, 2)}
+      </aside>
     </div>
   );
 }

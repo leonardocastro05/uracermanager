@@ -240,6 +240,7 @@ export interface WeekendState {
   practiceReports?: PracticeSessionReport[];
   gridPosition: number | null;
   driver2GridPosition: number | null;
+  gridResults?: SessionTimesheetRow[];
 }
 
 export interface CarLivery {

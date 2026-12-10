@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { getSponsorBuyoutPenaltyM, useGame } from '../context/GameContext';
 import { SponsorContract, SponsorSlotType } from '../types';
+import { SponsorLogo } from './SponsorLogo';
 
 export function SponsorsView() {
   const {
@@ -57,12 +58,19 @@ export function SponsorsView() {
 
           {active ? (
             <>
-              <h3 className="font-headline-md text-2xl text-white">{active.brandName}</h3>
-              <p className="font-data-mono text-base text-emerald-400 tabular-nums">
-                {isRace
-                  ? `+€${active.payPerRaceM.toFixed(2)}M garantizados por GP`
-                  : `+€${active.objectiveBonusM.toFixed(2)}M al lograr ${active.objectiveLabel}`}
-              </p>
+              <div className="flex items-center gap-3.5">
+                <SponsorLogo brandName={active.brandName} size={48} className="w-12 h-12 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="font-headline-md text-xl sm:text-2xl text-white truncate">
+                    {active.brandName}
+                  </h3>
+                  <p className="font-data-mono text-sm sm:text-base text-emerald-400 tabular-nums">
+                    {isRace
+                      ? `+€${active.payPerRaceM.toFixed(2)}M garantizados por GP`
+                      : `+€${active.objectiveBonusM.toFixed(2)}M al lograr ${active.objectiveLabel}`}
+                  </p>
+                </div>
+              </div>
               <p className="text-xs text-on-surface-variant">
                 Cláusula de rescisión anticipada (3x):{' '}
                 <strong className="text-secondary">
@@ -125,12 +133,19 @@ export function SponsorsView() {
             </span>
           </div>
 
-          <h4 className="font-headline-md text-lg text-white">{offer.brandName}</h4>
-          <p className="font-data-mono text-sm text-emerald-400 tabular-nums">
-            {isRace
-              ? `€${offer.payPerRaceM.toFixed(2)}M / carrera`
-              : `€${offer.objectiveBonusM.toFixed(2)}M por objetivo`}
-          </p>
+          <div className="flex items-center gap-3">
+            <SponsorLogo brandName={offer.brandName} size={44} className="w-11 h-11 shrink-0" />
+            <div className="min-w-0">
+              <h4 className="font-headline-md text-base sm:text-lg text-white truncate">
+                {offer.brandName}
+              </h4>
+              <p className="font-data-mono text-xs sm:text-sm text-emerald-400 tabular-nums">
+                {isRace
+                  ? `€${offer.payPerRaceM.toFixed(2)}M / carrera`
+                  : `€${offer.objectiveBonusM.toFixed(2)}M por objetivo`}
+              </p>
+            </div>
+          </div>
           <p className="text-xs text-on-surface-variant">{offer.objectiveLabel}</p>
           {offer.minReputation > 0 && (
             <p
@@ -147,7 +162,7 @@ export function SponsorsView() {
           type="button"
           disabled={repLocked || alreadySame}
           onClick={() => handleOfferClick(offer)}
-          className={`w-full py-2.5 font-label-caps text-[10px] transition-colors ${
+          className={`w-full py-2.5 min-h-[42px] font-label-caps text-[10px] transition-colors ${
             repLocked || alreadySame
               ? 'bg-surface-container-highest text-on-surface-variant/50 border border-outline-variant/25 cursor-not-allowed'
               : existing

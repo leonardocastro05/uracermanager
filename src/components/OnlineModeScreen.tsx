@@ -16,6 +16,8 @@ import { MainHeader } from './MainHeader';
 import { OnlineHQ3DView } from './OnlineHQ3DView';
 import { OnlineRankedPanel } from './OnlineRankedPanel';
 import { OnlineStorePanel } from './OnlineStorePanel';
+import { PersonPortrait } from './PersonPortrait';
+import { SponsorLogo } from './SponsorLogo';
 
 type OnlineTab = 'inicio' | 'ligas' | 'mi_liga' | 'ranked';
 type LeagueSubTab = 'carrera' | 'mercado' | 'hq' | 'tienda';
@@ -322,13 +324,13 @@ export function OnlineModeScreen() {
     <div className="min-h-screen flex flex-col bg-surface telemetry-grid">
       <MainHeader onBack={() => setView('main_menu')} />
 
-      <main className="flex-1 max-w-[1460px] w-full mx-auto px-4 sm:px-8 py-6 space-y-6">
+      <main className="flex-1 max-w-[1460px] w-full mx-auto px-3 sm:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
         {/* BANNER SUPERIOR DE PERFIL ONLINE (CON INSIGNIA <img> DEBAJO DEL AVATAR) */}
-        <section className="glass-panel border border-primary-fixed-dim/40 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex items-start sm:items-center gap-5">
+        <section className="glass-panel border border-primary-fixed-dim/40 p-3.5 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+          <div className="flex items-start sm:items-center gap-3.5 sm:gap-5">
             {/* Avatar + Insignia SVG Ranked exactamente debajo del avatar */}
             <div className="flex flex-col items-center gap-1.5 shrink-0">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden border-2 border-primary-fixed-dim/70 bg-[#0d111b]">
+              <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-full overflow-hidden border-2 border-primary-fixed-dim/70 bg-[#0d111b]">
                 <ImageWithFallback
                   src={ASSETS.managerAvatar}
                   alt="Avatar de Mánager Online"
@@ -386,31 +388,31 @@ export function OnlineModeScreen() {
           </div>
 
           {/* Saldos y botón Diseñador 3D */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="px-4 py-2.5 bg-[#0e1320] border border-amber-400/45 text-center min-w-[92px]">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3">
+            <div className="px-2.5 sm:px-4 py-2 sm:py-2.5 bg-[#0e1320] border border-amber-400/45 text-center sm:min-w-[92px]">
               <span className="font-label-caps text-[8px] text-amber-200/75 block">COINS</span>
-              <span className="font-data-mono text-lg font-bold text-amber-300">
+              <span className="font-data-mono text-base sm:text-lg font-bold text-amber-300 tabular-nums">
                 {onlineProfile.coins}
               </span>
             </div>
-            <div className="px-4 py-2.5 bg-[#0e1320] border border-emerald-400/45 text-center min-w-[110px]">
+            <div className="px-2.5 sm:px-4 py-2 sm:py-2.5 bg-[#0e1320] border border-emerald-400/45 text-center sm:min-w-[110px]">
               <span className="font-label-caps text-[8px] text-emerald-200/75 block">
                 PRESUPUESTO
               </span>
-              <span className="font-data-mono text-lg font-bold text-emerald-300">
+              <span className="font-data-mono text-base sm:text-lg font-bold text-emerald-300 tabular-nums">
                 €{onlineProfile.onlineBudgetM.toFixed(2)}M
               </span>
             </div>
-            <div className="px-4 py-2.5 bg-[#0e1320] border border-purple-400/45 text-center min-w-[88px]">
+            <div className="px-2.5 sm:px-4 py-2 sm:py-2.5 bg-[#0e1320] border border-purple-400/45 text-center sm:min-w-[88px]">
               <span className="font-label-caps text-[8px] text-purple-200/75 block">FAMA</span>
-              <span className="font-data-mono text-lg font-bold text-purple-200">
+              <span className="font-data-mono text-base sm:text-lg font-bold text-purple-200 tabular-nums">
                 {onlineProfile.onlineFama}
               </span>
             </div>
             <button
               type="button"
               onClick={() => openCarCustomizer('online_mode')}
-              className="px-5 py-3.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer"
+              className="col-span-3 sm:col-span-1 px-4 sm:px-5 min-h-[44px] py-2.5 sm:py-3.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer"
             >
               DISEÑAR COCHE 3D
             </button>
@@ -435,7 +437,7 @@ export function OnlineModeScreen() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2.5 border font-headline-md text-xs tracking-wider flex items-center gap-2 cursor-pointer transition-colors ${
+              className={`px-3 sm:px-4 min-h-[42px] py-2 border font-headline-md text-[11px] sm:text-xs tracking-wider flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-colors ${
                 activeTab === tab.id
                   ? 'border-primary-fixed-dim bg-primary-fixed-dim text-on-primary'
                   : 'border-outline-variant/40 bg-[#111624] text-on-surface-variant hover:text-white'
@@ -481,7 +483,7 @@ export function OnlineModeScreen() {
                           : 'border-outline-variant/35'
                       }`}
                     >
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-label-caps text-[9px] text-amber-300">
                             NVL {sp.minOnlineLevel}+
@@ -490,7 +492,12 @@ export function OnlineModeScreen() {
                             +{sp.rewardCoins} Coins
                           </span>
                         </div>
-                        <h3 className="font-headline-md text-base text-primary">{sp.brandName}</h3>
+                        <div className="flex items-center gap-2.5">
+                          <SponsorLogo brandName={sp.brandName} size={38} />
+                          <h3 className="font-headline-md text-base text-primary leading-tight">
+                            {sp.brandName}
+                          </h3>
+                        </div>
                         <p className="text-xs text-on-surface-variant">{sp.requirementLabel}</p>
                         <span className="font-data-mono text-xs text-emerald-400 block">
                           +€{sp.rewardMoneyM.toFixed(2)}M extra
@@ -501,7 +508,7 @@ export function OnlineModeScreen() {
                         type="button"
                         disabled={!unlocked || isActive}
                         onClick={() => selectOnlineSponsor(sp.id)}
-                        className={`w-full py-2 font-label-caps text-[10px] cursor-pointer ${
+                        className={`w-full min-h-[42px] py-2 font-label-caps text-[10px] cursor-pointer ${
                           isActive
                             ? 'bg-primary-fixed-dim/25 border border-primary-fixed-dim text-primary-fixed-dim'
                             : unlocked
@@ -933,7 +940,7 @@ export function OnlineModeScreen() {
                       key={st.id}
                       type="button"
                       onClick={() => setLeagueSubTab(st.id)}
-                      className={`px-4 py-2 border font-label-caps text-[10px] flex items-center gap-1.5 cursor-pointer ${
+                      className={`px-3 sm:px-4 min-h-[42px] py-2 border font-label-caps text-[10px] flex items-center gap-1.5 cursor-pointer ${
                         leagueSubTab === st.id
                           ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
                           : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
@@ -987,8 +994,12 @@ export function OnlineModeScreen() {
                                     style={{ backgroundColor: m.teamColor }}
                                   />
                                   <div>
-                                    <span className="font-body-bold text-primary block">
-                                      {m.teamName} {m.isPlayer ? '(TÚ)' : ''}
+                                    <span
+                                      className={`font-body-bold block ${
+                                        m.isPlayer ? 'text-primary-fixed-dim' : 'text-primary'
+                                      }`}
+                                    >
+                                      {m.teamName}
                                     </span>
                                     <span className="font-data-mono text-[10px] text-on-surface-variant">
                                       {m.managerName} · {m.country}
@@ -1039,17 +1050,25 @@ export function OnlineModeScreen() {
                             {onlineProfile.drivers.map((drv) => (
                               <div
                                 key={drv.id}
-                                className="p-3 bg-[#0d111b] border border-outline-variant/35 flex items-center justify-between gap-2"
+                                className="p-3 bg-[#0d111b] border border-outline-variant/35 flex items-center justify-between gap-2.5"
                               >
-                                <div>
-                                  <span className="font-body-bold text-sm text-primary block">
-                                    {drv.name}
-                                  </span>
-                                  <span className="font-data-mono text-[10px] text-on-surface-variant">
-                                    {drv.nationality} · Ritmo {drv.pace} · {drv.specialty}
-                                  </span>
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <PersonPortrait
+                                    seedKey={`${drv.id}-${drv.name}`}
+                                    role="driver"
+                                    teamColor={onlineLivery.primaryColor}
+                                    size={40}
+                                  />
+                                  <div className="min-w-0">
+                                    <span className="font-body-bold text-sm text-primary block truncate">
+                                      {drv.name}
+                                    </span>
+                                    <span className="font-data-mono text-[10px] text-on-surface-variant block">
+                                      {drv.nationality} · Ritmo {drv.pace} · {drv.specialty}
+                                    </span>
+                                  </div>
                                 </div>
-                                <span className="px-2 py-1 bg-primary-fixed-dim/15 border border-primary-fixed-dim/40 font-data-mono text-xs font-bold text-primary-fixed-dim">
+                                <span className="px-2 py-1 bg-primary-fixed-dim/15 border border-primary-fixed-dim/40 font-data-mono text-xs font-bold text-primary-fixed-dim shrink-0">
                                   NVL {drv.level}
                                 </span>
                               </div>
@@ -1123,21 +1142,31 @@ export function OnlineModeScreen() {
                         {onlineProfile.drivers.map((drv) => (
                           <div
                             key={drv.id}
-                            className="glass-panel border border-primary-fixed-dim/45 p-4 flex items-center justify-between gap-4"
+                            className="glass-panel border border-primary-fixed-dim/45 p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
                           >
-                            <div>
-                              <span className="font-data-mono text-xs text-primary-fixed-dim">
-                                NIVEL {drv.level} / 50 · {drv.nationality}
-                              </span>
-                              <h4 className="font-headline-md text-lg text-primary">{drv.name}</h4>
-                              <p className="font-data-mono text-xs text-on-surface-variant">
-                                Ritmo {drv.pace} · Ataque {drv.attack} · Defensa {drv.defense}
-                              </p>
+                            <div className="flex items-center gap-3 min-w-0">
+                              <PersonPortrait
+                                seedKey={`${drv.id}-${drv.name}`}
+                                role="driver"
+                                teamColor={onlineLivery.primaryColor}
+                                size={48}
+                              />
+                              <div className="min-w-0">
+                                <span className="font-data-mono text-xs text-primary-fixed-dim block">
+                                  NIVEL {drv.level} / 50 · {drv.nationality}
+                                </span>
+                                <h4 className="font-headline-md text-lg text-primary truncate">
+                                  {drv.name}
+                                </h4>
+                                <p className="font-data-mono text-xs text-on-surface-variant">
+                                  Ritmo {drv.pace} · Ataque {drv.attack} · Defensa {drv.defense}
+                                </p>
+                              </div>
                             </div>
                             <button
                               type="button"
                               onClick={() => sellOnlineDriver(drv.id)}
-                              className="px-3.5 py-2 border border-secondary/60 text-secondary hover:bg-secondary/15 font-label-caps text-[10px] cursor-pointer shrink-0"
+                              className="w-full sm:w-auto px-3.5 min-h-[42px] py-2 border border-secondary/60 text-secondary hover:bg-secondary/15 font-label-caps text-[10px] cursor-pointer shrink-0"
                             >
                               VENDER (+€{(drv.priceM * 0.72).toFixed(2)}M)
                             </button>
@@ -1159,7 +1188,7 @@ export function OnlineModeScreen() {
                                 : 'border-outline-variant/35'
                             }`}
                           >
-                            <div className="space-y-1.5">
+                            <div className="space-y-2">
                               <div className="flex items-center justify-between">
                                 <span
                                   className={`px-2 py-0.5 font-data-mono text-[10px] font-bold ${
@@ -1174,12 +1203,22 @@ export function OnlineModeScreen() {
                                   €{drv.priceM.toFixed(2)}M
                                 </span>
                               </div>
-                              <h4 className="font-headline-md text-lg text-primary">
-                                {drv.name} ({drv.nationality})
-                              </h4>
-                              <p className="text-xs text-on-surface-variant">
-                                {drv.age} años · {drv.specialty}
-                              </p>
+                              <div className="flex items-center gap-3">
+                                <PersonPortrait
+                                  seedKey={`${drv.id}-${drv.name}`}
+                                  role="driver"
+                                  teamColor={isHigh ? '#f59e0b' : '#38bdf8'}
+                                  size={46}
+                                />
+                                <div className="min-w-0">
+                                  <h4 className="font-headline-md text-base sm:text-lg text-primary truncate">
+                                    {drv.name} ({drv.nationality})
+                                  </h4>
+                                  <p className="text-xs text-on-surface-variant">
+                                    {drv.age} años · {drv.specialty}
+                                  </p>
+                                </div>
+                              </div>
                               <div className="grid grid-cols-4 gap-1 pt-1 font-data-mono text-[10px] text-center">
                                 <div className="bg-[#0c101b] p-1">
                                   <span className="text-on-surface-variant block">RIT</span>
@@ -1203,7 +1242,7 @@ export function OnlineModeScreen() {
                             <button
                               type="button"
                               onClick={() => buyOnlineDriver(drv)}
-                              className="w-full py-2.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer"
+                              className="w-full min-h-[42px] py-2.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer"
                             >
                               FICHAR DIRECTO (€{drv.priceM.toFixed(2)}M)
                             </button>

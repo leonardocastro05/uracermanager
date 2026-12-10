@@ -5,6 +5,7 @@ import { StoryTab } from '../types';
 import { HQ3DView } from './HQ3DView';
 import { InboxAndSponsorsView } from './InboxAndSponsorsView';
 import { MainHeader } from './MainHeader';
+import { MoralRepMeters } from './MoralRepMeters';
 import { SponsorsView } from './SponsorsView';
 import { MarketView, RosterView } from './StaffAndMarketView';
 import { TrainingAppView } from './TrainingAppView';
@@ -142,8 +143,8 @@ export function VirtualPC() {
     return (
       <div className="h-screen w-full overflow-hidden flex flex-col bg-[#06080f]">
         <MainHeader />
-        <div className="flex-1 min-h-0 flex items-center justify-center p-3 sm:p-5">
-          <div className="w-full max-w-[1040px] h-full max-h-[680px] rounded-[26px] border-[8px] border-[#1c2333] bg-[#0a0e18] shadow-[0_30px_90px_rgba(0,0,0,0.85)] overflow-hidden relative flex flex-col justify-between">
+        <div className="flex-1 min-h-0 flex items-center justify-center p-0 sm:p-5">
+          <div className="w-full max-w-[1040px] h-full sm:max-h-[680px] rounded-none sm:rounded-[26px] border-0 sm:border-[8px] border-[#1c2333] bg-[#0a0e18] shadow-[0_30px_90px_rgba(0,0,0,0.85)] overflow-hidden relative flex flex-col justify-between">
             {/* Fondo de pantalla de la tablet */}
             <img
               src={ASSETS.loadingBg}
@@ -153,9 +154,9 @@ export function VirtualPC() {
             <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/40 to-black/90" />
 
             {/* Barra superior de tablet */}
-            <div className="relative z-10 flex items-center justify-between px-6 py-4 text-xs font-data-mono text-white/80">
-              <span>APEX PAD OS · 2026</span>
-              <div className="w-3 h-3 rounded-full bg-slate-800 border border-slate-600" />
+            <div className="relative z-10 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 text-[11px] sm:text-xs font-data-mono text-white/80">
+              <span>APEX PAD OS</span>
+              <div className="w-3 h-3 rounded-full bg-slate-800 border border-slate-600 hidden sm:block" />
               <div className="flex items-center gap-3">
                 <span>5G PADDOCK</span>
                 <span>94%</span>
@@ -163,12 +164,12 @@ export function VirtualPC() {
             </div>
 
             {/* Reloj central + notificación urgente */}
-            <div className="relative z-10 text-center px-6 space-y-6 my-auto">
+            <div className="relative z-10 text-center px-4 sm:px-6 space-y-5 my-auto">
               <div>
-                <p className="font-data-mono text-xs tracking-[4px] text-primary-fixed-dim">
+                <p className="font-data-mono text-[10px] sm:text-xs tracking-[3px] sm:tracking-[4px] text-primary-fixed-dim">
                   MIÉRCOLES · TEMPORADA 2026
                 </p>
-                <h1 className="font-display-lg text-6xl sm:text-8xl text-white tracking-tight mt-1">
+                <h1 className="font-display-lg text-5xl sm:text-8xl text-white tracking-tight mt-1">
                   09:42
                 </h1>
               </div>
@@ -253,79 +254,45 @@ export function VirtualPC() {
         className={
           isFullscreenTrack
             ? 'fixed inset-0 z-40 flex flex-col bg-[#06080f]'
-            : 'flex-1 min-h-0 w-full max-w-[1480px] mx-auto px-2 sm:px-4 py-2 flex flex-col'
+            : 'flex-1 min-h-0 w-full max-w-[1480px] mx-auto px-0 sm:px-4 py-0 sm:py-2 flex flex-col'
         }
       >
         <div
           className={
             isFullscreenTrack
               ? 'flex-1 min-h-0 bg-[#06080f] overflow-hidden flex flex-col relative'
-              : 'flex-1 min-h-0 rounded-[22px] border-[6px] border-[#1c2333] bg-[#0a0f1a] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col relative'
+              : 'flex-1 min-h-0 rounded-none sm:rounded-[22px] border-0 sm:border-[6px] border-[#1c2333] bg-[#0a0f1a] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col relative'
           }
         >
           {/* Barra superior de estado del OS de la Tablet */}
           {!isFullscreenTrack && (
-          <div className="shrink-0 bg-[#0e1422] border-b border-outline-variant/35 px-4 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-              <div>
-                <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
-                  {leagueName.toUpperCase()} · {story.difficulty.toUpperCase()}
+          <div className="shrink-0 bg-[#0e1422] border-b border-outline-variant/35 px-2.5 sm:px-5 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-4 min-w-0">
+              <div className="min-w-0">
+                <span className="font-label-caps text-[8px] sm:text-[9px] text-primary-fixed-dim block truncate">
+                  {leagueName.toUpperCase()}
                 </span>
-                <span className="font-headline-md text-sm sm:text-base text-white">
+                <span className="font-headline-md text-xs sm:text-base text-white truncate block">
                   {story.teamName}
                 </span>
               </div>
 
               {story.bankruptcyOfferAccepted && (
                 <>
-                  <div className="min-w-[96px]">
-                    <div className="flex justify-between font-label-caps text-[9px]">
-                      <span className="text-on-surface-variant">MORAL</span>
-                      <span className="font-data-mono text-primary-fixed-dim">{story.moral}%</span>
-                    </div>
-                    <div className="h-1.5 bg-white/10 mt-1">
-                      <div
-                        className={`h-full ${
-                          story.moral < 30 ? 'bg-secondary-container' : 'bg-primary-fixed-dim'
-                        }`}
-                        style={{ width: `${story.moral}%` }}
-                      />
-                    </div>
-                  </div>
+                  <MoralRepMeters
+                    compact
+                    moral={story.moral}
+                    reputacion={story.reputacion}
+                    fama={story.fama}
+                    showFama={story.difficulty === 'estresante'}
+                  />
 
-                  <div className="min-w-[96px]">
-                    <div className="flex justify-between font-label-caps text-[9px]">
-                      <span className="text-on-surface-variant">REPUTACIÓN</span>
-                      <span className="font-data-mono text-tertiary-fixed-dim">
-                        {story.reputacion}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 bg-white/10 mt-1">
-                      <div
-                        className="h-full bg-tertiary-fixed-dim"
-                        style={{ width: `${story.reputacion}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {story.difficulty === 'estresante' && (
-                    <div className="min-w-[96px]">
-                      <div className="flex justify-between font-label-caps text-[9px]">
-                        <span className="text-secondary">FAMA</span>
-                        <span className="font-data-mono text-secondary">{story.fama}%</span>
-                      </div>
-                      <div className="h-1.5 bg-white/10 mt-1">
-                        <div className="h-full bg-secondary" style={{ width: `${story.fama}%` }} />
-                      </div>
-                    </div>
-                  )}
-
-                  <div>
-                    <span className="font-label-caps text-[9px] text-on-surface-variant block">
+                  <div className="px-2 py-0.5 bg-[#090d18] border border-outline-variant/35">
+                    <span className="font-label-caps text-[8px] text-on-surface-variant block leading-tight">
                       SALDO
                     </span>
                     <span
-                      className={`font-data-mono text-sm sm:text-base font-bold tabular-nums ${
+                      className={`font-data-mono text-xs sm:text-sm font-bold tabular-nums leading-tight ${
                         story.budgetM < 2 ? 'text-secondary' : 'text-emerald-400'
                       }`}
                     >
@@ -336,12 +303,12 @@ export function VirtualPC() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 ml-auto">
               {story.bankruptcyOfferAccepted && (
                 <button
                   type="button"
                   onClick={() => openCarCustomizer('story_pc')}
-                  className="px-3 py-1.5 border border-primary-fixed-dim/40 text-primary-fixed-dim font-label-caps text-[10px] hover:bg-primary-fixed-dim/10 cursor-pointer"
+                  className="px-2.5 sm:px-3 py-1.5 min-h-[34px] border border-primary-fixed-dim/40 text-primary-fixed-dim font-label-caps text-[9px] sm:text-[10px] hover:bg-primary-fixed-dim/10 cursor-pointer whitespace-nowrap"
                 >
                   DISEÑO 3D
                 </button>
@@ -349,14 +316,14 @@ export function VirtualPC() {
               <button
                 type="button"
                 onClick={saveAndExitStory}
-                className="px-3 py-1.5 bg-primary-fixed-dim/15 border border-primary-fixed-dim/50 text-primary-fixed-dim font-label-caps text-[10px] hover:bg-primary-fixed-dim hover:text-on-primary transition-colors cursor-pointer"
+                className="px-2.5 sm:px-3 py-1.5 min-h-[34px] bg-primary-fixed-dim/15 border border-primary-fixed-dim/50 text-primary-fixed-dim font-label-caps text-[9px] sm:text-[10px] hover:bg-primary-fixed-dim hover:text-on-primary transition-colors cursor-pointer whitespace-nowrap"
               >
-                GUARDAR Y SALIR
+                SALIR
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="px-3 py-1.5 border border-secondary/50 text-secondary font-label-caps text-[10px] hover:bg-secondary/15 cursor-pointer"
+                className="px-2.5 sm:px-3 py-1.5 min-h-[34px] border border-secondary/50 text-secondary font-label-caps text-[9px] sm:text-[10px] hover:bg-secondary/15 cursor-pointer whitespace-nowrap"
               >
                 REINICIAR
               </button>
@@ -385,7 +352,11 @@ export function VirtualPC() {
           )}
 
           {/* Área de Pantalla Principal de la Tablet */}
-          <div className="flex-1 min-h-0 relative overflow-y-auto custom-scrollbar">
+          <div
+            className={`flex-1 min-h-0 relative custom-scrollbar ${
+              storyTab === 'hq' ? 'overflow-y-auto lg:overflow-hidden' : 'overflow-y-auto'
+            }`}
+          >
             {/* ESCRITORIO DE LA TABLET CON FONDO DE PANTALLA Y APPS */}
             {storyTab === 'home' && (
               <div className="min-h-full relative p-4 sm:p-6 flex flex-col justify-between gap-4">
@@ -491,7 +462,9 @@ export function VirtualPC() {
                 className={
                   isFullscreenTrack
                     ? 'w-full h-full min-h-full'
-                    : 'max-w-[1400px] mx-auto px-4 sm:px-6 py-4'
+                    : storyTab === 'hq'
+                      ? 'max-w-[1440px] mx-auto px-2.5 sm:px-5 py-2 sm:py-3 lg:h-full lg:min-h-0 flex flex-col'
+                      : 'max-w-[1400px] mx-auto px-2.5 sm:px-6 py-3 sm:py-4'
                 }
               >
                 {storyTab === 'hq' && <HQ3DView />}
@@ -516,21 +489,21 @@ export function VirtualPC() {
 
           {/* Dock inferior de navegación rápida de la Tablet */}
           {!isFullscreenTrack && (
-          <nav className="shrink-0 bg-[#0d1320] border-t border-outline-variant/35 px-3 sm:px-5 py-1.5 flex items-center justify-between gap-2 overflow-x-auto">
+          <nav className="shrink-0 bg-[#0d1320] border-t border-outline-variant/35 px-2 sm:px-5 py-1 flex items-center justify-between gap-1.5 overflow-x-auto">
             <button
               type="button"
               onClick={() => setStoryTab('home')}
-              className={`px-3.5 py-2 font-label-caps text-[10px] flex items-center gap-1.5 border shrink-0 cursor-pointer ${
+              className={`px-3 py-2 min-h-[42px] font-label-caps text-[10px] flex items-center gap-1.5 border shrink-0 cursor-pointer ${
                 storyTab === 'home'
                   ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
                   : 'border-outline-variant/35 text-on-surface hover:text-white'
               }`}
             >
               <span className="material-symbols-outlined text-base">apps</span>
-              <span>ESCRITORIO</span>
+              <span className="hidden sm:inline">ESCRITORIO</span>
             </button>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               {TABLET_APPS.map((app) => {
                 const enabled = story.bankruptcyOfferAccepted || app.id === 'inbox';
                 const active = storyTab === app.id;
@@ -540,16 +513,17 @@ export function VirtualPC() {
                     type="button"
                     disabled={!enabled}
                     onClick={() => enabled && setStoryTab(app.id)}
-                    className={`px-3 py-2 font-label-caps text-[10px] flex items-center gap-1.5 border shrink-0 transition-colors ${
+                    className={`px-2.5 sm:px-3 py-2 min-h-[42px] font-label-caps text-[10px] flex items-center gap-1.5 border shrink-0 transition-colors ${
                       !enabled
                         ? 'opacity-30 border-transparent cursor-not-allowed'
                         : active
                           ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 text-primary-fixed-dim cursor-pointer'
                           : 'border-transparent text-on-surface-variant hover:text-white cursor-pointer'
                     }`}
+                    title={app.label}
                   >
                     <span className="material-symbols-outlined text-base">{app.icon}</span>
-                    <span className="hidden md:inline">{app.label}</span>
+                    <span className="hidden lg:inline">{app.label}</span>
                     {app.id === 'inbox' && unreadCount > 0 && (
                       <span className="w-4 h-4 rounded-full bg-red-600 text-white font-data-mono text-[9px] flex items-center justify-center">
                         {unreadCount}

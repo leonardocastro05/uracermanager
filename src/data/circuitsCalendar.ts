@@ -15,7 +15,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 476 224 L 154 224 L 136 218 L 128 226 L 106 218 C 86 206 82 174 96 138 C 110 98 144 72 192 64 L 228 60 L 242 74 L 262 72 L 274 56 L 382 54 C 418 54 434 68 426 94 C 420 112 456 120 482 142 L 502 158 L 520 152 L 524 172 L 508 182 L 538 202 C 568 214 554 234 504 228 L 476 224 Z',
       pitPath: 'M 468 224 L 444 209 L 178 209 L 156 224',
-      drsPaths: ['M 448 224 L 182 224', 'M 434 114 L 496 154'],
+      drsPaths: ['M 448 224 L 182 224'],
       startLine: { x1: 312, y1: 210, x2: 312, y2: 238 },
       direction: 'CW',
       directionArrow: { x: 278, y: 224, angle: 180 },
@@ -47,7 +47,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 454 218 L 154 212 C 130 212 118 194 128 172 L 194 74 C 204 56 228 52 246 66 L 316 106 C 334 114 342 84 366 84 L 456 84 C 492 84 522 114 510 144 C 498 170 462 162 474 184 L 516 202 C 526 218 494 222 454 218 Z',
       pitPath: 'M 432 217 L 408 202 L 196 198 L 176 212',
-      drsPaths: ['M 424 217 L 184 213', 'M 134 162 L 188 84', 'M 252 70 L 310 102'],
+      drsPaths: ['M 424 217 L 184 213'],
       startLine: { x1: 304, y1: 201, x2: 304, y2: 229 },
       direction: 'CW',
       directionArrow: { x: 274, y: 215, angle: 180 },
@@ -77,7 +77,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 132 224 L 512 222 L 528 220 L 528 176 L 466 176 L 466 138 L 524 138 L 524 96 L 342 96 L 236 116 L 196 74 C 176 54 128 54 106 76 C 88 94 98 124 128 134 L 112 178 L 114 224 L 132 224 Z',
       pitPath: 'M 182 224 L 204 209 L 444 209 L 468 222',
-      drsPaths: ['M 188 224 L 484 222', 'M 498 96 L 352 96'],
+      drsPaths: ['M 188 224 L 484 222'],
       startLine: { x1: 318, y1: 209, x2: 318, y2: 237 },
       direction: 'CCW',
       directionArrow: { x: 348, y: 223, angle: 0 },
@@ -107,7 +107,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 214 224 L 298 176 L 324 170 L 306 134 L 254 148 L 254 118 L 188 86 C 176 74 186 52 214 52 C 242 52 248 78 272 74 L 382 54 C 412 48 432 62 444 76 C 454 88 476 76 488 94 C 500 112 478 122 496 136 L 544 176 C 556 188 548 220 518 222 L 348 232 L 266 218 L 214 224 Z',
       pitPath: 'M 218 222 L 222 204 L 284 170 L 304 175',
-      drsPaths: ['M 248 114 L 194 88', 'M 498 138 L 540 172'],
+      drsPaths: ['M 498 138 L 540 172'],
       startLine: { x1: 244, y1: 192, x2: 262, y2: 214 },
       direction: 'CW',
       directionArrow: { x: 274, y: 190, angle: -30 },
@@ -138,7 +138,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 128 206 C 96 206 88 184 114 166 L 172 130 C 194 116 204 88 238 78 L 414 54 L 434 68 L 456 58 L 474 78 L 444 96 C 434 114 484 122 508 106 C 538 88 564 118 538 144 C 512 170 460 148 424 162 C 392 174 374 146 346 164 C 318 182 356 210 388 204 L 494 202 C 516 204 514 226 482 228 L 234 224 L 182 232 L 166 218 L 128 206 Z',
       pitPath: 'M 178 224 L 154 196 L 116 196 L 112 172',
-      drsPaths: ['M 248 76 L 402 56', 'M 222 224 L 176 231'],
+      drsPaths: ['M 248 76 L 402 56'],
       startLine: { x1: 112, y1: 176, x2: 138, y2: 192 },
       direction: 'CW',
       directionArrow: { x: 146, y: 148, angle: -32 },
@@ -170,7 +170,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 426 224 L 176 222 C 118 222 104 178 124 134 C 146 92 214 96 226 140 C 230 156 198 152 178 158 C 156 164 158 194 198 194 L 278 192 L 254 124 C 248 102 294 94 316 112 L 346 66 C 362 46 404 48 438 56 L 496 68 L 522 214 C 524 228 492 232 476 218 L 426 224 Z',
       pitPath: 'M 412 223 L 392 208 L 214 208 L 192 222',
-      drsPaths: ['M 402 223 L 208 222', 'M 498 78 L 519 202'],
+      drsPaths: ['M 402 223 L 208 222'],
       startLine: { x1: 308, y1: 209, x2: 308, y2: 237 },
       direction: 'CW',
       directionArrow: { x: 274, y: 223, angle: 180 },
@@ -200,7 +200,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 188 222 L 444 218 L 478 212 L 466 172 L 524 148 L 538 96 C 542 74 494 64 466 86 L 344 76 C 244 48 134 52 108 88 C 88 116 122 146 176 146 L 376 172 L 352 198 L 214 186 L 146 206 C 132 216 154 222 188 222 Z',
       pitPath: 'M 212 221 L 234 206 L 408 204 L 428 218',
-      drsPaths: ['M 222 221 L 418 218', 'M 206 150 L 358 170'],
+      drsPaths: ['M 222 221 L 418 218'],
       startLine: { x1: 318, y1: 206, x2: 318, y2: 234 },
       direction: 'CCW',
       directionArrow: { x: 348, y: 220, angle: 0 },
@@ -230,7 +230,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 468 188 L 368 68 L 328 74 L 298 54 L 186 78 C 128 92 106 138 118 186 C 128 216 178 226 232 216 L 284 166 C 304 148 242 134 264 114 C 288 94 358 106 346 138 C 336 164 294 174 334 196 L 434 226 C 478 238 514 218 468 188 Z',
       pitPath: 'M 454 176 L 424 166 L 372 102 L 368 68',
-      drsPaths: ['M 452 170 L 382 86', 'M 176 81 L 122 152'],
+      drsPaths: ['M 452 170 L 382 86'],
       startLine: { x1: 406, y1: 134, x2: 428, y2: 116 },
       direction: 'CCW',
       directionArrow: { x: 398, y: 104, angle: -130 },
@@ -292,7 +292,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 438 224 L 154 224 C 124 224 114 202 134 186 L 188 76 C 198 56 226 54 238 74 L 266 124 L 336 112 L 310 158 C 296 176 336 184 352 164 L 386 64 C 396 46 430 48 446 66 L 528 106 C 550 118 546 154 514 166 L 478 176 L 508 214 C 516 226 480 226 438 224 Z',
       pitPath: 'M 418 224 L 396 208 L 194 208 L 172 224',
-      drsPaths: ['M 412 224 L 186 224', 'M 142 172 L 184 86', 'M 454 72 L 520 104'],
+      drsPaths: ['M 412 224 L 186 224'],
       startLine: { x1: 296, y1: 210, x2: 296, y2: 238 },
       direction: 'CW',
       directionArrow: { x: 266, y: 224, angle: 180 },
@@ -322,7 +322,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 134 182 L 434 184 L 494 184 C 514 184 514 160 486 156 L 456 150 L 534 114 C 558 98 544 58 504 56 L 352 56 C 306 56 266 96 226 92 L 178 64 C 154 52 134 76 152 98 L 244 134 L 424 142 C 446 144 442 158 416 158 L 134 156 C 102 156 102 182 134 182 Z',
       pitPath: 'M 176 182 L 198 198 L 386 198 L 408 184',
-      drsPaths: ['M 188 183 L 412 184', 'M 402 158 L 164 157'],
+      drsPaths: ['M 188 183 L 412 184'],
       startLine: { x1: 294, y1: 170, x2: 294, y2: 198 },
       direction: 'CW',
       directionArrow: { x: 326, y: 183, angle: 0 },
@@ -352,7 +352,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 398 224 L 146 218 C 110 218 102 186 132 174 L 196 156 C 214 148 192 122 162 116 L 144 82 C 142 58 196 48 258 52 L 348 56 C 378 58 372 102 406 102 C 440 102 456 68 494 74 C 534 80 548 122 528 152 L 478 164 L 502 198 C 512 216 468 226 398 224 Z',
       pitPath: 'M 386 223 L 364 206 L 192 204 L 172 218',
-      drsPaths: ['M 378 223 L 184 219', 'M 196 54 L 336 56'],
+      drsPaths: ['M 378 223 L 184 219'],
       startLine: { x1: 276, y1: 207, x2: 276, y2: 235 },
       direction: 'CW',
       directionArrow: { x: 244, y: 221, angle: 180 },
@@ -382,7 +382,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 152 222 L 484 222 L 528 220 L 528 184 L 486 184 L 456 120 L 492 78 C 504 56 462 48 432 62 L 354 64 L 314 94 L 268 68 L 222 96 L 172 86 C 144 82 134 114 146 146 L 146 196 L 114 196 L 114 222 L 152 222 Z',
       pitPath: 'M 192 222 L 214 206 L 424 206 L 444 222',
-      drsPaths: ['M 198 222 L 454 222', 'M 480 174 L 458 128', 'M 146 138 L 146 188'],
+      drsPaths: ['M 198 222 L 454 222'],
       startLine: { x1: 318, y1: 208, x2: 318, y2: 236 },
       direction: 'CCW',
       directionArrow: { x: 350, y: 222, angle: 0 },
@@ -413,7 +413,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 176 220 L 444 220 L 508 216 L 528 168 L 486 150 L 516 86 L 364 60 L 328 62 L 318 106 L 244 106 L 234 68 L 142 74 C 106 78 98 116 128 134 L 154 152 L 118 194 C 108 212 138 220 176 220 Z',
       pitPath: 'M 206 220 L 228 204 L 392 204 L 414 220',
-      drsPaths: ['M 218 220 L 424 220', 'M 504 84 L 378 62'],
+      drsPaths: ['M 218 220 L 424 220'],
       startLine: { x1: 312, y1: 206, x2: 312, y2: 234 },
       direction: 'CCW',
       directionArrow: { x: 344, y: 220, angle: 0 },
@@ -474,7 +474,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 426 222 L 178 218 L 128 214 L 116 174 L 154 126 C 148 94 176 62 224 58 L 346 66 L 418 82 C 454 90 486 78 518 96 C 546 114 542 156 508 166 L 478 176 L 512 206 C 518 224 472 226 426 222 Z',
       pitPath: 'M 404 221 L 382 206 L 204 204 L 184 218',
-      drsPaths: ['M 398 221 L 194 218', 'M 232 59 L 338 65', 'M 366 70 L 424 83'],
+      drsPaths: ['M 398 221 L 194 218'],
       startLine: { x1: 298, y1: 206, x2: 298, y2: 234 },
       direction: 'CW',
       directionArrow: { x: 266, y: 220, angle: 180 },
@@ -504,7 +504,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 192 222 L 424 222 C 454 222 468 188 492 170 C 522 148 544 134 532 104 C 520 76 492 64 456 62 L 176 60 C 146 60 136 82 162 92 L 328 110 C 358 114 358 148 318 150 L 188 150 C 142 150 102 166 108 196 C 114 218 150 222 192 222 Z',
       pitPath: 'M 218 222 L 242 206 L 378 206 L 398 222',
-      drsPaths: ['M 438 62 L 194 60', 'M 182 94 L 314 108'],
+      drsPaths: ['M 438 62 L 194 60'],
       startLine: { x1: 306, y1: 208, x2: 306, y2: 236 },
       direction: 'CCW',
       directionArrow: { x: 338, y: 222, angle: 0 },
@@ -534,7 +534,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 446 222 L 164 222 C 122 222 110 194 134 176 L 192 156 C 214 146 168 122 152 102 C 138 82 178 58 228 58 L 288 64 L 328 106 L 386 72 L 434 114 L 502 82 C 536 68 556 108 534 142 L 484 166 C 464 176 508 196 492 214 C 482 224 466 222 446 222 Z',
       pitPath: 'M 424 222 L 402 206 L 196 206 L 176 222',
-      drsPaths: ['M 418 222 L 184 222', 'M 136 184 L 184 160'],
+      drsPaths: ['M 418 222 L 184 222'],
       startLine: { x1: 304, y1: 208, x2: 304, y2: 236 },
       direction: 'CW',
       directionArrow: { x: 272, y: 222, angle: 180 },
@@ -564,7 +564,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 464 222 L 166 222 L 122 214 L 136 184 C 98 152 104 94 154 66 C 194 46 244 64 228 96 C 214 122 278 124 304 96 C 328 70 368 56 426 56 L 516 86 C 538 96 528 126 484 126 C 456 126 458 152 496 156 C 536 160 546 198 518 216 C 502 224 484 222 464 222 Z',
       pitPath: 'M 442 222 L 420 207 L 196 207 L 176 222',
-      drsPaths: ['M 434 222 L 184 222', 'M 396 58 L 496 80'],
+      drsPaths: ['M 434 222 L 184 222'],
       startLine: { x1: 312, y1: 208, x2: 312, y2: 236 },
       direction: 'CW',
       directionArrow: { x: 280, y: 222, angle: 180 },
@@ -594,7 +594,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 446 222 L 166 222 C 132 222 122 194 146 178 L 194 156 C 210 144 148 118 128 92 C 114 72 132 58 168 58 L 314 58 L 326 80 L 348 58 L 502 58 C 542 58 556 96 532 126 L 468 144 C 446 154 494 186 516 202 C 526 216 492 222 446 222 Z',
       pitPath: 'M 424 222 L 402 206 L 198 206 L 178 222',
-      drsPaths: ['M 418 222 L 186 222', 'M 176 58 L 306 58'],
+      drsPaths: ['M 418 222 L 186 222'],
       startLine: { x1: 304, y1: 208, x2: 304, y2: 236 },
       direction: 'CW',
       directionArrow: { x: 272, y: 222, angle: 180 },
@@ -624,7 +624,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 364 218 L 166 218 C 122 218 106 186 134 170 L 204 162 L 224 142 L 324 128 L 342 108 L 488 72 C 524 62 548 84 522 108 L 414 162 L 418 188 L 386 196 L 392 218 L 364 218 Z',
       pitPath: 'M 358 218 L 336 202 L 194 202 L 174 218',
-      drsPaths: ['M 346 218 L 184 218', 'M 508 114 L 424 156', 'M 358 104 L 468 78'],
+      drsPaths: ['M 346 218 L 184 218'],
       startLine: { x1: 274, y1: 204, x2: 274, y2: 232 },
       direction: 'CW',
       directionArrow: { x: 242, y: 218, angle: 180 },
@@ -654,7 +654,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 392 222 L 154 218 L 122 184 C 92 146 106 88 158 66 C 194 52 224 88 264 78 L 336 60 L 424 84 L 456 64 L 522 92 C 542 104 524 146 474 166 L 444 176 L 444 214 L 414 222 L 392 222 Z',
       pitPath: 'M 378 221 L 356 206 L 194 204 L 174 218',
-      drsPaths: ['M 368 221 L 182 218', 'M 254 80 L 328 62'],
+      drsPaths: ['M 368 221 L 182 218'],
       startLine: { x1: 278, y1: 205, x2: 278, y2: 233 },
       direction: 'CW',
       directionArrow: { x: 246, y: 220, angle: 180 },
@@ -714,7 +714,7 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       trackPath:
         'M 136 214 L 498 214 C 534 214 544 182 518 164 L 486 140 L 522 96 C 534 72 504 54 468 56 L 368 58 L 352 76 L 332 58 L 224 58 L 208 76 L 188 58 L 118 66 C 92 74 96 112 122 126 L 146 144 C 164 162 104 182 114 206 C 118 214 128 214 136 214 Z',
       pitPath: 'M 178 214 L 198 198 L 434 198 L 456 214',
-      drsPaths: ['M 186 214 L 468 214', 'M 454 57 L 234 58'],
+      drsPaths: ['M 186 214 L 468 214'],
       startLine: { x1: 312, y1: 200, x2: 312, y2: 228 },
       direction: 'CW',
       directionArrow: { x: 278, y: 214, angle: 180 },

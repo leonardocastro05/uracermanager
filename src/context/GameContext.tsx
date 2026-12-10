@@ -574,7 +574,7 @@ interface GameContextValue {
     setup: CarSetup,
     compound: TyreCompoundId
   ) => PracticeSessionReport;
-  completeQualy: (p1Grid: number, p2Grid: number) => void;
+  completeQualy: (p1Grid: number, p2Grid: number, gridResults?: SessionTimesheetRow[]) => void;
   completeStoryRace: (
     p1Pos: number,
     p2Pos: number,
@@ -1658,7 +1658,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return report;
   };
 
-  const completeQualy = (p1Grid: number, p2Grid: number) => {
+  const completeQualy = (p1Grid: number, p2Grid: number, gridResults?: SessionTimesheetRow[]) => {
     setStory((prev) => {
       if (!prev) return prev;
       return {
@@ -1668,6 +1668,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           phase: 'qualy_done',
           gridPosition: p1Grid,
           driver2GridPosition: p2Grid,
+          gridResults,
         },
       };
     });
@@ -2283,6 +2284,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           practiceReports: [],
           gridPosition: null,
           driver2GridPosition: null,
+          gridResults: undefined,
         },
       };
     });
@@ -2350,6 +2352,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           practiceReports: [],
           gridPosition: null,
           driver2GridPosition: null,
+          gridResults: undefined,
         },
         emails: [
           {

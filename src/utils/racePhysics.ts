@@ -358,3 +358,75 @@ export function didCrossTrackProgress(
   return distToTarget <= step + 0.0025;
 }
 
+export interface DrsZoneRange {
+  startT: number;
+  endT: number;
+}
+
+export function computeDrsZoneRange(
+  trackPath: string,
+  drsPath?: string
+): DrsZoneRange {
+  const fallback: DrsZoneRange = { startT: 0.02, endT: 0.16 };
+  if (typeof document === 'undefined' || !trackPath || !drsPath) {
+    return fallback;
+  }
+
+  try {
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const trackEl = document.createElementNS(svgNs, 'path');
+    trackEl.setAttribute('d', trackPath);
+    const trackLen = trackEl.getTotalLength();
+
+    const drsEl = document.createElementNS(svgNs, 'path');
+    drsEl.setAttribute('d', drsPath);
+    const drsLen = drsEl.getTotalLength();
+
+    if (!Number.isFinite(trackLen) || trackLen <= 1 || !Number.isFinite(drsLen) || drsLen <= 1) {
+      return fallback;
+    }
+
+    const pStart = drsEl.getPointAtLength(0);
+    const pEnd = drsEl.getPointAtLength(drsLen);
+    const N = 260;
+
+    let startT = 0;
+    let endT = 0.14;
+    let bestS = Infinity;
+    let bestE = Infinity;
+
+    for (let i = 0; i < N; i++) {
+      const t = i / N;
+      const p = trackEl.getPointAtLength(t * trackLen);
+      const ds = (p.x - pStart.x) ** 2 + (p.y - pStart.y) ** 2;
+      if (ds < bestS) {
+        bestS = ds;
+        startT = t;
+      }
+      const de = (p.x - pEnd.x) ** 2 + (p.y - pEnd.y) ** 2;
+      if (de < bestE) {
+        bestE = de;
+        endT = t;
+      }
+    }
+
+    const span = (endT - startT + 1) % 1;
+    if (span > 0.45) {
+      return { startT: endT, endT: startT };
+    }
+    return { startT, endT };
+  } catch {
+    return fallback;
+  }
+}
+
+export function isProgressInDrsZone(
+  progressNorm: number,
+  zone: DrsZoneRange
+): boolean {
+  const t = ((progressNorm % 1) + 1) % 1;
+  if (zone.startT <= zone.endT) {
+    return t >= zone.startT && t <= zone.endT;
+  }
+  return t >= zone.startT || t <= zone.endT;
+}

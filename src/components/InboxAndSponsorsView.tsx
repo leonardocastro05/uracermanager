@@ -156,11 +156,12 @@ export function InboxAndSponsorsView({
         <div className="lg:col-span-7">
           {selectedEmail ? (
             <div
-              className={`p-6 sm:p-8 border space-y-5 min-h-[380px] ${
+              key={selectedEmail.id}
+              className={`animate-msg-slide p-4 sm:p-7 border space-y-4 min-h-[280px] sm:min-h-[380px] ${
                 CATEGORY_STYLES[selectedEmail.category].cardBg
               }`}
             >
-              <div className="flex flex-wrap justify-between items-start gap-3 border-b border-white/10 pb-4">
+              <div className="flex flex-wrap justify-between items-start gap-2.5 border-b border-white/10 pb-3.5">
                 <div>
                   <span
                     className={`font-label-caps text-[10px] ${
@@ -169,7 +170,7 @@ export function InboxAndSponsorsView({
                   >
                     {CATEGORY_STYLES[selectedEmail.category].label} · {selectedEmail.sender}
                   </span>
-                  <h3 className="font-headline-md text-2xl text-white mt-1">
+                  <h3 className="font-headline-md text-xl sm:text-2xl text-white mt-1">
                     {selectedEmail.subject}
                   </h3>
                 </div>
@@ -178,7 +179,7 @@ export function InboxAndSponsorsView({
                 </span>
               </div>
 
-              <p className="text-base text-on-surface leading-relaxed">{selectedEmail.body}</p>
+              <p className="text-sm sm:text-base text-on-surface leading-relaxed">{selectedEmail.body}</p>
 
               {/* Oferta inicial 2026 para asumir el equipo en bancarrota e instalar las apps */}
               {selectedEmail.isBankruptcyOffer && !story.bankruptcyOfferAccepted && (

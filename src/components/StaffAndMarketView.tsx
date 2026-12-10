@@ -10,6 +10,7 @@ import {
   StaffImportance,
   StaffRole,
 } from '../types';
+import { PersonPortrait } from './PersonPortrait';
 
 function StarRating({ stars }: { stars: number }) {
   const items = [1, 2, 3, 4, 5];
@@ -164,17 +165,28 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
             return (
               <div
                 key={driver.id}
-                className="glass-panel p-6 border border-primary-fixed-dim/35 space-y-4"
+                className="glass-panel p-4 sm:p-6 border border-primary-fixed-dim/35 space-y-4"
               >
                 <div className="flex flex-wrap justify-between items-start gap-3">
-                  <div>
-                    <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                      {driver.importance} · {driver.tier.toUpperCase()} · {driver.nationality}
-                    </span>
-                    <h4 className="font-headline-md text-2xl text-primary mt-0.5">{driver.name}</h4>
-                    <StarRating stars={driver.stars} />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <PersonPortrait
+                      seedKey={driver.name}
+                      role="driver"
+                      teamColor={story.livery.primaryColor}
+                      size={56}
+                      className="w-12 h-12 sm:w-14 sm:h-14 border border-primary-fixed-dim/40"
+                    />
+                    <div className="min-w-0">
+                      <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block truncate">
+                        {driver.importance} · {driver.tier.toUpperCase()} · {driver.nationality}
+                      </span>
+                      <h4 className="font-headline-md text-lg sm:text-2xl text-primary mt-0.5 truncate">
+                        {driver.name}
+                      </h4>
+                      <StarRating stars={driver.stars} />
+                    </div>
                   </div>
-                  <div className="text-right font-data-mono text-xs space-y-0.5">
+                  <div className="text-right font-data-mono text-xs space-y-0.5 ml-auto">
                     <p className="text-primary">€{driver.salaryPerRaceM.toFixed(2)}M / carrera</p>
                     <p
                       className={
@@ -314,11 +326,22 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                   </div>
                   {person ? (
                     <>
-                      <div>
-                        <h4 className="font-headline-md text-xl text-primary">{person.name}</h4>
-                        <span className="font-data-mono text-[10px] text-on-surface-variant">
-                          {person.importance ?? 'ESPECIALISTA TITULAR'} · Valoración {person.rating}
-                        </span>
+                      <div className="flex items-center gap-3">
+                        <PersonPortrait
+                          seedKey={person.name}
+                          role="staff"
+                          teamColor={story.livery.primaryColor}
+                          size={48}
+                          className="w-12 h-12 border border-outline-variant/45 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="font-headline-md text-lg sm:text-xl text-primary truncate">
+                            {person.name}
+                          </h4>
+                          <span className="font-data-mono text-[10px] text-on-surface-variant block truncate">
+                            {person.importance ?? 'ESPECIALISTA TITULAR'} · {person.rating} OVR
+                          </span>
+                        </div>
                       </div>
                       <StarRating stars={person.stars} />
                       <div className="p-3 bg-[#090d18] border border-outline-variant/30 text-xs text-primary">
@@ -467,17 +490,34 @@ export function MarketView() {
               return (
                 <div
                   key={drv.id}
-                  className="glass-panel p-5 border border-outline-variant/35 flex flex-col justify-between gap-4"
+                  className="glass-panel p-4 sm:p-5 border border-outline-variant/35 flex flex-col justify-between gap-4"
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="font-label-caps text-[9px] text-primary-fixed-dim">
-                          {drv.tier.toUpperCase()} · {drv.nationality} · {drv.age} AÑOS
-                        </span>
-                        <h3 className="font-headline-md text-lg text-primary mt-0.5">{drv.name}</h3>
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <PersonPortrait
+                          seedKey={drv.name}
+                          role="driver"
+                          teamColor={
+                            drv.tier === 'elite'
+                              ? '#f59e0b'
+                              : drv.tier === 'pro'
+                                ? '#00dce3'
+                                : '#64748b'
+                          }
+                          size={48}
+                          className="w-12 h-12 border border-white/15 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="font-label-caps text-[9px] text-primary-fixed-dim block truncate">
+                            {drv.tier.toUpperCase()} · {drv.nationality} · {drv.age} AÑOS
+                          </span>
+                          <h3 className="font-headline-md text-base sm:text-lg text-primary mt-0.5 truncate">
+                            {drv.name}
+                          </h3>
+                        </div>
                       </div>
-                      <div className="text-right font-data-mono text-xs">
+                      <div className="text-right font-data-mono text-xs shrink-0">
                         <span className="text-white block">NVL {drv.level}</span>
                         <span className="text-primary-fixed-dim text-[10px]">
                           POT {drv.potential}
@@ -558,15 +598,30 @@ export function MarketView() {
               return (
                 <div
                   key={st.id}
-                  className="glass-panel p-5 border border-outline-variant/35 flex flex-col justify-between gap-4"
+                  className="glass-panel p-4 sm:p-5 border border-outline-variant/35 flex flex-col justify-between gap-4"
                 >
-                  <div className="space-y-2">
-                    <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                      {st.roleLabel}
-                    </span>
-                    <div className="flex justify-between items-baseline">
-                      <h3 className="font-headline-md text-lg text-primary">{st.name}</h3>
-                      <span className="font-data-mono text-sm text-secondary">{st.rating} OVR</span>
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-3">
+                      <PersonPortrait
+                        seedKey={st.name}
+                        role="staff"
+                        teamColor="#38bdf8"
+                        size={48}
+                        className="w-12 h-12 border border-white/15 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block truncate">
+                          {st.roleLabel}
+                        </span>
+                        <div className="flex justify-between items-baseline gap-2">
+                          <h3 className="font-headline-md text-base sm:text-lg text-primary truncate">
+                            {st.name}
+                          </h3>
+                          <span className="font-data-mono text-xs sm:text-sm text-secondary shrink-0">
+                            {st.rating} OVR
+                          </span>
+                        </div>
+                      </div>
                     </div>
                     <StarRating stars={st.stars} />
                     <p className="text-xs text-on-surface-variant leading-relaxed">{st.specialty}</p>
@@ -907,22 +962,26 @@ function OfficeNegotiationModal({
         {/* Escena visual de Despacho Ejecutivo */}
         <div className="bg-gradient-to-r from-[#121622] via-[#1c2333] to-[#121622] border-b border-outline-variant/40 p-5 sm:p-6">
           <div className="flex justify-between items-start gap-4">
-            <div className="flex items-center gap-4">
-              <div className="w-14 h-14 bg-[#0b0f18] border border-primary-fixed-dim/50 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-3xl text-primary-fixed-dim">
-                  meeting_room
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+              <PersonPortrait
+                seedKey={candidateName}
+                role={isDriverLike ? 'driver' : 'staff'}
+                teamColor={story.livery.primaryColor}
+                size={56}
+                className="w-13 h-13 sm:w-14 sm:h-14 border border-primary-fixed-dim/50 shrink-0"
+              />
+              <div className="min-w-0">
+                <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block truncate">
+                  {isRenew ? 'RENOVACIÓN' : 'DESPACHO'} · OFERTA #{attempt}
                 </span>
-              </div>
-              <div>
-                <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                  {isRenew ? 'DESPACHO · RENOVACIÓN DE CONTRATO' : 'DESPACHO DE DIRECCIÓN'} · OFERTA #{attempt}
-                </span>
-                <h3 className="font-headline-md text-2xl text-white">{candidateName}</h3>
-                <div className="flex items-center gap-3 mt-0.5">
+                <h3 className="font-headline-md text-lg sm:text-2xl text-white truncate">
+                  {candidateName}
+                </h3>
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-0.5">
                   <StarRating stars={candidateStars} />
-                  <span className="font-data-mono text-xs text-on-surface-variant">
+                  <span className="font-data-mono text-[11px] sm:text-xs text-on-surface-variant">
                     {isDriverLike
-                      ? `${target.driver.tier.toUpperCase()} · NVL ${target.driver.level} / POT ${target.driver.potential}`
+                      ? `${target.driver.tier.toUpperCase()} · NVL ${target.driver.level}/${target.driver.potential}`
                       : `${target.staff.roleLabel} · ${target.staff.rating} OVR`}
                   </span>
                 </div>

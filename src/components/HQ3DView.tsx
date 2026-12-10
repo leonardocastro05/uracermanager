@@ -78,7 +78,6 @@ export function HQ3DView() {
   const [selectedBuilding, setSelectedBuilding] = useState<HQBuildingId>('engine');
   const [cameraFocus, setCameraFocus] = useState<'satellite' | HQBuildingId>('satellite');
   const [skyMode, setSkyMode] = useState<'day' | 'night'>('day');
-  const [dockCollapsed, setDockCollapsed] = useState(false);
   const [brandInput, setBrandInput] = useState('ApexGrip Slicks');
 
   const mountRef = useRef<HTMLDivElement>(null);
@@ -380,18 +379,22 @@ export function HQ3DView() {
 
     const onResize = () => {
       if (disposed || !container) return;
-      const w = container.clientWidth || 960;
-      const h = container.clientHeight || 440;
+      const w = Math.max(120, container.clientWidth);
+      const h = Math.max(120, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    resizeObserver?.observe(container);
     window.addEventListener('resize', onResize);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
       clearTimeout(timeoutId);
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       controls.removeEventListener('start', onUserOrbitStart);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -432,23 +435,25 @@ export function HQ3DView() {
     return (
       <div
         key={mod.id}
-        className="bg-[#0b101c] border border-outline-variant/40 p-5 flex flex-col justify-between gap-4"
+        className="bg-[#0b101c] border border-outline-variant/40 p-3.5 flex flex-col justify-between gap-3"
       >
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           <div className="flex items-start justify-between gap-2">
-            <h4 className="font-headline-md text-lg text-white">{mod.name}</h4>
-            <span className="font-data-mono text-xs text-primary-fixed-dim whitespace-nowrap tabular-nums">
-              {unlocked ? `NVL ${mod.level}/${mod.maxLevel}` : 'BLOQUEADO'}
+            <h4 className="font-headline-md text-sm sm:text-base text-white leading-tight">
+              {mod.name}
+            </h4>
+            <span className="font-data-mono text-[11px] text-primary-fixed-dim whitespace-nowrap tabular-nums">
+              {unlocked ? `NVL ${mod.level}/${mod.maxLevel}` : 'BLOQ.'}
             </span>
           </div>
 
-          <p className="text-sm text-on-surface-variant leading-relaxed">{mod.description}</p>
+          <p className="text-xs text-on-surface-variant leading-snug">{mod.description}</p>
 
-          <div className="p-3 bg-white/[0.03] border border-outline-variant/25 text-xs text-primary">
+          <div className="p-2 bg-white/[0.03] border border-outline-variant/25 text-[11px] text-primary leading-snug">
             {mod.bonusText}
           </div>
 
-          <div className="flex gap-1.5 pt-1">
+          <div className="flex gap-1 pt-0.5">
             {Array.from({ length: mod.maxLevel }).map((_, i) => (
               <div
                 key={i}
@@ -465,19 +470,18 @@ export function HQ3DView() {
             type="button"
             disabled={atMax}
             onClick={() => upgradeHQModule(mod.id)}
-            className="w-full py-3 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer disabled:opacity-45"
+            className="w-full py-2.5 min-h-[42px] bg-secondary-container text-on-secondary-container font-headline-md text-[11px] tracking-wider hover:brightness-110 cursor-pointer disabled:opacity-45"
           >
-            {atMax ? 'NIVEL MÁXIMO ALCANZADO' : `MEJORAR (€${mod.upgradeCostM.toFixed(2)}M)`}
+            {atMax ? 'NIVEL MÁXIMO' : `MEJORAR (€${mod.upgradeCostM.toFixed(2)}M)`}
           </button>
         ) : (
-          <div className="p-3 bg-red-950/35 border border-red-500/40 text-xs font-data-mono text-red-300 space-y-1">
-            <p>REQUISITOS DE APERTURA:</p>
+          <div className="p-2.5 bg-red-950/35 border border-red-500/40 text-[11px] font-data-mono text-red-300 space-y-0.5">
+            <p>REQUISITOS:</p>
             <p>
-              · Completar 1 temporada entera: {story.seasonsCompleted}/1{' '}
-              {story.seasonsCompleted >= 1 ? '✓' : ''}
+              · 1 temporada: {story.seasonsCompleted}/1 {story.seasonsCompleted >= 1 ? '✓' : ''}
             </p>
             <p>
-              · Nivel de cuenta mínimo 10: {account.level}/10 {account.level >= 10 ? '✓' : ''}
+              · Cuenta Nvl 10: {account.level}/10 {account.level >= 10 ? '✓' : ''}
             </p>
           </div>
         )}
@@ -486,24 +490,24 @@ export function HQ3DView() {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Cabecera compacta */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-            CUARTEL GENERAL 3D · CÁMARA SATÉLITE INTERACTIVA
+    <div className="flex flex-col lg:h-full lg:min-h-0 gap-2.5 sm:gap-3">
+      {/* Cabecera compacta unificada */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-2">
+        <div className="min-w-0">
+          <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block">
+            CUARTEL GENERAL 3D · {story.teamName.toUpperCase()}
           </span>
-          <h2 className="font-display-lg text-2xl sm:text-3xl text-primary mt-0.5 uppercase">
-            Campus Técnico de {story.teamName}
+          <h2 className="font-display-lg text-lg sm:text-2xl text-primary truncate uppercase">
+            Campus Técnico
           </h2>
         </div>
-        <div className="font-data-mono text-xs text-on-surface-variant flex items-center gap-4">
+        <div className="font-data-mono text-[11px] sm:text-xs text-on-surface-variant flex flex-wrap items-center gap-3 sm:gap-4 tabular-nums">
           <span>
             PRESUPUESTO:{' '}
             <strong className="text-emerald-400">€{story.budgetM.toFixed(2)}M</strong>
           </span>
           <span>
-            VIDA MEDIA PIEZAS:{' '}
+            PIEZAS:{' '}
             <strong
               className={
                 avgPartHealth < 45
@@ -519,286 +523,248 @@ export function HQ3DView() {
         </div>
       </div>
 
-      {/* Escena 3D Satélite desde 0 */}
-      <div className="relative border border-outline-variant/45 bg-[#0b101b] overflow-hidden">
-        <div ref={mountRef} className="w-full h-[380px] sm:h-[440px]" />
+      {/* Campus 3D + Panel del Edificio conectados en la misma pantalla */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
+        {/* Visor 3D Satélite */}
+        <div className="lg:col-span-7 xl:col-span-8 relative border border-outline-variant/45 bg-[#0b101b] overflow-hidden min-h-[250px] sm:min-h-[320px] lg:min-h-0">
+          <div ref={mountRef} className="w-full h-full min-h-[250px] sm:min-h-[320px] lg:min-h-0" />
 
-        {/* Dock inferior compacto colapsable (cero blur sobre canvas, cero píldoras) */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[96vw] overflow-x-auto bg-[#0e1422]/95 border border-outline-variant/50 px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl">
-          <button
-            type="button"
-            onClick={() => setDockCollapsed((v) => !v)}
-            className="w-7 h-7 shrink-0 flex items-center justify-center border border-outline-variant/40 text-on-surface-variant hover:text-white cursor-pointer"
-            title={dockCollapsed ? 'Mostrar controles 3D' : 'Ocultar controles 3D'}
-          >
-            <span className="material-symbols-outlined text-base">
-              {dockCollapsed ? 'expand_less' : 'expand_more'}
-            </span>
-          </button>
+          {/* Controles mínimos en esquina: solo Satélite y Sol/Luna (sin texto ni scroll) */}
+          <div className="absolute bottom-2.5 right-2.5 z-10 bg-[#0e1422]/92 border border-outline-variant/50 p-1 flex items-center gap-1 shadow-xl">
+            <button
+              type="button"
+              onClick={() => setCameraFocus('satellite')}
+              className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-colors ${
+                cameraFocus === 'satellite'
+                  ? 'bg-primary-fixed-dim text-on-primary'
+                  : 'text-on-surface-variant hover:text-white'
+              }`}
+              title="Vista satélite"
+              aria-label="Vista satélite"
+            >
+              <span className="material-symbols-outlined text-[18px]">public</span>
+            </button>
 
-          {!dockCollapsed && (
-            <>
-              <button
-                type="button"
-                onClick={() => setCameraFocus('satellite')}
-                className={`px-2.5 py-1.5 font-label-caps text-[10px] cursor-pointer whitespace-nowrap ${
-                  cameraFocus === 'satellite'
-                    ? 'bg-primary-fixed-dim text-on-primary'
-                    : 'text-on-surface-variant hover:text-white'
-                }`}
-              >
-                SATÉLITE
-              </button>
+            <div className="w-px h-5 bg-white/15" />
 
-              <div className="w-px h-5 bg-white/10 shrink-0" />
+            <button
+              type="button"
+              onClick={() => setSkyMode('day')}
+              className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-colors ${
+                skyMode === 'day'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-on-surface-variant hover:text-amber-300'
+              }`}
+              title="Día"
+              aria-label="Día"
+            >
+              <span className="material-symbols-outlined text-[18px]">light_mode</span>
+            </button>
 
-              {BUILDING_LABELS.map((b) => {
-                const active = selectedBuilding === b.id;
-                const locked = b.id === 'tyres' && !tyresUnlocked;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedBuilding(b.id);
-                      setCameraFocus(b.id);
-                    }}
-                    className={`px-2.5 py-1.5 font-label-caps text-[10px] cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                      active
-                        ? 'bg-primary-fixed-dim/20 text-primary-fixed-dim border border-primary-fixed-dim/60'
-                        : 'text-on-surface-variant hover:text-white'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-sm">
-                      {locked ? 'lock' : b.icon}
-                    </span>
-                    <span>{b.label}</span>
-                  </button>
-                );
-              })}
-
-              <div className="w-px h-5 bg-white/10 shrink-0" />
-
-              <div className="flex items-center border border-outline-variant/40 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setSkyMode('day')}
-                  className={`px-2 py-1 font-label-caps text-[10px] cursor-pointer flex items-center gap-1 ${
-                    skyMode === 'day'
-                      ? 'bg-primary-fixed-dim text-on-primary'
-                      : 'text-on-surface-variant hover:text-white'
-                  }`}
-                  title="Iluminación diurna"
-                >
-                  <span className="material-symbols-outlined text-xs">light_mode</span>
-                  <span>DÍA</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSkyMode('night')}
-                  className={`px-2 py-1 font-label-caps text-[10px] cursor-pointer flex items-center gap-1 ${
-                    skyMode === 'night'
-                      ? 'bg-indigo-500 text-white'
-                      : 'text-on-surface-variant hover:text-white'
-                  }`}
-                  title="Iluminación nocturna"
-                >
-                  <span className="material-symbols-outlined text-xs">dark_mode</span>
-                  <span>NOCHE</span>
-                </button>
-              </div>
-            </>
-          )}
+            <button
+              type="button"
+              onClick={() => setSkyMode('night')}
+              className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-colors ${
+                skyMode === 'night'
+                  ? 'bg-indigo-500 text-white'
+                  : 'text-on-surface-variant hover:text-indigo-300'
+              }`}
+              title="Noche"
+              aria-label="Noche"
+            >
+              <span className="material-symbols-outlined text-[18px]">dark_mode</span>
+            </button>
+          </div>
         </div>
-      </div>
 
-      {/* Panel del Edificio Seleccionado */}
-      <section className="glass-panel border border-outline-variant/45 p-5 sm:p-6 space-y-5">
-        {selectedBuilding === 'engine' && (
-          <div className="space-y-4">
-            <span className="font-label-caps text-[10px] text-secondary">
-              EDIFICIO 01 · MOTOR Y PROPULSIÓN
-            </span>
-            {renderModuleCard('engine')}
+        {/* Panel del Edificio conectado al instante en la misma pantalla */}
+        <section className="lg:col-span-5 xl:col-span-4 glass-panel border border-outline-variant/45 p-3.5 sm:p-4 flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto custom-scrollbar">
+          {/* Selector rápido de edificio conectado con la vista 3D */}
+          <div className="grid grid-cols-5 gap-1 border-b border-outline-variant/25 pb-2.5 shrink-0">
+            {BUILDING_LABELS.map((b) => {
+              const active = selectedBuilding === b.id;
+              const locked = b.id === 'tyres' && !tyresUnlocked;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedBuilding(b.id);
+                    setCameraFocus(b.id);
+                  }}
+                  className={`py-2 px-0.5 min-h-[46px] flex flex-col items-center justify-center gap-1 border uppercase font-semibold tracking-[0.02em] text-[8.5px] sm:text-[9px] cursor-pointer transition-colors ${
+                    active
+                      ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
+                      : 'border-outline-variant/30 bg-[#090e1a] text-on-surface-variant hover:text-white'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-base leading-none">
+                    {locked ? 'lock' : b.icon}
+                  </span>
+                  <span className="leading-none whitespace-nowrap">{b.label}</span>
+                </button>
+              );
+            })}
           </div>
-        )}
 
-        {selectedBuilding === 'technology' && (
-          <div className="space-y-4">
-            <div>
-              <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                EDIFICIO 02 · TECNOLOGÍA (MEJORAS SEPARADAS)
-              </span>
-              <h3 className="font-headline-md text-xl text-white mt-0.5">
-                Batería ERS y Actuador DRS Independientes
-              </h3>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {renderModuleCard('battery')}
-              {renderModuleCard('drs')}
-            </div>
-          </div>
-        )}
+          <div key={selectedBuilding} className="animate-msg-slide space-y-3">
+            {selectedBuilding === 'engine' && (
+              <div className="space-y-2.5">
+                <span className="font-label-caps text-[10px] text-secondary block">
+                  EDIFICIO 01 · MOTOR Y PROPULSIÓN
+                </span>
+                {renderModuleCard('engine')}
+              </div>
+            )}
 
-        {selectedBuilding === 'wings' && (
-          <div className="space-y-4">
-            <div>
-              <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                EDIFICIO 03 · AERODINÁMICA (PERSONALIZACIÓN POR SEPARADO)
-              </span>
-              <h3 className="font-headline-md text-xl text-white mt-0.5">
-                Alerón Delantero y Alerón Trasero Independientes
-              </h3>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {renderModuleCard('front_wing')}
-              {renderModuleCard('rear_wing')}
-            </div>
-          </div>
-        )}
+            {selectedBuilding === 'technology' && (
+              <div className="space-y-2.5">
+                <span className="font-label-caps text-[10px] text-primary-fixed-dim block">
+                  EDIFICIO 02 · TECNOLOGÍA (ERS Y DRS)
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+                  {renderModuleCard('battery')}
+                  {renderModuleCard('drs')}
+                </div>
+              </div>
+            )}
 
-        {selectedBuilding === 'reliability' && (
-          <div className="space-y-5">
-            <div>
-              <span className="font-label-caps text-[10px] text-emerald-400">
-                EDIFICIO 04 · FIABILIDAD Y GESTIÓN DE PIEZAS DEL MONOPLAZA
-              </span>
-              <h3 className="font-headline-md text-xl text-white mt-0.5">
-                Control de Vida Útil y Sustitución de Componentes
-              </h3>
-              <p className="text-sm text-on-surface-variant mt-1">
-                Cada carrera desgasta tus piezas. Si bajan del 50% pierden rendimiento y por debajo
-                del 30% aumentan el riesgo de rotura en pista. Mejorar este edificio reduce la
-                fatiga para comprar piezas nuevas con menos frecuencia.
-              </p>
-            </div>
+            {selectedBuilding === 'wings' && (
+              <div className="space-y-2.5">
+                <span className="font-label-caps text-[10px] text-primary-fixed-dim block">
+                  EDIFICIO 03 · AERODINÁMICA
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+                  {renderModuleCard('front_wing')}
+                  {renderModuleCard('rear_wing')}
+                </div>
+              </div>
+            )}
 
-            {renderModuleCard('reliability')}
+            {selectedBuilding === 'reliability' && (
+              <div className="space-y-3">
+                <span className="font-label-caps text-[10px] text-emerald-400 block">
+                  EDIFICIO 04 · FIABILIDAD Y PIEZAS
+                </span>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {story.carParts.map((part) => {
-                const critical = part.health < 35;
-                const worn = part.health < 65;
-                return (
-                  <div
-                    key={part.id}
-                    className={`bg-[#0b101c] border p-4 flex flex-col justify-between gap-3 ${
-                      critical
-                        ? 'border-red-500/70'
-                        : worn
-                          ? 'border-amber-400/50'
-                          : 'border-outline-variant/35'
-                    }`}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="font-headline-md text-base text-white">{part.name}</h4>
-                        <span
-                          className={`font-data-mono text-sm font-bold tabular-nums ${
-                            critical
-                              ? 'text-red-400'
-                              : worn
-                                ? 'text-amber-300'
-                                : 'text-emerald-400'
-                          }`}
+                {renderModuleCard('reliability')}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
+                  {story.carParts.map((part) => {
+                    const critical = part.health < 35;
+                    const worn = part.health < 65;
+                    return (
+                      <div
+                        key={part.id}
+                        className={`bg-[#0b101c] border p-3 flex flex-col justify-between gap-2 ${
+                          critical
+                            ? 'border-red-500/70'
+                            : worn
+                              ? 'border-amber-400/50'
+                              : 'border-outline-variant/35'
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <h4 className="font-headline-md text-xs text-white truncate">
+                              {part.name}
+                            </h4>
+                            <span
+                              className={`font-data-mono text-xs font-bold tabular-nums shrink-0 ${
+                                critical
+                                  ? 'text-red-400'
+                                  : worn
+                                    ? 'text-amber-300'
+                                    : 'text-emerald-400'
+                              }`}
+                            >
+                              {Math.round(part.health)}%
+                            </span>
+                          </div>
+
+                          <div className="h-1.5 bg-white/10">
+                            <div
+                              className={`h-full transition-all ${
+                                critical
+                                  ? 'bg-red-500'
+                                  : worn
+                                    ? 'bg-amber-400'
+                                    : 'bg-emerald-400'
+                              }`}
+                              style={{ width: `${part.health}%` }}
+                            />
+                          </div>
+
+                          <p className="text-[11px] text-on-surface-variant leading-tight">
+                            {part.performanceImpact}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={part.health >= 98}
+                          onClick={() => replaceCarPart(part.id)}
+                          className="w-full py-2 min-h-[36px] bg-primary-fixed-dim text-on-primary font-label-caps text-[9px] hover:brightness-110 cursor-pointer disabled:opacity-40"
                         >
-                          {Math.round(part.health)}%
-                        </span>
+                          {part.health >= 98
+                            ? 'AL 100%'
+                            : `SUSTITUIR (€${part.replaceCostM.toFixed(2)}M)`}
+                        </button>
                       </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-                      <div className="h-2 bg-white/10">
-                        <div
-                          className={`h-full transition-all ${
-                            critical
-                              ? 'bg-red-500'
-                              : worn
-                                ? 'bg-amber-400'
-                                : 'bg-emerald-400'
-                          }`}
-                          style={{ width: `${part.health}%` }}
-                        />
-                      </div>
+            {selectedBuilding === 'tyres' && (
+              <div className="space-y-3">
+                <span className="font-label-caps text-[10px] text-primary-fixed-dim block">
+                  EDIFICIO 05 · FÁBRICA DE NEUMÁTICOS
+                </span>
+                {renderModuleCard('tyres')}
 
-                      <p className="text-xs text-on-surface-variant">{part.performanceImpact}</p>
-                      {critical && (
-                        <p className="text-[11px] font-data-mono text-red-400">
-                          PELIGRO: Alto riesgo de abandono mecánico en carrera.
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={part.health >= 98}
-                      onClick={() => replaceCarPart(part.id)}
-                      className="w-full py-2.5 bg-primary-fixed-dim text-on-primary font-label-caps text-[10px] hover:brightness-110 cursor-pointer disabled:opacity-40"
-                    >
-                      {part.health >= 98
-                        ? 'PIEZA AL 100%'
-                        : `MONTAR PIEZA NUEVA (€${part.replaceCostM.toFixed(2)}M)`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {selectedBuilding === 'tyres' && (
-          <div className="space-y-4">
-            <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-              EDIFICIO 05 · FÁBRICA DE NEUMÁTICOS PROPIA
-            </span>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {renderModuleCard('tyres')}
-
-              <div className="bg-[#0b101c] border border-outline-variant/40 p-5 flex flex-col justify-between gap-4">
-                <div className="space-y-2">
-                  <h4 className="font-headline-md text-lg text-white">
-                    Comercialización de Marca Propia
-                  </h4>
+                <div className="bg-[#0b101c] border border-outline-variant/40 p-3.5 space-y-2.5">
+                  <h4 className="font-headline-md text-sm text-white">Marca Comercial Propia</h4>
                   {tyresUnlocked ? (
                     story.tyreBrandName ? (
-                      <div className="space-y-2">
-                        <p className="font-headline-md text-2xl text-primary-fixed-dim">
+                      <div className="space-y-1">
+                        <p className="font-headline-md text-xl text-primary-fixed-dim">
                           {story.tyreBrandName}
                         </p>
-                        <p className="font-data-mono text-sm text-emerald-400">
-                          Ingresos comerciales: +€
-                          {(story.tyreBrandPriceM * (1 + tyresLvl * 0.28)).toFixed(2)}M / carrera
+                        <p className="font-data-mono text-xs text-emerald-400">
+                          +€{(story.tyreBrandPriceM * (1 + tyresLvl * 0.28)).toFixed(2)}M / carrera
                         </p>
                       </div>
                     ) : (
-                      <div className="space-y-3 pt-2">
+                      <div className="space-y-2">
                         <input
                           type="text"
                           value={brandInput}
                           onChange={(e) => setBrandInput(e.target.value)}
-                          placeholder="Nombre de tu marca de neumáticos..."
-                          className="w-full bg-surface-container-lowest border border-outline-variant/50 px-3 py-2.5 text-sm text-white"
+                          placeholder="Nombre de tu marca..."
+                          className="w-full bg-surface-container-lowest border border-outline-variant/50 px-3 py-2 text-xs text-white"
                         />
                         <button
                           type="button"
                           onClick={() => createTyreBrand(brandInput)}
-                          className="w-full py-3 bg-primary-fixed-dim text-on-primary font-label-caps text-xs cursor-pointer"
+                          className="w-full py-2.5 min-h-[40px] bg-primary-fixed-dim text-on-primary font-label-caps text-[10px] cursor-pointer"
                         >
-                          FUNDAR MARCA Y VENDER AL PÚBLICO
+                          FUNDAR MARCA
                         </button>
                       </div>
                     )
                   ) : (
-                    <p className="text-sm text-on-surface-variant leading-relaxed">
-                      Cuando hayas completado <strong>1 temporada entera</strong> y tu cuenta alcance
-                      el <strong>Nivel 10</strong>, podrás inaugurar esta fábrica, reducir la
-                      degradación en pista y vender tu propia línea de compuestos al mercado.
+                    <p className="text-xs text-on-surface-variant leading-relaxed">
+                      Requiere 1 temporada completa y Nivel 10 de cuenta.
                     </p>
                   )}
                 </div>
               </div>
-            </div>
+            )}
           </div>
-        )}
-      </section>
+        </section>
+      </div>
     </div>
   );
 }
