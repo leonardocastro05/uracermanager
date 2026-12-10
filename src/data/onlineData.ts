@@ -382,7 +382,7 @@ export const INITIAL_PUBLIC_LEAGUES: OnlineLeague[] = [
     totalRounds: 12,
     nextCircuitId: 'italia',
     members: [
-      { id: 'g1', managerName: 'LorenzoV8', teamName: 'Monza Squadra', country: 'Italia', isPlayer: false, points: 25, wins: 1, podiums: 1, fastestLaps: 0, racesCompleted: 1, teamColor: '#e00600' },
+      { id: 'g1', managerName: 'LorenzoV8', teamName: 'Milano Squadra', country: 'Italia', isPlayer: false, points: 25, wins: 1, podiums: 1, fastestLaps: 0, racesCompleted: 1, teamColor: '#e00600' },
       { id: 'g2', managerName: 'Maxime_FR', teamName: 'Azur GT', country: 'Francia', isPlayer: false, points: 18, wins: 0, podiums: 1, fastestLaps: 1, racesCompleted: 1, teamColor: '#3b82f6' },
       { id: 'g3', managerName: 'Klara_DE', teamName: 'Stuttgart RS', country: 'Alemania', isPlayer: false, points: 15, wins: 0, podiums: 1, fastestLaps: 0, racesCompleted: 1, teamColor: '#f97316' },
       { id: 'g4', managerName: 'HugoPaddock', teamName: 'Barna GT', country: 'España', isPlayer: false, points: 12, wins: 0, podiums: 0, fastestLaps: 0, racesCompleted: 1, teamColor: '#00dce3' },
@@ -406,7 +406,7 @@ export const INITIAL_PUBLIC_LEAGUES: OnlineLeague[] = [
     members: [
       { id: 'e1', managerName: 'PierreLeMans', teamName: 'Sarthe Proto', country: 'Francia', isPlayer: false, points: 62, wins: 2, podiums: 3, fastestLaps: 1, racesCompleted: 3, teamColor: '#3b82f6' },
       { id: 'e2', managerName: 'Kenji_WEC', teamName: 'Fuji Hypercar', country: 'Japón', isPlayer: false, points: 54, wins: 1, podiums: 2, fastestLaps: 1, racesCompleted: 3, teamColor: '#ef4444' },
-      { id: 'e3', managerName: 'Oliver_UK', teamName: 'Silverstone Works', country: 'Reino Unido', isPlayer: false, points: 43, wins: 0, podiums: 2, fastestLaps: 0, racesCompleted: 3, teamColor: '#10b981' },
+      { id: 'e3', managerName: 'Oliver_UK', teamName: 'Britannia Works', country: 'Reino Unido', isPlayer: false, points: 43, wins: 0, podiums: 2, fastestLaps: 0, racesCompleted: 3, teamColor: '#10b981' },
     ],
   },
   {
@@ -426,7 +426,7 @@ export const INITIAL_PUBLIC_LEAGUES: OnlineLeague[] = [
     nextCircuitId: 'mexico',
     members: [
       { id: 'l1', managerName: 'ChecoManager', teamName: 'Azteca F1', country: 'México', isPlayer: false, points: 0, wins: 0, podiums: 0, fastestLaps: 0, racesCompleted: 0, teamColor: '#10b981' },
-      { id: 'l2', managerName: 'BetoBrasil', teamName: 'Interlagos GP', country: 'Brasil', isPlayer: false, points: 0, wins: 0, podiums: 0, fastestLaps: 0, racesCompleted: 0, teamColor: '#f59e0b' },
+      { id: 'l2', managerName: 'BetoBrasil', teamName: 'Paulista GP', country: 'Brasil', isPlayer: false, points: 0, wins: 0, podiums: 0, fastestLaps: 0, racesCompleted: 0, teamColor: '#f59e0b' },
       { id: 'l3', managerName: 'SantiARG', teamName: 'Plata Racing', country: 'Argentina', isPlayer: false, points: 0, wins: 0, podiums: 0, fastestLaps: 0, racesCompleted: 0, teamColor: '#00dce3' },
     ],
   },

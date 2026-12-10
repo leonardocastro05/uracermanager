@@ -29,7 +29,7 @@ export interface RaceCar3DInput {
   lateralOffset?: number;
   inPit?: boolean;
   drsActive?: boolean;
-  tyreCompound?: 'S' | 'M' | 'H';
+  tyreCompound?: 'S' | 'M' | 'H' | 'W';
   tyreWear?: number;
   gapText?: string;
 }
@@ -53,10 +53,11 @@ const RIVAL_LIVERIES: CarLivery[] = [
   { primaryColor: '#e2e8f0', secondaryColor: '#1e293b', accentColor: '#ef4444', number: '22', finish: 'brillo' },
 ];
 
-const COMPOUND_COLOR: Record<'S' | 'M' | 'H', string> = {
+const COMPOUND_COLOR: Record<'S' | 'M' | 'H' | 'W', string> = {
   S: '#ef4444',
   M: '#f59e0b',
   H: '#e2e8f0',
+  W: '#0ea5e9',
 };
 
 interface ManagedCar3D {
@@ -68,6 +69,7 @@ interface ManagedCar3D {
   wheelMeshes: THREE.Object3D[];
   smoothProgress: number;
   smoothLateral: number;
+  lastCompound?: 'S' | 'M' | 'H' | 'W';
 }
 
 export function RaceTrack3D({
@@ -210,7 +212,7 @@ export function RaceTrack3D({
     const nightEnduranceColor = new THREE.Color(0x050814);
     const activeSky = baseSkyColor.clone();
     scene.background = activeSky;
-    const fog = new THREE.FogExp2(activeSky.getHex(), built.isNight ? 0.0038 : 0.0026);
+    const fog = new THREE.FogExp2(activeSky.getHex(), built.isNight ? 0.0026 : 0.0017);
     scene.fog = fog;
     scene.add(built.worldGroup);
 
@@ -379,7 +381,11 @@ export function RaceTrack3D({
         wheelMeshes: proc.wheelMeshes,
         smoothProgress: input.progress,
         smoothLateral: input.lateralOffset ?? 0,
+        lastCompound: input.tyreCompound,
       };
+      if (input.tyreCompound) {
+        proc.updateTyreCompound?.(input.tyreCompound);
+      }
       carPool.set(input.id, entry);
 
       if (isP && cachedCustomRec) {
@@ -467,7 +473,7 @@ export function RaceTrack3D({
     const initPt = built.curve.getPointAt(built.startT);
     const initTan = built.curve.getTangentAt(built.startT).normalize();
     if (stateRef.current.camMode === 'satelite') {
-      camera.position.set(initPt.x + 26, initPt.y + 48, initPt.z + 44);
+      camera.position.set(initPt.x + 38, initPt.y + 92, initPt.z + 74);
       camera.lookAt(initPt);
       controls.target.copy(initPt);
     } else {
@@ -618,6 +624,9 @@ export function RaceTrack3D({
       });
       multiCarGroup.visible = useMulti;
 
+      // Animar entorno 3D (tráfico en autopistas y luces nocturnas) sin asignaciones por frame
+      built.updateWorld?.(dt, elapsed, nf);
+
       let p1Entry: ManagedCar3D | undefined;
       let p2Entry: ManagedCar3D | undefined;
       let p1Input: RaceCar3DInput | undefined;
@@ -628,6 +637,10 @@ export function RaceTrack3D({
         for (let i = 0; i < multiCars.length; i++) {
           const mc = multiCars[i];
           const entry = getOrCreateManagedCar(mc);
+          if (mc.tyreCompound && entry.lastCompound !== mc.tyreCompound) {
+            entry.lastCompound = mc.tyreCompound;
+            entry.proc.updateTyreCompound?.(mc.tyreCompound);
+          }
           const pDelta = shortestWrapDelta(entry.smoothProgress, mc.progress);
           entry.smoothProgress = (entry.smoothProgress + pDelta * Math.min(1, dt * 9) + 1) % 1;
 
@@ -704,8 +717,8 @@ export function RaceTrack3D({
             built.curve.getPointAt(smoothPlayerProgress, _satAnchor);
           }
 
-          // Cámara aérea satélite angulada (estilo Broadcast / Motorsport Manager)
-          _desiredCamPos.set(_satAnchor.x + 26, _satAnchor.y + 46, _satAnchor.z + 42);
+          // Cámara aérea satélite elevada (estilo Broadcast / Motorsport Manager)
+          _desiredCamPos.set(_satAnchor.x + 38, _satAnchor.y + 92, _satAnchor.z + 74);
           _desiredTarget.copy(_satAnchor);
           camera.position.lerp(_desiredCamPos, Math.min(1, dampFactor * 0.85));
           controls.target.lerp(_desiredTarget, dampFactor);
@@ -952,6 +965,7 @@ export function RaceTrack3D({
                 { id: 'libre', label: 'CÁMARA LIBRE' },
               ] as const)
             : ([
+                { id: 'satelite', label: 'SATÉLITE' },
                 { id: 'seguir', label: 'SEGUIR PILOTO' },
                 { id: 'helicoptero', label: 'HELICÓPTERO' },
                 { id: 'libre', label: 'CÁMARA LIBRE' },

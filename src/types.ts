@@ -186,15 +186,49 @@ export interface CircuitSpec {
   name: string;
   country: string;
   laps: number;
-  distanceKm: string;
-  recordLap: string;
   baseLapSec: number;
+  disciplines: DisciplineId[];
   characteristics: string;
   idealSetup: CarSetup;
   svg: CircuitSvgSpec;
 }
 
 export type WeekendPhase = 'locked' | 'p1' | 'p2' | 'p3' | 'qualy' | 'qualy_done' | 'race';
+
+export type TyreCompoundId = 'S' | 'M' | 'H' | 'W';
+
+export type SetupFeedbackLevel = 'MUY LEJOS' | 'LEJOS' | 'CERCA' | 'ÓPTIMO';
+
+export interface SessionTimesheetRow {
+  position: number;
+  id: string;
+  name: string;
+  teamName: string;
+  teamColor: string;
+  compound: TyreCompoundId;
+  lapTimeSec: number;
+  gapSec: number;
+  isPlayer: boolean;
+}
+
+export interface PracticeParamFeedback {
+  key: 'aero' | 'tyrePressure' | 'suspension' | 'gearRatio';
+  label: string;
+  testedValue: string;
+  status: SetupFeedbackLevel;
+  hint: string;
+}
+
+export interface PracticeSessionReport {
+  phase: 'p1' | 'p2' | 'p3';
+  compound: TyreCompoundId;
+  setup: CarSetup;
+  score: number;
+  label: SetupFeedbackLevel;
+  params: PracticeParamFeedback[];
+  engineerNote: string;
+  timesheet?: SessionTimesheetRow[];
+}
 
 export interface WeekendState {
   roundIndex: number;
@@ -203,6 +237,7 @@ export interface WeekendState {
   p1Score: number | null;
   p2Score: number | null;
   p3Score: number | null;
+  practiceReports?: PracticeSessionReport[];
   gridPosition: number | null;
   driver2GridPosition: number | null;
 }
@@ -297,6 +332,8 @@ export interface StoryState {
   racesCompleted: number;
   seasonsCompleted: number;
   seasonEndPendingChoice: boolean;
+  objectiveFailStreak?: number;
+  badResultStreak?: number;
   driverStandings: StandingsDriverEntry[];
   teamStandings: StandingsTeamEntry[];
   roundHistory: RoundHistoryEntry[];

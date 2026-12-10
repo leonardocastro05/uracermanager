@@ -4,6 +4,7 @@ import { isRosterComplete, useGame } from '../context/GameContext';
 import {
   DriverImportance,
   DriverTier,
+  HiredDriver,
   MarketDriver,
   MarketStaff,
   StaffImportance,
@@ -46,7 +47,8 @@ function StarRating({ stars }: { stars: number }) {
 }
 
 export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
-  const { story, renewDriver, releaseDriver } = useGame();
+  const { story, renewDriver, penalizeDriverPatience, releaseDriver } = useGame();
+  const [renewTarget, setRenewTarget] = useState<HiredDriver | null>(null);
   if (!story) return null;
 
   const rosterDone = isRosterComplete(story);
@@ -269,10 +271,10 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                 <div className="flex gap-3 pt-1">
                   <button
                     type="button"
-                    onClick={() => renewDriver(driver.id, 6)}
+                    onClick={() => setRenewTarget(driver)}
                     className="flex-1 py-2 border border-primary-fixed-dim/40 text-primary-fixed-dim font-label-caps text-[10px] hover:bg-primary-fixed-dim/15 cursor-pointer"
                   >
-                    RENOVAR +6 CARRERAS (€1.1M)
+                    NEGOCIAR RENOVACIÓN (€1.1M)
                   </button>
                   <button
                     type="button"
@@ -348,6 +350,19 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
           })}
         </div>
       </section>
+
+      {renewTarget && (
+        <OfficeNegotiationModal
+          target={{ kind: 'renew', driver: renewTarget }}
+          onClose={() => setRenewTarget(null)}
+          onAcceptDriver={(drv, sal, imp, dur, bonus) => {
+            const ok = renewDriver(drv.id, dur, sal, bonus, imp);
+            if (ok) setRenewTarget(null);
+          }}
+          onAcceptStaff={() => {}}
+          onFailRenew={(driverId, penalty) => penalizeDriverPatience(driverId, penalty)}
+        />
+      )}
     </div>
   );
 }
@@ -600,15 +615,30 @@ export function MarketView() {
   );
 }
 
+type OfferClauseFeedback = {
+  label: string;
+  ok: boolean;
+  note: string;
+};
+
+type SubmittedOfferResult = {
+  offerNumber: number;
+  accepted: boolean;
+  patienceDrop: number;
+  clauses: OfferClauseFeedback[];
+};
+
 function OfficeNegotiationModal({
   target,
   onClose,
   onAcceptDriver,
   onAcceptStaff,
+  onFailRenew,
 }: {
   target:
     | { kind: 'driver'; driver: MarketDriver }
-    | { kind: 'staff'; staff: MarketStaff };
+    | { kind: 'staff'; staff: MarketStaff }
+    | { kind: 'renew'; driver: HiredDriver };
   onClose: () => void;
   onAcceptDriver: (
     drv: MarketDriver,
@@ -624,84 +654,196 @@ function OfficeNegotiationModal({
     durationRaces: number,
     bonusM: number
   ) => void;
+  onFailRenew?: (driverId: string, patiencePenalty: number) => void;
 }) {
   const { story, showToast } = useGame();
-  const isDriver = target.kind === 'driver';
-  const baseSalary = isDriver ? target.driver.salaryPerRaceM : target.staff.salaryPerRaceM;
-  const candidateName = isDriver ? target.driver.name : target.staff.name;
-  const candidateStars = isDriver ? target.driver.stars : target.staff.stars;
+  const isDriverLike = target.kind === 'driver' || target.kind === 'renew';
+  const isRenew = target.kind === 'renew';
+  const baseSalary = isDriverLike ? target.driver.salaryPerRaceM : target.staff.salaryPerRaceM;
+  const candidateName = isDriverLike ? target.driver.name : target.staff.name;
+  const candidateStars = isDriverLike ? target.driver.stars : target.staff.stars;
 
-  const maxAttempts = story?.difficulty === 'simple' ? 3 : 2;
+  const initialPatience = (() => {
+    if (target.kind === 'renew') return Math.max(30, Math.min(100, target.driver.patience));
+    if (story?.difficulty === 'estresante') return 85;
+    if (story?.difficulty === 'desafiante') return 95;
+    return 100;
+  })();
+
+  const [officePatience, setOfficePatience] = useState<number>(initialPatience);
   const [attempt, setAttempt] = useState(1);
   const [failed, setFailed] = useState(false);
+  const [lastOfferResult, setLastOfferResult] = useState<SubmittedOfferResult | null>(null);
 
-  const [salaryOffer, setSalaryOffer] = useState(baseSalary);
-  const [driverImp, setDriverImp] = useState<DriverImportance>('PRIMER PILOTO');
+  const [salaryOffer, setSalaryOffer] = useState(() =>
+    isRenew ? target.driver.salaryPerRaceM : Number((baseSalary * 0.92).toFixed(2))
+  );
+  const [driverImp, setDriverImp] = useState<DriverImportance>(
+    isRenew ? target.driver.importance : 'PRIMER PILOTO'
+  );
   const [staffImp, setStaffImp] = useState<StaffImportance>('JEFE DE ÁREA');
-  const [seasonBonusM, setSeasonBonusM] = useState(isDriver ? 1.2 : 0.6);
-  const [durationRaces, setDurationRaces] = useState(10);
+  const [seasonBonusM, setSeasonBonusM] = useState(() =>
+    isRenew ? target.driver.seasonGoalBonusM : isDriverLike ? 1.0 : 0.4
+  );
+  const [durationRaces, setDurationRaces] = useState(isRenew ? 6 : 10);
+
+  const categoryImpossible =
+    target.kind === 'driver' && target.driver.tier === 'elite' && (story?.seriesTierIndex ?? 0) === 0;
+
+  const [officeDialogue, setOfficeDialogue] = useState<string>(() => {
+    if (categoryImpossible) {
+      return '“Estoy en la máxima categoría. No voy a descender al nivel inicial salvo que asciendas primero.”';
+    }
+    if (isRenew && target.kind === 'renew' && target.driver.patience < 45) {
+      return '“No estoy nada contento últimamente, así que ve al grano con tu oferta si quieres que renueve.”';
+    }
+    if (isRenew) {
+      return '“Hablemos de ampliar mi contrato. Hazme una propuesta firme y valoraré si seguimos juntos.”';
+    }
+    return '“Tomemos asiento en el despacho. Preséntame tu propuesta de salario, rol, prima por objetivos y duración.”';
+  });
 
   if (!story) return null;
 
-  const categoryImpossible =
-    isDriver && target.driver.tier === 'elite' && story.seriesTierIndex === 0;
-  const proHardPenalty =
-    isDriver && target.driver.tier === 'pro' && story.seriesTierIndex === 0 && story.reputacion < 52
-      ? -18
-      : 0;
+  const evaluateSubmittedOffer = (): {
+    accepted: boolean;
+    score: number;
+    targetBar: number;
+    clauses: OfferClauseFeedback[];
+  } => {
+    const proHardPenalty =
+      isDriverLike &&
+      target.driver.tier === 'pro' &&
+      story.seriesTierIndex === 0 &&
+      story.reputacion < 52
+        ? -18
+        : 0;
 
-  const diffTargetOffset =
-    story.difficulty === 'simple' ? -12 : story.difficulty === 'desafiante' ? 2 : 13;
-  const tierBaseTarget = isDriver
-    ? target.driver.tier === 'elite'
-      ? 96
-      : target.driver.tier === 'pro'
-        ? 76
+    const diffTargetOffset =
+      story.difficulty === 'simple' ? -10 : story.difficulty === 'desafiante' ? 3 : 12;
+
+    const tierBaseTarget = isDriverLike
+      ? target.driver.tier === 'elite'
+        ? 92
+        : target.driver.tier === 'pro'
+          ? 76
+          : target.driver.tier === 'novato'
+            ? 62
+            : 50
+      : Math.round(46 + target.staff.stars * 8);
+
+    // En renovación, la baja paciencia previa encarece las exigencias del piloto
+    const renewPatienceOffset =
+      target.kind === 'renew' && target.driver.patience < 50 ? 7 : 0;
+
+    const targetBar = Math.min(
+      98,
+      Math.max(42, tierBaseTarget + diffTargetOffset + renewPatienceOffset)
+    );
+
+    const salaryRatio = salaryOffer / Math.max(0.08, baseSalary);
+    const salaryPts = (salaryRatio - 0.75) * 44;
+    const impPts = isDriverLike
+      ? driverImp === 'PRIMER PILOTO'
+        ? 14
+        : driverImp === 'SEGUNDO PILOTO'
+          ? 5
+          : -10
+      : staffImp === 'JEFE DE ÁREA'
+        ? 12
+        : 4;
+    const bonusPts = Math.min(18, seasonBonusM * 5.2);
+    const durPts = durationRaces >= 6 && durationRaces <= 16 ? 8 : durationRaces > 18 ? 3 : 2;
+    const repPts = (story.reputacion - 45) * 0.25;
+    const categoryBlock = categoryImpossible ? -65 : proHardPenalty;
+
+    const score = Math.max(
+      4,
+      Math.min(100, Math.round(27 + salaryPts + impPts + bonusPts + durPts + repPts + categoryBlock))
+    );
+
+    const expectedSalaryMin =
+      story.difficulty === 'estresante' ? 1.18 : story.difficulty === 'desafiante' ? 1.05 : 0.94;
+    const salaryOk = salaryRatio >= expectedSalaryMin;
+    const bonusThreshold = isDriverLike ? (target.driver.tier === 'pro' || target.driver.tier === 'elite' ? 1.8 : 1.0) : 0.6;
+    const bonusOk = seasonBonusM >= bonusThreshold;
+    const roleOk = isDriverLike
+      ? target.driver.tier === 'formativo'
+        ? driverImp !== 'RESERVA / DESARROLLO'
         : target.driver.tier === 'novato'
-          ? 60
-          : 48
-    : Math.round(45 + target.staff.stars * 8);
+          ? driverImp !== 'RESERVA / DESARROLLO'
+          : driverImp === 'PRIMER PILOTO'
+      : staffImp === 'JEFE DE ÁREA' || target.staff.stars < 3.5;
+    const durOk = durationRaces >= 6 && durationRaces <= 16;
 
-  const targetBar = Math.min(98, Math.max(40, tierBaseTarget + diffTargetOffset));
+    const clauses: OfferClauseFeedback[] = [
+      {
+        label: 'Salario',
+        ok: salaryOk,
+        note: salaryOk
+          ? 'Acorde a su nivel en pista.'
+          : salaryRatio < 0.85
+            ? 'Muy por debajo de su caché (oferta insultante).'
+            : 'Insuficiente: pide subir el fijo por carrera.',
+      },
+      {
+        label: 'Bono Objetivo',
+        ok: bonusOk,
+        note: bonusOk
+          ? 'Prima competitiva por rendimiento.'
+          : 'Exige una prima de fin de temporada más ambiciosa.',
+      },
+      {
+        label: 'Importancia',
+        ok: roleOk,
+        note: roleOk
+          ? 'Rol deportivo aceptado.'
+          : isDriverLike
+            ? 'Quiere mayor estatus dentro del equipo.'
+            : 'Un perfil de su prestigio aspira a Jefe de Área.',
+      },
+      {
+        label: 'Duración',
+        ok: durOk,
+        note: durOk
+          ? 'Duración equilibrada.'
+          : durationRaces < 6
+            ? 'Contrato demasiado corto: busca estabilidad.'
+            : 'Demasiado largo sin garantías extras.',
+      },
+    ];
 
-  // Cálculo transparente de conformidad actual
-  const salaryRatio = salaryOffer / Math.max(0.08, baseSalary);
-  const salaryPts = (salaryRatio - 0.75) * 42;
-  const impPts = isDriver
-    ? driverImp === 'PRIMER PILOTO'
-      ? 14
-      : driverImp === 'SEGUNDO PILOTO'
-        ? 5
-        : -8
-    : staffImp === 'JEFE DE ÁREA'
-      ? 12
-      : 4;
-  const bonusPts = Math.min(18, seasonBonusM * 5.2);
-  const durPts = durationRaces >= 8 && durationRaces <= 16 ? 8 : durationRaces > 18 ? 3 : 2;
-  const repPts = (story.reputacion - 45) * 0.25;
-  const categoryBlock = categoryImpossible ? -65 : proHardPenalty;
-
-  const currentScore = Math.max(
-    4,
-    Math.min(100, Math.round(28 + salaryPts + impPts + bonusPts + durPts + repPts + categoryBlock))
-  );
-
-  const [officeDialogue, setOfficeDialogue] = useState<string>(() =>
-    categoryImpossible
-      ? '“Estoy en la máxima categoría. No voy a descender al nivel inicial salvo que asciendas primero.”'
-      : '“Tomemos asiento en el despacho. Preséntame tu propuesta de salario, rol, prima por objetivos y duración.”'
-  );
+    return {
+      accepted: score >= targetBar,
+      score,
+      targetBar,
+      clauses,
+    };
+  };
 
   const handleSubmit = () => {
     if (categoryImpossible) {
       setFailed(true);
-      setOfficeDialogue('“Lo siento, tu categoría actual está muy por debajo de mi nivel. Imposible firmar.”');
+      setOfficePatience(0);
+      setOfficeDialogue(
+        '“Lo siento, tu categoría actual está muy por debajo de mi nivel. Imposible firmar.”'
+      );
       showToast(`${candidateName} rechaza bajar a tu categoría actual.`);
       return;
     }
 
-    if (currentScore >= targetBar) {
-      if (isDriver) {
+    const res = evaluateSubmittedOffer();
+
+    if (res.accepted) {
+      if (target.kind === 'driver') {
+        onAcceptDriver(
+          target.driver,
+          Number(salaryOffer.toFixed(2)),
+          driverImp,
+          durationRaces,
+          Number(seasonBonusM.toFixed(2))
+        );
+      } else if (target.kind === 'renew') {
         onAcceptDriver(
           target.driver,
           Number(salaryOffer.toFixed(2)),
@@ -721,22 +863,47 @@ function OfficeNegotiationModal({
       return;
     }
 
-    if (attempt < maxAttempts) {
+    // Solo al lanzar la oferta calculamos la pérdida de paciencia y damos feedback
+    const gap = Math.max(1, res.targetBar - res.score);
+    const diffScale =
+      story.difficulty === 'simple' ? 0.78 : story.difficulty === 'desafiante' ? 1.0 : 1.18;
+    const rawDrop = gap <= 8 ? 24 : gap <= 20 ? 36 : 52;
+    const patienceDrop = Math.round(rawDrop * diffScale);
+    const nextPatience = Math.max(0, officePatience - patienceDrop);
+
+    setOfficePatience(nextPatience);
+    setLastOfferResult({
+      offerNumber: attempt,
+      accepted: false,
+      patienceDrop,
+      clauses: res.clauses,
+    });
+
+    if (nextPatience <= 0) {
+      setFailed(true);
+      if (target.kind === 'renew' && onFailRenew) {
+        onFailRenew(target.driver.id, 18);
+      }
+      setOfficeDialogue(
+        '“Se acabó mi paciencia. Esta propuesta no respeta lo que valgo, doy la reunión por terminada.”'
+      );
+      showToast(`Paciencia agotada: ${candidateName} abandona el despacho.`);
+    } else {
       setAttempt((a) => a + 1);
       setOfficeDialogue(
-        '“Necesito mejores condiciones económicas o una prima por objetivo de fin de temporada más ambiciosa. Tienes otra oferta.”'
+        gap <= 10
+          ? '“Estamos cerca del acuerdo, pero necesito que revises los puntos marcados antes de perder la paciencia.”'
+          : '“Esa oferta está lejos de lo que busco. Mejora seriamente las condiciones si quieres seguir negociando.”'
       );
-      showToast(`${candidateName} exige mejorar la oferta (${attempt}/${maxAttempts}).`);
-    } else {
-      setFailed(true);
-      setOfficeDialogue('“No hemos llegado a un acuerdo en el despacho. Me marcho.”');
-      showToast(`Negociación fallida: ${candidateName} abandona el despacho.`);
+      showToast(
+        `${candidateName} rechaza la oferta (-${patienceDrop}% paciencia · queda ${nextPatience}%).`
+      );
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-      <div className="glass-panel border border-primary-fixed-dim/55 max-w-2xl w-full overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 overflow-y-auto">
+      <div className="glass-panel border border-primary-fixed-dim/55 max-w-2xl w-full overflow-hidden shadow-2xl my-auto">
         {/* Escena visual de Despacho Ejecutivo */}
         <div className="bg-gradient-to-r from-[#121622] via-[#1c2333] to-[#121622] border-b border-outline-variant/40 p-5 sm:p-6">
           <div className="flex justify-between items-start gap-4">
@@ -748,13 +915,13 @@ function OfficeNegotiationModal({
               </div>
               <div>
                 <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                  DESPACHO DE DIRECCIÓN · RONDA {attempt} DE {maxAttempts}
+                  {isRenew ? 'DESPACHO · RENOVACIÓN DE CONTRATO' : 'DESPACHO DE DIRECCIÓN'} · OFERTA #{attempt}
                 </span>
                 <h3 className="font-headline-md text-2xl text-white">{candidateName}</h3>
                 <div className="flex items-center gap-3 mt-0.5">
                   <StarRating stars={candidateStars} />
                   <span className="font-data-mono text-xs text-on-surface-variant">
-                    {isDriver
+                    {isDriverLike
                       ? `${target.driver.tier.toUpperCase()} · NVL ${target.driver.level} / POT ${target.driver.potential}`
                       : `${target.staff.roleLabel} · ${target.staff.rating} OVR`}
                   </span>
@@ -776,30 +943,74 @@ function OfficeNegotiationModal({
           </div>
         </div>
 
-        {/* Medidor de Acuerdo */}
+        {/* Barra de Paciencia del Candidato (sin revelar si le gusta la oferta en curso) */}
         <div className="p-5 sm:p-6 space-y-5">
-          <div className="bg-[#090d18] border border-outline-variant/35 p-4 space-y-2.5">
+          <div className="bg-[#090d18] border border-outline-variant/35 p-4 space-y-2">
             <div className="flex justify-between font-label-caps text-[10px]">
-              <span className="text-on-surface-variant">PROBABILIDAD DE FIRMA EN MESA</span>
-              <span className="font-data-mono text-primary-fixed-dim tabular-nums">
-                {currentScore}% / NECESARIO {targetBar}%
+              <span className="text-on-surface-variant">PACIENCIA DEL CANDIDATO EN MESA</span>
+              <span
+                className={`font-data-mono tabular-nums ${
+                  officePatience <= 30
+                    ? 'text-red-400'
+                    : officePatience <= 60
+                      ? 'text-amber-300'
+                      : 'text-emerald-400'
+                }`}
+              >
+                {officePatience}% RESTANTE
               </span>
             </div>
-            <div className="relative h-4 bg-white/10">
+            <div className="h-3 bg-white/10">
               <div
                 className={`h-full transition-all duration-300 ${
-                  currentScore >= targetBar ? 'bg-emerald-400' : 'bg-amber-400'
+                  officePatience <= 30
+                    ? 'bg-red-500'
+                    : officePatience <= 60
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-400'
                 }`}
-                style={{ width: `${currentScore}%` }}
+                style={{ width: `${officePatience}%` }}
               />
-              <div
-                className="absolute -top-2 -translate-x-1/2 flex flex-col items-center"
-                style={{ left: `${targetBar}%` }}
-              >
-                <div className="w-0.5 h-7 bg-red-500" />
+            </div>
+            <p className="text-[11px] text-on-surface-variant">
+              Solo conocerás su respuesta cuando presentes formalmente la oferta. Cada rechazo consume
+              su paciencia.
+            </p>
+          </div>
+
+          {/* Respuesta específica SOLO tras haber lanzado una oferta */}
+          {lastOfferResult && (
+            <div className="bg-[#0b101c] border border-amber-400/40 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label-caps text-[10px] text-amber-300">
+                  RESPUESTA A TU OFERTA #{lastOfferResult.offerNumber}
+                </span>
+                <span className="font-data-mono text-xs text-red-400">
+                  -{lastOfferResult.patienceDrop}% PACIENCIA
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {lastOfferResult.clauses.map((c) => (
+                  <div
+                    key={c.label}
+                    className={`p-2.5 border text-xs ${
+                      c.ok
+                        ? 'border-emerald-500/35 bg-emerald-500/5'
+                        : 'border-red-500/40 bg-red-500/5'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 font-label-caps text-[10px]">
+                      <span className="text-white">{c.label}</span>
+                      <span className={c.ok ? 'text-emerald-400' : 'text-red-400'}>
+                        {c.ok ? 'BIEN' : 'MEJORAR'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-on-surface-variant mt-0.5">{c.note}</p>
+                  </div>
+                ))}
               </div>
             </div>
-          </div>
+          )}
 
           {!failed ? (
             <div className="space-y-4">
@@ -848,10 +1059,10 @@ function OfficeNegotiationModal({
               <div>
                 <div className="flex justify-between text-xs mb-1">
                   <span className="font-label-caps text-[10px] text-on-surface-variant">
-                    DURACIÓN DEL CONTRATO
+                    {isRenew ? 'AMPLIACIÓN DE CONTRATO' : 'DURACIÓN DEL CONTRATO'}
                   </span>
                   <span className="font-data-mono text-white tabular-nums">
-                    {durationRaces} carreras
+                    {isRenew ? `+${durationRaces} carreras` : `${durationRaces} carreras`}
                   </span>
                 </div>
                 <input
@@ -869,7 +1080,7 @@ function OfficeNegotiationModal({
                 <span className="font-label-caps text-[10px] text-on-surface-variant block mb-2">
                   IMPORTANCIA EN EL EQUIPO
                 </span>
-                {isDriver ? (
+                {isDriverLike ? (
                   <div className="grid grid-cols-3 gap-2">
                     {(
                       ['PRIMER PILOTO', 'SEGUNDO PILOTO', 'RESERVA / DESARROLLO'] as DriverImportance[]
@@ -913,7 +1124,7 @@ function OfficeNegotiationModal({
                 onClick={handleSubmit}
                 className="w-full py-3.5 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer"
               >
-                PRESENTAR CONTRATO EN DESPACHO
+                {isRenew ? 'PRESENTAR OFERTA DE RENOVACIÓN (€1.1M)' : 'PRESENTAR CONTRATO EN DESPACHO'}
               </button>
             </div>
           ) : (

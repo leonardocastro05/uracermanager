@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSETS, DISCIPLINES_CONFIG } from '../data/gameData';
+import { ASSETS, DISCIPLINES_CONFIG, getSeasonCalendar } from '../data/gameData';
 import { isRosterComplete, useGame } from '../context/GameContext';
 import { StoryTab } from '../types';
 import { HQ3DView } from './HQ3DView';
@@ -57,7 +57,7 @@ const TABLET_APPS: TabletAppMeta[] = [
   {
     id: 'calendar',
     label: 'Calendario',
-    subtitle: '22 GPs y Clasificación',
+    subtitle: 'Temporada y Clasificación',
     icon: 'calendar_month',
     accentBg: 'from-sky-500/35 to-cyan-900/45 border-sky-400/60 text-sky-200',
   },
@@ -85,6 +85,7 @@ export function VirtualPC() {
   } = useGame();
 
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [trackFullscreen, setTrackFullscreen] = useState(false);
 
   // Estado para deslizar y desbloquear la tablet
   const [dragPct, setDragPct] = useState(0);
@@ -93,6 +94,12 @@ export function VirtualPC() {
 
   // Animación de instalación de las 7 apps al aceptar el rescate
   const [installingPct, setInstallingPct] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (storyTab !== 'calendar') {
+      setTrackFullscreen(false);
+    }
+  }, [storyTab]);
 
   useEffect(() => {
     if (installingPct === null) return;
@@ -133,10 +140,10 @@ export function VirtualPC() {
   // PANTALLA DE BLOQUEO DE LA TABLET (Arrastrar para desbloquear)
   if (!story.tabletUnlocked) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#06080f]">
+      <div className="h-screen w-full overflow-hidden flex flex-col bg-[#06080f]">
         <MainHeader />
-        <div className="flex-1 flex items-center justify-center p-4 sm:p-8">
-          <div className="w-full max-w-[1040px] rounded-[30px] border-[10px] border-[#1c2333] bg-[#0a0e18] shadow-[0_30px_90px_rgba(0,0,0,0.85)] overflow-hidden relative min-h-[600px] flex flex-col justify-between">
+        <div className="flex-1 min-h-0 flex items-center justify-center p-3 sm:p-5">
+          <div className="w-full max-w-[1040px] h-full max-h-[680px] rounded-[26px] border-[8px] border-[#1c2333] bg-[#0a0e18] shadow-[0_30px_90px_rgba(0,0,0,0.85)] overflow-hidden relative flex flex-col justify-between">
             {/* Fondo de pantalla de la tablet */}
             <img
               src={ASSETS.loadingBg}
@@ -235,15 +242,30 @@ export function VirtualPC() {
     );
   }
 
-  return (
-    <div className="min-h-screen flex flex-col bg-[#06080f]">
-      <MainHeader />
+  const isFullscreenTrack = storyTab === 'calendar' && trackFullscreen;
 
-      {/* Marco físico de Tablet OS */}
-      <div className="flex-1 w-full max-w-[1480px] mx-auto px-2 sm:px-6 py-4 flex flex-col">
-        <div className="flex-1 rounded-[26px] border-[8px] border-[#1c2333] bg-[#0a0f1a] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col relative">
+  return (
+    <div className="h-screen w-full overflow-hidden flex flex-col bg-[#06080f]">
+      {!isFullscreenTrack && <MainHeader />}
+
+      {/* Marco físico de Tablet OS ajustado 100% al alto de pantalla (desaparece al salir a pista) */}
+      <div
+        className={
+          isFullscreenTrack
+            ? 'fixed inset-0 z-40 flex flex-col bg-[#06080f]'
+            : 'flex-1 min-h-0 w-full max-w-[1480px] mx-auto px-2 sm:px-4 py-2 flex flex-col'
+        }
+      >
+        <div
+          className={
+            isFullscreenTrack
+              ? 'flex-1 min-h-0 bg-[#06080f] overflow-hidden flex flex-col relative'
+              : 'flex-1 min-h-0 rounded-[22px] border-[6px] border-[#1c2333] bg-[#0a0f1a] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col relative'
+          }
+        >
           {/* Barra superior de estado del OS de la Tablet */}
-          <div className="bg-[#0e1422] border-b border-outline-variant/35 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          {!isFullscreenTrack && (
+          <div className="shrink-0 bg-[#0e1422] border-b border-outline-variant/35 px-4 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-4 sm:gap-6">
               <div>
                 <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
@@ -340,9 +362,10 @@ export function VirtualPC() {
               </button>
             </div>
           </div>
+          )}
 
           {/* Aviso de Bancarrota */}
-          {story.bankrupt && (
+          {!isFullscreenTrack && story.bankrupt && (
             <div className="p-4 sm:p-6 bg-red-950/80 border-b border-red-500 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div>
                 <h3 className="font-display-lg text-xl text-red-200">ESCUDERÍA EN BANCARROTA</h3>
@@ -362,10 +385,10 @@ export function VirtualPC() {
           )}
 
           {/* Área de Pantalla Principal de la Tablet */}
-          <div className="flex-1 relative overflow-y-auto custom-scrollbar">
+          <div className="flex-1 min-h-0 relative overflow-y-auto custom-scrollbar">
             {/* ESCRITORIO DE LA TABLET CON FONDO DE PANTALLA Y APPS */}
             {storyTab === 'home' && (
-              <div className="min-h-full relative p-5 sm:p-10 flex flex-col justify-between gap-8">
+              <div className="min-h-full relative p-4 sm:p-6 flex flex-col justify-between gap-4">
                 <img
                   src={ASSETS.loadingBg}
                   alt="Wallpaper Tablet"
@@ -373,12 +396,12 @@ export function VirtualPC() {
                 />
                 <div className="absolute inset-0 bg-gradient-to-b from-[#080c16]/80 via-[#080c16]/75 to-[#080c16]/95 pointer-events-none" />
 
-                <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <span className="font-label-caps text-[10px] text-primary-fixed-dim">
                       APEX PAD OS · {story.bankruptcyOfferAccepted ? 'TODAS LAS APPS INSTALADAS' : 'MODO RECEPCIÓN INICIAL'}
                     </span>
-                    <h1 className="font-display-lg text-2xl sm:text-4xl text-white mt-1">
+                    <h1 className="font-display-lg text-2xl sm:text-3xl text-white mt-0.5">
                       {story.bankruptcyOfferAccepted
                         ? `Panel de Control · ${story.teamName}`
                         : 'Tienes 1 correo urgente pendiente'}
@@ -386,7 +409,7 @@ export function VirtualPC() {
                   </div>
 
                   {story.bankruptcyOfferAccepted && (
-                    <div className="bg-[#0c1220]/90 border border-outline-variant/40 px-4 py-2.5 font-data-mono text-xs text-primary">
+                    <div className="bg-[#0c1220]/90 border border-outline-variant/40 px-4 py-2 font-data-mono text-xs text-primary">
                       NVL CUENTA: <strong className="text-primary-fixed-dim">{account.level}</strong>{' '}
                       · TEMPORADAS COMPLETAS:{' '}
                       <strong className="text-amber-300">{story.seasonsCompleted}</strong>
@@ -395,7 +418,7 @@ export function VirtualPC() {
                 </div>
 
                 {/* Cuadrícula de Iconos de Apps de la Tablet */}
-                <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5 max-w-5xl mx-auto w-full">
+                <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 max-w-5xl mx-auto w-full">
                   {TABLET_APPS.map((app) => {
                     const installed =
                       story.bankruptcyOfferAccepted || app.id === 'inbox';
@@ -408,14 +431,14 @@ export function VirtualPC() {
                         type="button"
                         disabled={!installed}
                         onClick={() => installed && setStoryTab(app.id)}
-                        className={`group p-5 text-left border transition-all relative flex flex-col justify-between min-h-[145px] ${
+                        className={`group p-4 text-left border transition-all relative flex flex-col justify-between min-h-[112px] ${
                           installed
                             ? `bg-gradient-to-br ${app.accentBg} hover:-translate-y-0.5 hover:shadow-[0_12px_30px_rgba(0,0,0,0.5)] cursor-pointer`
                             : 'bg-white/[0.02] border-dashed border-white/15 opacity-45 cursor-not-allowed'
                         }`}
                       >
                         <div className="flex items-start justify-between">
-                          <div className="w-12 h-12 rounded-xl bg-black/45 border border-white/15 flex items-center justify-center">
+                          <div className="w-10 h-10 rounded-xl bg-black/45 border border-white/15 flex items-center justify-center">
                             <span className="material-symbols-outlined text-2xl">
                               {!installed ? 'downloading' : isCalLocked ? 'lock' : app.icon}
                             </span>
@@ -464,7 +487,13 @@ export function VirtualPC() {
 
             {/* CONTENIDO DE CADA APP ABIERTA */}
             {storyTab !== 'home' && (
-              <div className="max-w-[1400px] mx-auto px-4 sm:px-8 py-6">
+              <div
+                className={
+                  isFullscreenTrack
+                    ? 'w-full h-full min-h-full'
+                    : 'max-w-[1400px] mx-auto px-4 sm:px-6 py-4'
+                }
+              >
                 {storyTab === 'hq' && <HQ3DView />}
                 {storyTab === 'roster' && <RosterView onGoMarket={() => setStoryTab('market')} />}
                 {storyTab === 'market' && <MarketView />}
@@ -476,14 +505,18 @@ export function VirtualPC() {
                 )}
                 {storyTab === 'training' && <TrainingAppView />}
                 {storyTab === 'calendar' && (
-                  <WeekendManagerView onGoMarket={() => setStoryTab('market')} />
+                  <WeekendManagerView
+                    onGoMarket={() => setStoryTab('market')}
+                    onTrackFullscreenChange={setTrackFullscreen}
+                  />
                 )}
               </div>
             )}
           </div>
 
           {/* Dock inferior de navegación rápida de la Tablet */}
-          <nav className="bg-[#0d1320] border-t border-outline-variant/35 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 overflow-x-auto">
+          {!isFullscreenTrack && (
+          <nav className="shrink-0 bg-[#0d1320] border-t border-outline-variant/35 px-3 sm:px-5 py-1.5 flex items-center justify-between gap-2 overflow-x-auto">
             <button
               type="button"
               onClick={() => setStoryTab('home')}
@@ -527,6 +560,7 @@ export function VirtualPC() {
               })}
             </div>
           </nav>
+          )}
 
           {/* Overlay de Instalación de Apps tras aceptar el equipo en bancarrota */}
           {installingPct !== null && (
@@ -563,7 +597,7 @@ export function VirtualPC() {
       </div>
 
       {/* Modal de Fin de Temporada: Ascender de categoría o Permanecer */}
-      {story.seasonEndPendingChoice && (
+      {!isFullscreenTrack && story.seasonEndPendingChoice && (
         <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
           <div className="glass-panel border border-primary-fixed-dim/60 max-w-xl w-full p-6 sm:p-8 space-y-5">
             <span className="font-label-caps text-[10px] text-tertiary-fixed-dim">
@@ -573,7 +607,7 @@ export function VirtualPC() {
               ¡Fin de Temporada en {leagueName}!
             </h2>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Has completado las {22} carreras del calendario. Tu escudería suma{' '}
+              Has completado las {getSeasonCalendar(story.discipline, story.seriesTierIndex).length} carreras del calendario. Tu escudería suma{' '}
               <strong className="text-primary-fixed-dim">{story.standingsPoints} PTS</strong> y has
               completado <strong>{story.seasonsCompleted} temporada(s)</strong> (requisito clave para
               el Edificio de Neumáticos).

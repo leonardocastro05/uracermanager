@@ -1090,7 +1090,20 @@ export function generateSponsorPool(
   return offers;
 }
 
-export { CIRCUITS_CALENDAR } from './circuitsCalendar';
+export {
+  CIRCUITS_CALENDAR,
+  getDisciplineCircuits,
+  getSeasonCalendar,
+} from './circuitsCalendar';
+export {
+  ALL_COMPOUNDS,
+  estimateTyreStintLaps,
+  formatLapTimeSec,
+  getActualRaceLaps,
+  getDisciplineWearMult,
+  getTyreWearMitigation,
+  TYRE_COMPOUND_META,
+} from './tyrePhysics';
 
 export const BANKRUPTCY_OFFER_EMAIL: InboxMessage = {
   id: 'mail-rescue-2026',

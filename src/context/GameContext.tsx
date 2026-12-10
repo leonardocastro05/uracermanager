@@ -1,14 +1,16 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   BANKRUPTCY_OFFER_EMAIL,
-  CIRCUITS_CALENDAR,
   DIFFICULTIES,
   DISCIPLINES_CONFIG,
   generateSponsorPool,
+  getDisciplineCircuits,
+  getSeasonCalendar,
   INITIAL_CAR_PARTS,
   INITIAL_HQ_MODULES,
   POST_ACCEPT_EMAILS,
   RIVAL_TEAMS_DATA,
+  TYRE_COMPOUND_META,
 } from '../data/gameData';
 import {
   computeFairnessScore,
@@ -42,7 +44,11 @@ import {
   OnlineMarketDriver,
   OnlineProfileState,
   OnlineRankedTier,
+  PracticeParamFeedback,
+  PracticeSessionReport,
   RankedServerPlayer,
+  SessionTimesheetRow,
+  SetupFeedbackLevel,
   SponsorContract,
   SponsorSlotType,
   StaffImportance,
@@ -51,6 +57,7 @@ import {
   StoryState,
   StoryTab,
   TrackSkinId,
+  TyreCompoundId,
 } from '../types';
 
 const ACCOUNT_STORAGE_KEY = 'ms_manager_account_v2';
@@ -239,6 +246,7 @@ function createStoryState(
       p1Score: null,
       p2Score: null,
       p3Score: null,
+      practiceReports: [],
       gridPosition: null,
       driver2GridPosition: null,
     },
@@ -246,6 +254,8 @@ function createStoryState(
     racesCompleted: 0,
     seasonsCompleted: 0,
     seasonEndPendingChoice: false,
+    objectiveFailStreak: 0,
+    badResultStreak: 0,
     driverStandings,
     teamStandings,
     roundHistory: [],
@@ -280,7 +290,7 @@ export function evaluateSetupProximity(setup: CarSetup, ideal: CarSetup): {
   pressureDiff: number;
   suspensionDiff: number;
   gearDiff: number;
-  label: 'MUY LEJOS' | 'LEJOS' | 'CERCA' | 'ÓPTIMO';
+  label: SetupFeedbackLevel;
 } {
   const aeroDiff = Math.abs(setup.aero - ideal.aero);
   const pressureDiff = Math.abs(setup.tyrePressure - ideal.tyrePressure) * 14;
@@ -288,12 +298,180 @@ export function evaluateSetupProximity(setup: CarSetup, ideal: CarSetup): {
   const gearDiff = Math.abs(setup.gearRatio - ideal.gearRatio);
   const avgPenalty = (aeroDiff + pressureDiff + suspensionDiff + gearDiff) / 4;
   const score = Math.max(12, Math.min(100, Math.round(100 - avgPenalty * 1.15)));
-  const label =
+  const label: SetupFeedbackLevel =
     score >= 90 ? 'ÓPTIMO' : score >= 74 ? 'CERCA' : score >= 52 ? 'LEJOS' : 'MUY LEJOS';
   return { score, aeroDiff, pressureDiff, suspensionDiff, gearDiff, label };
 }
 
+function classifyParamStatus(diff: number): SetupFeedbackLevel {
+  if (diff <= 4) return 'ÓPTIMO';
+  if (diff <= 11) return 'CERCA';
+  if (diff <= 22) return 'LEJOS';
+  return 'MUY LEJOS';
+}
+
+export function buildPracticeSessionReport(
+  phase: 'p1' | 'p2' | 'p3',
+  setup: CarSetup,
+  ideal: CarSetup,
+  techBonus: number,
+  techStars: number,
+  compound: TyreCompoundId = 'M',
+  timesheet?: SessionTimesheetRow[]
+): PracticeSessionReport {
+  const evalRes = evaluateSetupProximity(setup, ideal);
+  const finalScore = Math.min(100, evalRes.score + techBonus);
+  const finalLabel: SetupFeedbackLevel =
+    finalScore >= 90 ? 'ÓPTIMO' : finalScore >= 74 ? 'CERCA' : finalScore >= 52 ? 'LEJOS' : 'MUY LEJOS';
+
+  const aeroStatus = classifyParamStatus(evalRes.aeroDiff);
+  const pressureStatus = classifyParamStatus(evalRes.pressureDiff);
+  const suspStatus = classifyParamStatus(evalRes.suspensionDiff);
+  const gearStatus = classifyParamStatus(evalRes.gearDiff);
+
+  const aeroHint =
+    aeroStatus === 'ÓPTIMO'
+      ? 'Equilibrio aerodinámico clavado entre recta y curva.'
+      : setup.aero < ideal.aero
+        ? aeroStatus === 'CERCA'
+          ? 'Muy cerca: un punto más de carga daría más apoyo.'
+          : 'Falta agarre en curva rápida: pide más carga.'
+        : aeroStatus === 'CERCA'
+          ? 'Muy cerca: descarga ligeramente para ganar punta.'
+          : 'Demasiada resistencia en recta: reduce carga.';
+
+  const pressureHint =
+    pressureStatus === 'ÓPTIMO'
+      ? 'Temperatura y huella de goma en ventana ideal.'
+      : setup.tyrePressure < ideal.tyrePressure
+        ? pressureStatus === 'CERCA'
+          ? 'Muy cerca: sube un poco la presión para estabilizar.'
+          : 'Goma blanda en apoyo lateral: presión demasiado baja.'
+        : pressureStatus === 'CERCA'
+          ? 'Muy cerca: baja ligeramente la presión.'
+          : 'Sobrecalentamiento central: presión demasiado alta.';
+
+  const suspHint =
+    suspStatus === 'ÓPTIMO'
+      ? 'Paso por pianos y estabilidad en frenada perfectos.'
+      : setup.suspension < ideal.suspension
+        ? suspStatus === 'CERCA'
+          ? 'Muy cerca: endurece un punto la suspensión.'
+          : 'Coche algo blando en cambios de dirección: endurece.'
+        : suspStatus === 'CERCA'
+          ? 'Muy cerca: ablanda ligeramente para traccionar.'
+          : 'Rebote excesivo en pianos: suspensión muy rígida.';
+
+  const gearHint =
+    gearStatus === 'ÓPTIMO'
+      ? 'Escalado de marchas perfecto al final de recta.'
+      : setup.gearRatio < ideal.gearRatio
+        ? gearStatus === 'CERCA'
+          ? 'Muy cerca: alarga un punto la caja de cambios.'
+          : 'Llega pronto al corte: relación demasiado corta.'
+        : gearStatus === 'CERCA'
+          ? 'Muy cerca: acorta ligeramente para acelerar mejor.'
+          : 'Poca aceleración saliendo de curvas: marchas muy largas.';
+
+  const params: PracticeParamFeedback[] = [
+    {
+      key: 'aero',
+      label: 'Carga Aerodinámica',
+      testedValue: `${setup.aero}%`,
+      status: aeroStatus,
+      hint: aeroHint,
+    },
+    {
+      key: 'tyrePressure',
+      label: 'Presión Neumáticos',
+      testedValue: `${setup.tyrePressure.toFixed(1)} PSI`,
+      status: pressureStatus,
+      hint: pressureHint,
+    },
+    {
+      key: 'suspension',
+      label: 'Suspensión',
+      testedValue: `${setup.suspension}%`,
+      status: suspStatus,
+      hint: suspHint,
+    },
+    {
+      key: 'gearRatio',
+      label: 'Relación Marchas',
+      testedValue: `${setup.gearRatio}%`,
+      status: gearStatus,
+      hint: gearHint,
+    },
+  ];
+
+  const engineerNote =
+    finalLabel === 'ÓPTIMO'
+      ? techStars >= 3.5
+        ? 'Telemetría de laboratorio: el monoplaza está listo para exprimir la Qualy.'
+        : 'Gran tanda en pista, el piloto se siente muy cómodo con este reglaje.'
+      : finalLabel === 'CERCA'
+        ? 'Base competitiva. Ajusta los detalles señalados en rojo o ámbar para la siguiente tanda.'
+        : 'Reglaje descompensado en pista. Revisa cada parámetro abajo antes de volver a salir.';
+
+  return {
+    phase,
+    compound,
+    setup: { ...setup },
+    score: finalScore,
+    label: finalLabel,
+    params,
+    engineerNote,
+    timesheet,
+  };
+}
+
+export interface RaceClassificationRow {
+  position: number;
+  id: string;
+  name: string;
+  teamName: string;
+  teamColor: string;
+  isPlayer: boolean;
+  gapSec: number;
+  pitStops: number;
+  pointsEarned: number;
+}
+
+export interface PostRacePressArticle {
+  outlet: string;
+  headline: string;
+  subheadline: string;
+  quote: string;
+  tone: 'elogio' | 'positivo' | 'neutro' | 'critica' | 'crisis';
+  reasons: string[];
+}
+
+export interface PostRaceSponsorReport {
+  raceSponsorName: string | null;
+  raceSponsorPayM: number;
+  raceSponsorRemaining: number;
+  objectiveSponsorName: string | null;
+  objectiveLabel: string | null;
+  objectiveTargetPos: number | null;
+  objectiveMet: boolean;
+  objectiveBonusM: number;
+  objectiveRemaining: number;
+  failStreak: number;
+  sponsorReactionLevel:
+    | 'ninguno'
+    | 'cumplido'
+    | 'advertencia'
+    | 'enfado'
+    | 'ultimatum'
+    | 'rescindido';
+  sponsorMessage: string;
+  expiredSponsors: string[];
+}
+
 export interface RaceCompletionSummary {
+  circuitName: string;
+  roundNumber: number;
+  racePoints: number;
   xpEarned: number;
   prizeM: number;
   sponsorM: number;
@@ -301,8 +479,12 @@ export interface RaceCompletionSummary {
   salariesM: number;
   moralDelta: number;
   repDelta: number;
+  famaDelta: number;
   avgWearLoss: number;
   seasonFinished: boolean;
+  classification: RaceClassificationRow[];
+  pressArticle: PostRacePressArticle;
+  sponsorReport: PostRaceSponsorReport;
 }
 
 interface GameContextValue {
@@ -369,8 +551,10 @@ interface GameContextValue {
     driverId: string,
     extraRaces?: number,
     newSalaryM?: number,
-    bonusM?: number
-  ) => void;
+    bonusM?: number,
+    importance?: DriverImportance
+  ) => boolean;
+  penalizeDriverPatience: (driverId: string, dropAmount: number) => void;
   hireStaff: (
     staff: MarketStaff,
     salaryPerRaceM?: number,
@@ -385,12 +569,26 @@ interface GameContextValue {
   refreshSponsorOffers: () => void;
   // Weekend & Race & Season Progression
   setWeekendPhase: (phase: StoryState['weekend']['phase']) => void;
-  submitPracticeSetup: (phase: 'p1' | 'p2' | 'p3', setup: CarSetup) => number;
+  submitPracticeSetup: (
+    phase: 'p1' | 'p2' | 'p3',
+    setup: CarSetup,
+    compound: TyreCompoundId
+  ) => PracticeSessionReport;
   completeQualy: (p1Grid: number, p2Grid: number) => void;
   completeStoryRace: (
     p1Pos: number,
     p2Pos: number,
-    raceClassification?: { id: string; name: string; teamName: string; position: number; dnf?: boolean }[]
+    raceClassification?: {
+      id: string;
+      name: string;
+      teamName: string;
+      position: number;
+      teamColor?: string;
+      gapSec?: number;
+      pitStops?: number;
+      isPlayer?: boolean;
+      dnf?: boolean;
+    }[]
   ) => RaceCompletionSummary;
   resolveSeasonEnd: (ascend: boolean) => void;
   // Online Completo
@@ -1145,13 +1343,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     driverId: string,
     extraRaces = 6,
     newSalaryM?: number,
-    bonusM?: number
-  ) => {
-    if (!story) return;
+    bonusM?: number,
+    importance?: DriverImportance
+  ): boolean => {
+    if (!story) return false;
     const cost = 1.1;
     if (story.budgetM < cost) {
       showToast('Saldo insuficiente para prima de renovación (€1.1M).');
-      return;
+      return false;
     }
     setStory((prev) => {
       if (!prev) return prev;
@@ -1163,8 +1362,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             ? {
                 ...d,
                 racesRemaining: d.racesRemaining + extraRaces,
+                contractTotalRaces: d.contractTotalRaces + extraRaces,
                 salaryPerRaceM: newSalaryM ?? d.salaryPerRaceM,
                 seasonGoalBonusM: bonusM ?? d.seasonGoalBonusM,
+                importance: importance ?? d.importance,
                 patience: Math.min(100, d.patience + 18),
               }
             : d
@@ -1172,6 +1373,21 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       };
     });
     showToast(`Contrato renovado (+${extraRaces} carreras y +18% paciencia).`);
+    return true;
+  };
+
+  const penalizeDriverPatience = (driverId: string, dropAmount: number) => {
+    setStory((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        drivers: prev.drivers.map((d) =>
+          d.id === driverId
+            ? { ...d, patience: Math.max(5, Math.round(d.patience - dropAmount)) }
+            : d
+        ),
+      };
+    });
   };
 
   const hireStaff = (
@@ -1259,6 +1475,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         raceSponsor: offer.slotType === 'race' ? { ...offer } : prev.raceSponsor,
         objectiveSponsor:
           offer.slotType === 'objective' ? { ...offer } : prev.objectiveSponsor,
+        objectiveFailStreak:
+          offer.slotType === 'objective' ? 0 : prev.objectiveFailStreak ?? 0,
         sponsorPool: newPool,
       };
     });
@@ -1322,34 +1540,122 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const submitPracticeSetup = (phase: 'p1' | 'p2' | 'p3', setup: CarSetup): number => {
-    if (!story) return 50;
+  const submitPracticeSetup = (
+    phase: 'p1' | 'p2' | 'p3',
+    setup: CarSetup,
+    compound: TyreCompoundId
+  ): PracticeSessionReport => {
+    const activeCalendar = getSeasonCalendar(
+      story?.discipline ?? 'monoplazas',
+      story?.seriesTierIndex ?? 0
+    );
     const circuit =
-      CIRCUITS_CALENDAR[story.weekend.roundIndex % CIRCUITS_CALENDAR.length];
-    const evalRes = evaluateSetupProximity(setup, circuit.idealSetup);
-    const techBonus = story.staff.tech_engineer
+      activeCalendar[(story?.weekend.roundIndex ?? 0) % activeCalendar.length];
+    const techBonus = story?.staff.tech_engineer
       ? Math.round((story.staff.tech_engineer.rating - 55) / 6)
       : 0;
-    const finalScore = Math.min(100, evalRes.score + techBonus);
+    const techStars = story?.staff.tech_engineer?.stars ?? 1.5;
+    const evalRes = evaluateSetupProximity(setup, circuit.idealSetup);
+    const phaseIdx = phase === 'p1' ? 1 : phase === 'p2' ? 2 : 3;
+    const baseSec = circuit.baseLapSec ?? 82.4;
 
-    setStory((prev) => {
-      if (!prev) return prev;
-      const nextPhase = phase === 'p1' ? 'p2' : phase === 'p2' ? 'p3' : 'qualy';
-      return {
-        ...prev,
-        weekend: {
-          ...prev.weekend,
-          currentSetup: setup,
-          phase: nextPhase,
-          p1Score: phase === 'p1' ? finalScore : prev.weekend.p1Score,
-          p2Score: phase === 'p2' ? finalScore : prev.weekend.p2Score,
-          p3Score: phase === 'p3' ? finalScore : prev.weekend.p3Score,
-        },
-      };
+    const getLvl = (id: string) => story?.hqModules.find((m) => m.id === id)?.level ?? 1;
+    const hqPaceDelta =
+      (getLvl('engine') - 1) * 0.16 +
+      (getLvl('front_wing') - 1) * 0.11 +
+      (getLvl('rear_wing') - 1) * 0.11;
+
+    const rawRows: Omit<SessionTimesheetRow, 'position' | 'gapSec'>[] = [];
+
+    const p1 = story?.drivers[0];
+    const p2 = story?.drivers[1];
+    const playerColor = story?.livery.primaryColor ?? '#00dce3';
+    const teamLabel = story?.teamName ?? 'Tu Escudería';
+
+    const compPaceSec = (c: TyreCompoundId) => -TYRE_COMPOUND_META[c].paceBonus * 42;
+
+    const p1SkillDelta = ((p1?.pace ?? 74) - 76) * 0.085;
+    const p2SkillDelta = ((p2?.pace ?? 71) - 76) * 0.085;
+    const setupDelta = (84 - evalRes.score) * 0.036;
+
+    rawRows.push({
+      id: p1?.id ?? 'player-1',
+      name: p1?.name ?? 'Piloto 1',
+      teamName: teamLabel,
+      teamColor: playerColor,
+      compound,
+      lapTimeSec: Number((baseSec + 0.55 + setupDelta - p1SkillDelta - hqPaceDelta + compPaceSec(compound)).toFixed(3)),
+      isPlayer: true,
     });
 
-    showToast(`${phase.toUpperCase()} completada: afinación al ${finalScore}% (${evalRes.label}).`);
-    return finalScore;
+    rawRows.push({
+      id: p2?.id ?? 'player-2',
+      name: p2?.name ?? 'Piloto 2',
+      teamName: teamLabel,
+      teamColor: playerColor,
+      compound,
+      lapTimeSec: Number((baseSec + 0.85 + setupDelta - p2SkillDelta - hqPaceDelta + compPaceSec(compound)).toFixed(3)),
+      isPlayer: true,
+    });
+
+    const aiCompounds: TyreCompoundId[] = ['S', 'M', 'H'];
+    RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
+      rt.drivers.forEach((drv, dIdx) => {
+        const aiComp = aiCompounds[(tIdx + dIdx + phaseIdx) % aiCompounds.length];
+        const aiSkillDelta = (drv.skill - 76) * 0.085;
+        const microVar = (((tIdx * 7 + dIdx * 3 + phaseIdx * 5) % 9) - 4) * 0.045;
+        rawRows.push({
+          id: drv.id,
+          name: drv.name,
+          teamName: rt.team,
+          teamColor: rt.primary,
+          compound: aiComp,
+          lapTimeSec: Number((baseSec + 0.65 - aiSkillDelta + compPaceSec(aiComp) + microVar).toFixed(3)),
+          isPlayer: false,
+        });
+      });
+    });
+
+    rawRows.sort((a, b) => a.lapTimeSec - b.lapTimeSec);
+    const bestLap = rawRows[0].lapTimeSec;
+    const timesheet: SessionTimesheetRow[] = rawRows.map((row, idx) => ({
+      ...row,
+      position: idx + 1,
+      gapSec: idx === 0 ? 0 : Number((row.lapTimeSec - bestLap).toFixed(3)),
+    }));
+
+    const report = buildPracticeSessionReport(
+      phase,
+      setup,
+      circuit.idealSetup,
+      techBonus,
+      techStars,
+      compound,
+      timesheet
+    );
+
+    if (story) {
+      setStory((prev) => {
+        if (!prev) return prev;
+        const nextPhase = phase === 'p1' ? 'p2' : phase === 'p2' ? 'p3' : 'qualy';
+        const prevReports = (prev.weekend.practiceReports ?? []).filter((r) => r.phase !== phase);
+        return {
+          ...prev,
+          weekend: {
+            ...prev.weekend,
+            currentSetup: setup,
+            phase: nextPhase,
+            p1Score: phase === 'p1' ? report.score : prev.weekend.p1Score,
+            p2Score: phase === 'p2' ? report.score : prev.weekend.p2Score,
+            p3Score: phase === 'p3' ? report.score : prev.weekend.p3Score,
+            practiceReports: [...prevReports, report],
+          },
+        };
+      });
+      showToast(`${phase.toUpperCase()} completada: telemetría ${report.score}% (${report.label}).`);
+    }
+
+    return report;
   };
 
   const completeQualy = (p1Grid: number, p2Grid: number) => {
@@ -1371,20 +1677,31 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const completeStoryRace = (
     p1Pos: number,
     p2Pos: number,
-    raceClassification?: { id: string; name: string; teamName: string; position: number; dnf?: boolean }[]
+    raceClassification?: {
+      id: string;
+      name: string;
+      teamName: string;
+      position: number;
+      teamColor?: string;
+      gapSec?: number;
+      pitStops?: number;
+      isPlayer?: boolean;
+      dnf?: boolean;
+    }[]
   ): RaceCompletionSummary => {
     const diff =
       DIFFICULTIES.find((d) => d.id === (story?.difficulty ?? 'desafiante')) ?? DIFFICULTIES[1];
     const disciplineMeta = DISCIPLINES_CONFIG[story?.discipline ?? 'monoplazas'];
     const tierMeta =
       disciplineMeta.tiers[story?.seriesTierIndex ?? 0] ?? disciplineMeta.tiers[0];
+    const isStress = story?.difficulty === 'estresante';
+    const isSimple = story?.difficulty === 'simple';
 
     const xpEarned = Math.round(diff.baseXpPerRace * (p1Pos <= 10 ? 1.25 : 1.0));
     addAccountXp(xpEarned);
 
     const racePoints = (PTS_TABLE[p1Pos] ?? 0) + (PTS_TABLE[p2Pos] ?? 0);
-    const diffMoneyMult =
-      story?.difficulty === 'simple' ? 1.3 : story?.difficulty === 'desafiante' ? 1.0 : 0.82;
+    const diffMoneyMult = isSimple ? 1.3 : isStress ? 0.82 : 1.0;
 
     const prizeM = Number(
       (
@@ -1394,14 +1711,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       ).toFixed(2)
     );
 
+    const bestPos = Math.min(p1Pos, p2Pos);
     const raceSp = story?.raceSponsor ?? null;
     const objSp = story?.objectiveSponsor ?? null;
-    const raceSpPay = raceSp ? raceSp.payPerRaceM * diffMoneyMult : 0;
+    const objectiveMet = objSp ? bestPos <= objSp.targetPos : bestPos <= 12;
+
+    const raceSpPay = raceSp ? Number((raceSp.payPerRaceM * diffMoneyMult).toFixed(2)) : 0;
     const objSpPay =
-      objSp && (p1Pos <= objSp.targetPos || p2Pos <= objSp.targetPos)
-        ? objSp.objectiveBonusM * diffMoneyMult
-        : 0;
+      objSp && objectiveMet ? Number((objSp.objectiveBonusM * diffMoneyMult).toFixed(2)) : 0;
     const sponsorM = Number((raceSpPay + objSpPay).toFixed(2));
+
+    const prevObjFailStreak = story?.objectiveFailStreak ?? 0;
+    const nextObjFailStreak = objSp ? (objectiveMet ? 0 : prevObjFailStreak + 1) : 0;
+    const prevBadStreak = story?.badResultStreak ?? 0;
+    const nextBadStreak = bestPos > 12 ? prevBadStreak + 1 : 0;
 
     const tyreMod = story?.hqModules.find((m) => m.id === 'tyres');
     const tyreM =
@@ -1420,32 +1743,180 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         )
       : 0;
 
-    const goodResult = p1Pos <= 12;
-    const moralDelta = goodResult
-      ? 6
-      : story?.difficulty === 'estresante'
-        ? -11
-        : story?.difficulty === 'desafiante'
-          ? -6
-          : -2;
-    const repDelta =
-      p1Pos <= 6
+    const currentRound = story?.weekend.roundIndex ?? 0;
+    const activeCalendar = getSeasonCalendar(
+      story?.discipline ?? 'monoplazas',
+      story?.seriesTierIndex ?? 0
+    );
+    const circuit = activeCalendar[currentRound % activeCalendar.length];
+    const teamLabel = story?.teamName ?? 'Tu Escudería';
+    const leadDriverName = story?.drivers[0]?.name ?? 'Piloto 1';
+
+    // Evaluación mediática y consecuencias naturales en Moral, Reputación y Fama
+    let pressTone: PostRacePressArticle['tone'] = 'neutro';
+    if (bestPos <= 3) {
+      pressTone = 'elogio';
+    } else if (bestPos <= 10 && (!objSp || objectiveMet)) {
+      pressTone = 'positivo';
+    } else if ((!objSp && bestPos <= 12) || (objSp && objectiveMet && bestPos <= 14)) {
+      pressTone = 'neutro';
+    } else if (nextObjFailStreak >= 2 || nextBadStreak >= 2 || bestPos >= 16) {
+      pressTone = 'crisis';
+    } else {
+      pressTone = 'critica';
+    }
+
+    let moralDelta =
+      bestPos <= 3
+        ? 8
+        : bestPos <= 10
+          ? 5
+          : bestPos <= 12
+            ? 1
+            : isStress
+              ? -6
+              : isSimple
+                ? -2
+                : -4;
+    let repDelta =
+      bestPos <= 3
         ? 6
-        : p1Pos <= 12
-          ? 2
-          : story?.difficulty === 'estresante'
-            ? -8
-            : story?.difficulty === 'desafiante'
-              ? -4
-              : -1;
+        : bestPos <= 6
+          ? 4
+          : bestPos <= 10
+            ? 2
+            : bestPos <= 12
+              ? 0
+              : isStress
+                ? -5
+                : isSimple
+                  ? -1
+                  : -3;
+    let famaDelta =
+      bestPos <= 3 ? 8 : bestPos <= 10 ? 4 : bestPos <= 12 ? 0 : isStress ? -5 : -2;
+
+    const pressReasons: string[] = [];
+
+    if (pressTone === 'elogio') {
+      moralDelta += 2;
+      repDelta += 2;
+      famaDelta += 3;
+      pressReasons.push(`Portadas elogiosas tras lograr podio/victoria (P${bestPos}) en ${circuit.name}.`);
+    } else if (pressTone === 'positivo') {
+      pressReasons.push(`Crónica favorable por sumar puntos sólidos en ${circuit.name}.`);
+    } else if (pressTone === 'neutro') {
+      pressReasons.push(`Valoración discreta de la prensa tras terminar P${p1Pos} y P${p2Pos}.`);
+    } else if (pressTone === 'critica') {
+      moralDelta -= isStress ? 4 : 2;
+      repDelta -= isStress ? 3 : 2;
+      famaDelta -= isStress ? 4 : 2;
+      pressReasons.push(
+        `Ataque de la prensa en ${circuit.name} por finalizar P${p1Pos} y P${p2Pos} sin cumplir expectativas.`
+      );
+    } else if (pressTone === 'crisis') {
+      moralDelta -= isStress ? 6 : 4;
+      repDelta -= isStress ? 5 : 3;
+      famaDelta -= isStress ? 6 : 3;
+      pressReasons.push(
+        `Titulares muy duros cuestionando al muro (${nextBadStreak >= 2 ? `${nextBadStreak} carreras seguidas sin ritmo` : `resultado P${bestPos}`}).`
+      );
+    }
+
+    let sponsorReactionLevel: PostRaceSponsorReport['sponsorReactionLevel'] = 'ninguno';
+    let sponsorMessage =
+      'No tienes patrocinador por objetivos activo. Firma uno en Patrocinadores para obtener primas extra.';
+
+    if (objSp) {
+      if (objectiveMet) {
+        sponsorReactionLevel = 'cumplido';
+        moralDelta += 2;
+        repDelta += 1;
+        famaDelta += 1;
+        sponsorMessage = `${objSp.brandName} celebra el cumplimiento de "${objSp.objectiveLabel}" (P${bestPos}) y transfiere €${objSpPay.toFixed(2)}M.`;
+        pressReasons.push(`Objetivo cumplido con ${objSp.brandName} (+€${objSpPay.toFixed(2)}M).`);
+      } else if (nextObjFailStreak === 1) {
+        sponsorReactionLevel = 'advertencia';
+        moralDelta -= 1;
+        repDelta -= 1;
+        sponsorMessage = `${objSp.brandName} expresa su malestar: pedía ${objSp.objectiveLabel} y vuestro mejor coche fue P${bestPos}. Exigen reacción inmediata.`;
+        pressReasons.push(`1.er incumplimiento con ${objSp.brandName} (aviso comercial).`);
+      } else if (nextObjFailStreak === 2) {
+        sponsorReactionLevel = 'enfado';
+        moralDelta -= 3;
+        repDelta -= 3;
+        famaDelta -= isStress ? 4 : 2;
+        sponsorMessage = `ENFADO DE ${objSp.brandName}: 2.ª carrera consecutiva fallando "${objSp.objectiveLabel}". Envían correo metiendo presión directa.`;
+        pressReasons.push(`2º fallo seguido con ${objSp.brandName}: presión directa sobre el equipo.`);
+      } else {
+        if (isStress) {
+          sponsorReactionLevel = 'rescindido';
+          moralDelta -= 5;
+          repDelta -= 6;
+          famaDelta -= 6;
+          sponsorMessage = `CONTRATO RESCINDIDO: Tras ${nextObjFailStreak} fiascos seguidos, ${objSp.brandName} rompe el acuerdo unilateralmente por bajo rendimiento.`;
+          pressReasons.push(`Ruptura unilateral de ${objSp.brandName} tras ${nextObjFailStreak} fallos seguidos.`);
+        } else {
+          sponsorReactionLevel = 'ultimatum';
+          moralDelta -= 4;
+          repDelta -= 5;
+          famaDelta -= 3;
+          sponsorMessage = `ULTIMÁTUM FINAL DE ${objSp.brandName}: ${nextObjFailStreak} carreras seguidas incumpliendo. Si no cambia la dinámica, cortarán el grifo.`;
+          pressReasons.push(`Ultimátum comercial de ${objSp.brandName} (${nextObjFailStreak} fallos seguidos).`);
+        }
+      }
+    }
+
+    const outlets = [
+      'Motorsport Tribune',
+      'Paddock Confidencial',
+      'La Gaceta del Motor',
+      'Apex Press Internacional',
+    ];
+    const pressOutlet = outlets[currentRound % outlets.length];
+
+    let pressHeadline = `${teamLabel} cumple el expediente en ${circuit.name}`;
+    let pressSubheadline = `Actuación correcta con ${leadDriverName} en P${p1Pos} y P${p2Pos} al caer la bandera a cuadros.`;
+    let pressQuote = `"No fue un día brillante, pero sumamos datos útiles para la próxima cita." — Rueda de prensa post-GP`;
+
+    if (pressTone === 'elogio') {
+      pressHeadline = `¡Golpe de autoridad de ${teamLabel} en ${circuit.name}!`;
+      pressSubheadline = `El muro acierta de pleno y lleva el monoplaza al P${bestPos}, desatando euforia en el paddock y entre patrocinadores.`;
+      pressQuote = `"Hoy el equipo ejecutó cada parada y cada vuelta como candidatos reales al título." — ${pressOutlet}`;
+    } else if (pressTone === 'positivo') {
+      pressHeadline = `${teamLabel} suma puntos valiosos en ${circuit.name}`;
+      pressSubheadline = `Solidez estratégica que deja a la escudería bien posicionada en la zona noble (P${p1Pos} / P${p2Pos}).`;
+      pressQuote = `"Hay margen de mejora, pero la dirección técnica va por el camino correcto." — ${pressOutlet}`;
+    } else if (pressTone === 'critica') {
+      pressHeadline = `Duras críticas contra ${teamLabel} tras otro GP decepcionante en ${circuit.name}`;
+      pressSubheadline =
+        objSp && !objectiveMet
+          ? `Acabar en P${p1Pos} y P${p2Pos} incumple el contrato con ${objSp.brandName} y abre grietas sobre la gestión de carrera.`
+          : `Sin ritmo ni respuesta desde boxes, el equipo se queda fuera de la pelea (P${p1Pos} / P${p2Pos}).`;
+      pressQuote = `"Con esta gestión de pista y este desgaste es imposible convencer a nadie en el paddock." — Columna de opinión, ${pressOutlet}`;
+    } else if (pressTone === 'crisis') {
+      pressHeadline = `CRISIS ABIERTA EN ${teamLabel.toUpperCase()}: La prensa señala al mánager tras el fiasco de ${circuit.name}`;
+      pressSubheadline =
+        nextObjFailStreak >= 2 && objSp
+          ? `${nextObjFailStreak} carreras seguidas fallando ante ${objSp.brandName}. Los patrocinadores pierden la paciencia y el proyecto pierde credibilidad.`
+          : `Desplome hasta P${p1Pos} / P${p2Pos} que dispara la presión interna, hunde la moral del garaje y daña la imagen pública.`;
+      pressQuote = `"O el muro reacciona de inmediato o perderán patrocinadores, moral y prestigio esta misma temporada." — Editorial urgente, ${pressOutlet}`;
+    }
+
+    const pressArticle: PostRacePressArticle = {
+      outlet: pressOutlet,
+      headline: pressHeadline,
+      subheadline: pressSubheadline,
+      quote: pressQuote,
+      tone: pressTone,
+      reasons: pressReasons,
+    };
 
     // Desgaste de piezas mitigado por Zona de Fiabilidad + Ingeniero Técnico
     const reliabilityLvl =
       story?.hqModules.find((m) => m.id === 'reliability')?.level ?? 1;
     const techRating = story?.staff.tech_engineer?.rating ?? 60;
     const enduranceMult = story?.discipline === 'resistencia' ? 1.25 : 1.0;
-    const diffWearMult =
-      story?.difficulty === 'estresante' ? 1.22 : story?.difficulty === 'simple' ? 0.78 : 1.0;
+    const diffWearMult = isStress ? 1.22 : isSimple ? 0.78 : 1.0;
     const wearMitigation = Math.max(
       0.32,
       1 - (reliabilityLvl - 1) * 0.12 - ((techRating - 55) / 45) * 0.25
@@ -1453,8 +1924,94 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const basePartWear = 13.5 * enduranceMult * diffWearMult * wearMitigation;
     const avgWearLoss = Number(basePartWear.toFixed(1));
 
-    const currentRound = story?.weekend.roundIndex ?? 0;
-    const seasonFinished = currentRound + 1 >= CIRCUITS_CALENDAR.length;
+    const seasonFinished = currentRound + 1 >= activeCalendar.length;
+
+    // Construir tabla completa de clasificación final de la carrera (20 coches)
+    const colorByTeam = new Map<string, string>();
+    if (story) {
+      colorByTeam.set(story.teamName, story.livery.primaryColor);
+    }
+    RIVAL_TEAMS_DATA.forEach((rt) => colorByTeam.set(rt.team, rt.primary));
+
+    let classificationRows: RaceClassificationRow[] = [];
+    if (raceClassification && raceClassification.length > 0) {
+      classificationRows = [...raceClassification]
+        .sort((a, b) => a.position - b.position)
+        .map((rc) => {
+          const isPl = Boolean(
+            rc.isPlayer ||
+              (story &&
+                (rc.teamName === story.teamName ||
+                  story.drivers.some((d) => d.id === rc.id || d.name === rc.name)))
+          );
+          return {
+            position: rc.position,
+            id: rc.id,
+            name: rc.name,
+            teamName: rc.teamName,
+            teamColor: rc.teamColor ?? colorByTeam.get(rc.teamName) ?? '#94a3b8',
+            isPlayer: isPl,
+            gapSec: rc.gapSec ?? (rc.position === 1 ? 0 : Number(((rc.position - 1) * 2.35).toFixed(3))),
+            pitStops: rc.pitStops ?? 1,
+            pointsEarned: PTS_TABLE[rc.position] ?? 0,
+          };
+        });
+    } else if (story) {
+      const usedPositions = new Set<number>([p1Pos, p2Pos]);
+      const aiPositions: number[] = [];
+      for (let pos = 1; pos <= 20; pos++) {
+        if (!usedPositions.has(pos)) aiPositions.push(pos);
+      }
+      let aiCursor = 0;
+      classificationRows = story.driverStandings
+        .map((ds, idx) => {
+          const pos = ds.isPlayer
+            ? story.drivers.findIndex((d) => d.id === ds.id) === 1 || ds.id === 'p2-placeholder'
+              ? p2Pos
+              : p1Pos
+            : aiPositions[aiCursor++] ?? Math.min(20, idx + 1);
+          return {
+            position: pos,
+            id: ds.id,
+            name: ds.name,
+            teamName: ds.teamName,
+            teamColor: ds.teamColor,
+            isPlayer: ds.isPlayer,
+            gapSec: pos === 1 ? 0 : Number(((pos - 1) * 2.35).toFixed(3)),
+            pitStops: 1,
+            pointsEarned: PTS_TABLE[pos] ?? 0,
+          };
+        })
+        .sort((a, b) => a.position - b.position);
+    }
+
+    const expiredSponsors: string[] = [];
+    if (raceSp && raceSp.racesRemaining <= 1) expiredSponsors.push(raceSp.brandName);
+    if (objSp && (objSp.racesRemaining <= 1 || sponsorReactionLevel === 'rescindido')) {
+      expiredSponsors.push(objSp.brandName);
+    }
+
+    const raceRemainingAfter = raceSp ? Math.max(0, raceSp.racesRemaining - 1) : 0;
+    const objRemainingAfter =
+      objSp && sponsorReactionLevel !== 'rescindido'
+        ? Math.max(0, objSp.racesRemaining - 1)
+        : 0;
+
+    const sponsorReport: PostRaceSponsorReport = {
+      raceSponsorName: raceSp?.brandName ?? null,
+      raceSponsorPayM: raceSpPay,
+      raceSponsorRemaining: raceRemainingAfter,
+      objectiveSponsorName: objSp?.brandName ?? null,
+      objectiveLabel: objSp?.objectiveLabel ?? null,
+      objectiveTargetPos: objSp?.targetPos ?? null,
+      objectiveMet,
+      objectiveBonusM: objSpPay,
+      objectiveRemaining: objRemainingAfter,
+      failStreak: nextObjFailStreak,
+      sponsorReactionLevel,
+      sponsorMessage,
+      expiredSponsors,
+    };
 
     setStory((prev) => {
       if (!prev) return prev;
@@ -1463,12 +2020,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       );
       const nextMoral = Math.max(0, Math.min(100, prev.moral + moralDelta));
       const nextRep = Math.max(0, Math.min(100, prev.reputacion + repDelta));
-      const nextFama = Math.max(0, Math.min(100, prev.fama + (p1Pos <= 10 ? 6 : -4)));
+      const nextFama = Math.max(0, Math.min(100, prev.fama + famaDelta));
       const bankrupt = nextBudget <= -8 || nextMoral === 0 || nextRep === 0;
 
-      const circuit = CIRCUITS_CALENDAR[prev.weekend.roundIndex % CIRCUITS_CALENDAR.length];
-      const nextRoundIndex = (prev.weekend.roundIndex + 1) % CIRCUITS_CALENDAR.length;
-      const nextCircuit = CIRCUITS_CALENDAR[nextRoundIndex];
+      const activeCircuit = activeCalendar[prev.weekend.roundIndex % activeCalendar.length];
+      const nextRoundIndex = (prev.weekend.roundIndex + 1) % activeCalendar.length;
+      const nextCircuit = activeCalendar[nextRoundIndex];
 
       // Desgastar cada pieza individualmente con pequeña variación
       const nextParts = prev.carParts.map((part, idx) => {
@@ -1480,22 +2037,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      // Actualizar clasificación de pilotos y escuderías
-      const clsMap = new Map<string, number>();
-      if (raceClassification && raceClassification.length > 0) {
-        raceClassification.forEach((rc) => clsMap.set(rc.id, rc.position));
-      } else {
-        clsMap.set(prev.drivers[0]?.id ?? 'p1-placeholder', p1Pos);
-        clsMap.set(prev.drivers[1]?.id ?? 'p2-placeholder', p2Pos);
-      }
-
-      // Asignar puntos consistentes a rivales y jugadores
-      const usedPositions = new Set<number>([p1Pos, p2Pos]);
-      const aiPositions: number[] = [];
-      for (let pos = 1; pos <= 20; pos++) {
-        if (!usedPositions.has(pos)) aiPositions.push(pos);
-      }
-      let aiCursor = 0;
+      const posByDriverKey = new Map<string, number>();
+      classificationRows.forEach((row) => {
+        posByDriverKey.set(row.id, row.position);
+        posByDriverKey.set(row.name, row.position);
+      });
 
       const teamPointsGain = new Map<string, { pts: number; wins: number }>();
       const addTeamGain = (tName: string, pts: number, win: boolean) => {
@@ -1513,10 +2059,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             const pIdx = prev.drivers.findIndex((d) => d.id === ds.id);
             finishPos = pIdx === 1 || ds.id === 'p2-placeholder' ? p2Pos : p1Pos;
           } else {
-            const matchFromRace = raceClassification?.find((rc) => rc.name === ds.name);
-            finishPos = matchFromRace
-              ? matchFromRace.position
-              : aiPositions[aiCursor++] ?? Math.min(20, idx + 1);
+            finishPos =
+              posByDriverKey.get(ds.id) ??
+              posByDriverKey.get(ds.name) ??
+              Math.min(20, idx + 1);
           }
           const pts = PTS_TABLE[finishPos] ?? 0;
           const isWin = finishPos === 1;
@@ -1550,32 +2096,90 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         racesRemaining: Math.max(0, d.racesRemaining - 1),
         patience: Math.max(
           10,
-          Math.min(100, d.patience + (goodResult ? 3 : prev.difficulty === 'estresante' ? -8 : -4))
+          Math.min(
+            100,
+            d.patience +
+              (bestPos <= 10
+                ? 3
+                : prev.difficulty === 'estresante'
+                  ? -9
+                  : -4)
+          )
         ),
       }));
 
-      // Reducir duración de patrocinadores
+      // Reducir duración de patrocinadores (o rescindir objetivo si hubo ruptura en modo Estresante)
       const nextRaceSp =
         prev.raceSponsor && prev.raceSponsor.racesRemaining > 1
           ? { ...prev.raceSponsor, racesRemaining: prev.raceSponsor.racesRemaining - 1 }
           : null;
       const nextObjSp =
-        prev.objectiveSponsor && prev.objectiveSponsor.racesRemaining > 1
-          ? { ...prev.objectiveSponsor, racesRemaining: prev.objectiveSponsor.racesRemaining - 1 }
-          : null;
+        sponsorReactionLevel === 'rescindido'
+          ? null
+          : prev.objectiveSponsor && prev.objectiveSponsor.racesRemaining > 1
+            ? { ...prev.objectiveSponsor, racesRemaining: prev.objectiveSponsor.racesRemaining - 1 }
+            : null;
 
-      // Generar emails automáticos de notificación
+      // Generar emails automáticos de Prensa, Patrocinadores enfadados y Finanzas
       const generatedEmails: InboxMessage[] = [];
       const stamp = `Carrera ${prev.racesCompleted + 1}`;
+      const baseId = Date.now();
+
+      if (pressTone === 'critica' || pressTone === 'crisis' || pressTone === 'elogio') {
+        generatedEmails.push({
+          id: `mail-press-${baseId}`,
+          category: 'prensa',
+          sender: pressArticle.outlet,
+          subject: pressArticle.headline,
+          body: `${pressArticle.subheadline} ${pressArticle.quote} Impacto directo: Moral (${moralDelta >= 0 ? '+' : ''}${moralDelta}), Reputación (${repDelta >= 0 ? '+' : ''}${repDelta}) y Fama (${famaDelta >= 0 ? '+' : ''}${famaDelta}).`,
+          timestamp: stamp,
+          read: false,
+        });
+      }
+
+      if (objSp && !objectiveMet) {
+        if (sponsorReactionLevel === 'rescindido') {
+          generatedEmails.push({
+            id: `mail-sp-angry-${baseId + 1}`,
+            category: 'patrocinadores',
+            sender: `${objSp.brandName} · Dirección Ejecutiva`,
+            subject: `RESCISIÓN DE CONTRATO: ${objSp.brandName} abandona el equipo`,
+            body: `Tras acumular ${nextObjFailStreak} carreras seguidas sin cumplir "${objSp.objectiveLabel}" (hoy P${bestPos}), ejecutamos la cláusula de salida por rendimiento insuficiente. Hemos retirado nuestra marca del monoplaza.`,
+            timestamp: stamp,
+            read: false,
+          });
+        } else if (nextObjFailStreak >= 2) {
+          generatedEmails.push({
+            id: `mail-sp-angry-${baseId + 1}`,
+            category: 'patrocinadores',
+            sender: `${objSp.brandName} · Dirección Comercial`,
+            subject:
+              nextObjFailStreak >= 3
+                ? `ULTIMÁTUM FINAL DE ${objSp.brandName}: ${nextObjFailStreak} fallos consecutivos`
+                : `ADVERTENCIA SERIA · ${objSp.brandName}: Segundo fiasco seguido`,
+            body: `Nuestra paciencia se agota. Firmamos para lograr "${objSp.objectiveLabel}" y acumuláis ${nextObjFailStreak} Grandes Premios seguidos por debajo del objetivo (hoy P${bestPos}). Si no revertís la situación en ${nextCircuit.name}, tomaremos medidas drásticas contra vuestro caché.`,
+            timestamp: stamp,
+            read: false,
+          });
+        } else {
+          generatedEmails.push({
+            id: `mail-sp-warn-${baseId + 1}`,
+            category: 'patrocinadores',
+            sender: `${objSp.brandName} · Patrocinios`,
+            subject: `${objSp.brandName}: Objetivo incumplido en ${activeCircuit.name}`,
+            body: `Hoy terminasteis en P${bestPos}, lejos del objetivo pactado (${objSp.objectiveLabel}). Esperamos una mejora clara en ${nextCircuit.name} para proteger nuestra inversión.`,
+            timestamp: stamp,
+            read: false,
+          });
+        }
+      }
 
       generatedEmails.push({
-        id: `mail-res-${Date.now()}`,
-        category: goodResult ? 'inversores' : 'prensa',
-        sender: goodResult ? 'Junta Directiva' : 'Prensa Internacional',
-        subject: goodResult
-          ? `${circuit.name}: Resultado sólido (P${p1Pos} / P${p2Pos})`
-          : `${circuit.name}: Presión mediática tras acabar P${p1Pos} / P${p2Pos}`,
-        body: `Resumen financiero: +€${prizeM}M premios, +€${sponsorM}M patrocinios, -€${salariesM}M salarios. Desgaste medio de piezas: -${avgWearLoss}%. Próxima cita: ${nextCircuit.name}.`,
+        id: `mail-res-${baseId + 2}`,
+        category: bestPos <= 12 ? 'inversores' : 'prensa',
+        sender: bestPos <= 12 ? 'Junta Directiva' : 'Dirección Financiera',
+        subject: `${activeCircuit.name}: Balance oficial (P${p1Pos} / P${p2Pos})`,
+        body: `Ingresos: +€${prizeM}M premios, +€${sponsorM}M patrocinios. Salarios: -€${salariesM}M. Desgaste medio: -${avgWearLoss}%. Próximo GP: ${nextCircuit.name}.`,
         timestamp: stamp,
         read: false,
       });
@@ -1583,7 +2187,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const criticalParts = nextParts.filter((p) => p.health < 42);
       if (criticalParts.length > 0) {
         generatedEmails.push({
-          id: `mail-parts-${Date.now() + 1}`,
+          id: `mail-parts-${baseId + 3}`,
           category: 'ingenieria',
           sender: 'Zona de Fiabilidad HQ',
           subject: `ALERTA DE FIABILIDAD: ${criticalParts.length} pieza(s) en riesgo`,
@@ -1596,7 +2200,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const expiringDrivers = updatedDrivers.filter((d) => d.racesRemaining <= 2);
       if (expiringDrivers.length > 0) {
         generatedEmails.push({
-          id: `mail-expdrv-${Date.now() + 2}`,
+          id: `mail-expdrv-${baseId + 4}`,
           category: 'mercado',
           sender: 'Agencia de Contratos',
           subject: `Contrato a punto de expirar: ${expiringDrivers.map((d) => d.name).join(', ')}`,
@@ -1606,9 +2210,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
-      if ((prev.raceSponsor && !nextRaceSp) || (prev.objectiveSponsor && !nextObjSp)) {
+      if ((prev.raceSponsor && !nextRaceSp) || (prev.objectiveSponsor && !nextObjSp && sponsorReactionLevel !== 'rescindido')) {
         generatedEmails.push({
-          id: `mail-expsp-${Date.now() + 3}`,
+          id: `mail-expsp-${baseId + 5}`,
           category: 'patrocinadores',
           sender: 'Departamento Comercial',
           subject: 'Contrato de patrocinio finalizado · Nuevas ofertas disponibles',
@@ -1620,7 +2224,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
       if (nextRep >= 58 && prev.reputacion < 58) {
         generatedEmails.push({
-          id: `mail-mktstar-${Date.now() + 4}`,
+          id: `mail-mktstar-${baseId + 6}`,
           category: 'mercado',
           sender: 'Ojeadores del Paddock',
           subject: 'Mejores patrocinios y pilotos Pro interesados en tu equipo',
@@ -1644,6 +2248,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         reputacion: nextRep,
         fama: nextFama,
         bankrupt,
+        objectiveFailStreak: sponsorReactionLevel === 'rescindido' ? 0 : nextObjFailStreak,
+        badResultStreak: nextBadStreak,
         carParts: nextParts,
         drivers: updatedDrivers,
         raceSponsor: nextRaceSp,
@@ -1659,14 +2265,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           ...prev.roundHistory,
           {
             roundIndex: prev.weekend.roundIndex,
-            circuitName: circuit.name,
+            circuitName: activeCircuit.name,
             winnerName,
             winnerTeam,
             p1Pos,
             p2Pos,
           },
         ],
-        emails: [...generatedEmails, ...prev.emails].slice(0, 40),
+        emails: [...generatedEmails, ...prev.emails].slice(0, 45),
         weekend: {
           roundIndex: seasonFinished ? 0 : nextRoundIndex,
           phase: 'p1',
@@ -1674,6 +2280,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           p1Score: null,
           p2Score: null,
           p3Score: null,
+          practiceReports: [],
           gridPosition: null,
           driver2GridPosition: null,
         },
@@ -1681,6 +2288,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     });
 
     return {
+      circuitName: circuit.name,
+      roundNumber: currentRound + 1,
+      racePoints,
       xpEarned,
       prizeM,
       sponsorM,
@@ -1688,8 +2298,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       salariesM,
       moralDelta,
       repDelta,
+      famaDelta,
       avgWearLoss,
       seasonFinished,
+      classification: classificationRows,
+      pressArticle,
+      sponsorReport,
     };
   };
 
@@ -1730,6 +2344,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           ...prev.weekend,
           roundIndex: 0,
           phase: isRosterComplete(prev) ? 'p1' : 'locked',
+          p1Score: null,
+          p2Score: null,
+          p3Score: null,
+          practiceReports: [],
+          gridPosition: null,
+          driver2GridPosition: null,
         },
         emails: [
           {
@@ -1945,8 +2565,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       inviteCode: code,
       isPublic: true,
       roundNumber: 1,
-      totalRounds: 14,
-      nextCircuitId: 'espana',
+      totalRounds: getDisciplineCircuits(payload.discipline).length,
+      nextCircuitId: getDisciplineCircuits(payload.discipline)[0]?.id ?? 'espana',
       members: [
         {
           id: 'player-self',
@@ -2043,12 +2663,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const newTotalXp = onlineProfile.onlineXp + xpEarned;
     const levelState = computeOnlineLevelProgress(newTotalXp);
 
-    const circuitIds = CIRCUITS_CALENDAR.map((c) => c.id);
     setOnlineLeagues((prev) =>
       prev.map((lg) => {
         if (lg.id !== leagueId) return lg;
+        const leagueCircuitIds = getDisciplineCircuits(lg.discipline).map((c) => c.id);
         const nextRound = lg.roundNumber >= lg.totalRounds ? 1 : lg.roundNumber + 1;
-        const nextCircuitId = circuitIds[(lg.roundNumber) % circuitIds.length];
+        const nextCircuitId = leagueCircuitIds[lg.roundNumber % leagueCircuitIds.length] ?? 'espana';
         const updatedMembers = lg.members
           .map((m, idx) => {
             if (m.id === 'player-self') {
@@ -2264,6 +2884,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         hireDriver,
         releaseDriver,
         renewDriver,
+        penalizeDriverPatience,
         hireStaff,
         markEmailRead,
         signSponsorContract,

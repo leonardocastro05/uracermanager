@@ -1,6 +1,13 @@
 import * as THREE from 'three';
-import { CarLivery, DisciplineId } from '../types';
+import { CarLivery, DisciplineId, TyreCompoundId } from '../types';
 import { buildProceduralF1Car, ProceduralF1Handle } from './f1Builder';
+
+const VEHICLE_COMPOUND_HEX: Record<TyreCompoundId, number> = {
+  S: 0xef4444,
+  M: 0xfacc15,
+  H: 0xf8fafc,
+  W: 0x0ea5e9,
+};
 
 function createCarbonMicroPixelTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -129,6 +136,13 @@ export function buildProceduralGTCar(livery: CarLivery): ProceduralF1Handle {
     color: 0x151519,
     roughness: 0.88,
     metalness: 0.04,
+  });
+  const tyreStripeMat = new THREE.MeshStandardMaterial({
+    color: VEHICLE_COMPOUND_HEX.M,
+    emissive: VEHICLE_COMPOUND_HEX.M,
+    emissiveIntensity: 0.16,
+    roughness: 0.38,
+    metalness: 0.25,
   });
   const headlightMat = new THREE.MeshStandardMaterial({
     color: 0xfef08a,
@@ -272,6 +286,12 @@ export function buildProceduralGTCar(livery: CarLivery): ProceduralF1Handle {
     const rim = new THREE.Mesh(rimGeo, alloyMat);
     wg.add(rim);
 
+    const stripeGeo = new THREE.TorusGeometry(ws.radius * 0.78, 0.018, 8, 22);
+    stripeGeo.rotateY(Math.PI / 2);
+    const stripe = new THREE.Mesh(stripeGeo, tyreStripeMat);
+    stripe.position.x = (ws.x > 0 ? 1 : -1) * (ws.width * 0.5 + 0.004);
+    wg.add(stripe);
+
     group.add(wg);
     wheelMeshes.push(wg);
   });
@@ -286,7 +306,13 @@ export function buildProceduralGTCar(livery: CarLivery): ProceduralF1Handle {
     accentMat.color.set(next.accentColor);
   };
 
-  return { group, wheelMeshes, updateLivery };
+  const updateTyreCompound = (compound: TyreCompoundId) => {
+    const hex = VEHICLE_COMPOUND_HEX[compound] ?? VEHICLE_COMPOUND_HEX.M;
+    tyreStripeMat.color.setHex(hex);
+    tyreStripeMat.emissive.setHex(hex);
+  };
+
+  return { group, wheelMeshes, updateLivery, updateTyreCompound };
 }
 
 /**
@@ -336,6 +362,13 @@ export function buildProceduralEnduranceCar(livery: CarLivery): ProceduralF1Hand
     color: 0x141418,
     roughness: 0.88,
     metalness: 0.05,
+  });
+  const tyreStripeMat = new THREE.MeshStandardMaterial({
+    color: VEHICLE_COMPOUND_HEX.M,
+    emissive: VEHICLE_COMPOUND_HEX.M,
+    emissiveIntensity: 0.18,
+    roughness: 0.36,
+    metalness: 0.25,
   });
   const laserLightMat = new THREE.MeshStandardMaterial({
     color: 0xe0f2fe,
@@ -485,6 +518,12 @@ export function buildProceduralEnduranceCar(livery: CarLivery): ProceduralF1Hand
     const rim = new THREE.Mesh(rimGeo, alloyMat);
     wg.add(rim);
 
+    const stripeGeo = new THREE.TorusGeometry(ws.radius * 0.74, 0.02, 8, 22);
+    stripeGeo.rotateY(Math.PI / 2);
+    const stripe = new THREE.Mesh(stripeGeo, tyreStripeMat);
+    stripe.position.x = (ws.x > 0 ? 1 : -1) * (ws.width * 0.5 + 0.004);
+    wg.add(stripe);
+
     group.add(wg);
     wheelMeshes.push(wg);
   });
@@ -499,7 +538,13 @@ export function buildProceduralEnduranceCar(livery: CarLivery): ProceduralF1Hand
     accentMat.color.set(next.accentColor);
   };
 
-  return { group, wheelMeshes, updateLivery };
+  const updateTyreCompound = (compound: TyreCompoundId) => {
+    const hex = VEHICLE_COMPOUND_HEX[compound] ?? VEHICLE_COMPOUND_HEX.M;
+    tyreStripeMat.color.setHex(hex);
+    tyreStripeMat.emissive.setHex(hex);
+  };
+
+  return { group, wheelMeshes, updateLivery, updateTyreCompound };
 }
 
 export function buildVehicleByDiscipline(
