@@ -59,9 +59,29 @@ export interface OnlineRaceOverride {
   totalLapsOverride?: number;
 }
 
+interface GTCrewMember {
+  slot: 1 | 2;
+  id: string;
+  fullName: string;
+  shortName: string;
+  baseSkill: number;
+  attack: number;
+  defense: number;
+}
+
 interface SimCarState {
   id: string;
   driverIndex?: 1 | 2;
+  isSharedGTCar?: boolean;
+  activeDriverSlot?: 1 | 2;
+  crewDrivers?: GTCrewMember[];
+  driverHealth?: { 1: number; 2: number };
+  driverSwapRequested?: boolean;
+  fuelLiters: number;
+  maxFuelLiters: number;
+  refuelTargetLiters: number;
+  dnf?: boolean;
+  dnfReason?: string;
   fullName: string;
   shortName: string;
   teamName: string;
@@ -81,7 +101,7 @@ interface SimCarState {
   tyreWear: number;
   condition: number;
   fuelPct: number; // Específico Resistencia (0-100%)
-  stintNumber: number; // Relevo de piloto en Resistencia
+  stintNumber: number; // Relevo de piloto en GT y Resistencia
   p2pCharges: number; // Push-to-Pass limitado en GT & Turismos
   paceMode: PaceMode;
   ersEnabled: boolean;
@@ -117,18 +137,22 @@ function buildInitialGrid(
   story: StoryState | undefined,
   difficulty: DifficultyId,
   discipline: DisciplineId,
-  onlineConfig?: OnlineRaceOverride
+  onlineConfig?: OnlineRaceOverride,
+  seriesTierIndex?: number
 ): SimCarState[] {
+  const isGT = discipline === 'gt';
+  const isEndurance = discipline === 'resistencia';
+  const effectiveTier = seriesTierIndex ?? story?.seriesTierIndex ?? (onlineConfig ? 2 : 0);
+  const isGTDiv1 = isGT && effectiveTier === 0;
+  const maxGridSize = isGT ? 19 : 20;
+
   const p1Grid = onlineConfig
     ? Math.max(2, Math.min(14, 10 - Math.floor(onlineConfig.hqStats.engineLvl / 3)))
-    : Math.max(1, Math.min(20, story?.weekend.gridPosition ?? 9));
+    : Math.max(1, Math.min(maxGridSize, story?.weekend.gridPosition ?? 9));
   const rawP2Grid = onlineConfig
     ? Math.min(20, p1Grid + 2)
     : Math.max(1, Math.min(20, story?.weekend.driver2GridPosition ?? p1Grid + 3));
   const p2Grid = rawP2Grid === p1Grid ? (p1Grid < 20 ? p1Grid + 1 : 19) : rawP2Grid;
-
-  const isGT = discipline === 'gt';
-  const isEndurance = discipline === 'resistencia';
 
   let p1Name = 'Piloto 1';
   let p2Name = 'Piloto 2';
@@ -175,7 +199,7 @@ function buildInitialGrid(
       : 0;
     const d1PatienceMod = d1 && d1.patience < 40 ? -2.4 : d1 && d1.patience > 75 ? 1.0 : 0;
     const d2PatienceMod = d2 && d2.patience < 40 ? -2.4 : d2 && d2.patience > 75 ? 1.0 : 0;
-    const setupBoost = ((story.weekend.p3Score ?? 72) - 70) * 0.14;
+    const setupBoost = ((story.weekend.p3Score ?? story.weekend.p1Score ?? 72) - 70) * 0.14;
 
     p1BaseSkill = (d1?.pace ?? 74) + hqBoost + setupBoost + techBonus + wearPenalty + d1PatienceMod;
     p2BaseSkill = (d2?.pace ?? 71) + hqBoost + setupBoost + techBonus + wearPenalty + d2PatienceMod;
@@ -189,9 +213,41 @@ function buildInitialGrid(
 
   const diffOffset = difficulty === 'simple' ? -4 : difficulty === 'estresante' ? 4 : 0;
 
+  const gtCrew: GTCrewMember[] = [
+    {
+      slot: 1,
+      id: onlineConfig?.drivers[0]?.id ?? story?.drivers[0]?.id ?? 'p1',
+      fullName: p1Name,
+      shortName: getSurname(p1Name),
+      baseSkill: p1BaseSkill,
+      attack: story?.drivers[0]?.attack ?? 76,
+      defense: story?.drivers[0]?.defense ?? 74,
+    },
+    {
+      slot: 2,
+      id: onlineConfig?.drivers[1]?.id ?? story?.drivers[1]?.id ?? 'p2',
+      fullName: p2Name,
+      shortName: getSurname(p2Name),
+      baseSkill: p2BaseSkill,
+      attack: story?.drivers[1]?.attack ?? 72,
+      defense: story?.drivers[1]?.defense ?? 72,
+    },
+  ];
+
   const p1Car: SimCarState = {
-    id: onlineConfig?.drivers[0]?.id ?? story?.drivers[0]?.id ?? 'p1',
+    id: isGT
+      ? 'gt-shared'
+      : onlineConfig?.drivers[0]?.id ?? story?.drivers[0]?.id ?? 'p1',
     driverIndex: 1,
+    isSharedGTCar: isGT,
+    activeDriverSlot: 1,
+    crewDrivers: isGT ? gtCrew : undefined,
+    driverHealth: { 1: 100, 2: 100 },
+    driverSwapRequested: false,
+    fuelLiters: isGT ? 75 : 100,
+    maxFuelLiters: 100,
+    refuelTargetLiters: 100,
+    dnf: false,
     fullName: p1Name,
     shortName: getSurname(p1Name),
     teamName,
@@ -205,8 +261,8 @@ function buildInitialGrid(
     defense: story?.drivers[0]?.defense ?? 74,
     totalDist: 1.0 - (p1Grid - 1) * 0.0085,
     lateralOffset: p1Grid % 2 === 1 ? -1.4 : 1.4,
-    compound: isEndurance ? 'M' : 'S',
-    nextCompound: isEndurance ? 'H' : 'M',
+    compound: isGTDiv1 ? 'H' : isEndurance ? 'M' : 'S',
+    nextCompound: isGTDiv1 ? 'H' : isEndurance ? 'H' : 'M',
     tyreWear: 100,
     condition: 98,
     fuelPct: 100,
@@ -240,6 +296,11 @@ function buildInitialGrid(
   const p2Car: SimCarState = {
     id: onlineConfig?.drivers[1]?.id ?? story?.drivers[1]?.id ?? 'p2',
     driverIndex: 2,
+    isSharedGTCar: false,
+    fuelLiters: 100,
+    maxFuelLiters: 100,
+    refuelTargetLiters: 100,
+    dnf: false,
     fullName: p2Name,
     shortName: getSurname(p2Name),
     teamName,
@@ -287,8 +348,8 @@ function buildInitialGrid(
 
   const cars: SimCarState[] = [];
   const freeSlots: number[] = [];
-  for (let s = 1; s <= 20; s++) {
-    if (s !== p1Grid && s !== p2Grid) freeSlots.push(s);
+  for (let s = 1; s <= maxGridSize; s++) {
+    if (s !== p1Grid && (isGT || s !== p2Grid)) freeSlots.push(s);
   }
 
   let aiIdx = 0;
@@ -296,10 +357,20 @@ function buildInitialGrid(
 
   RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
     const customLeagueMember = leagueAiMembers[tIdx];
-    rt.drivers.forEach((drv) => {
+    rt.drivers.forEach((drv, dIdx) => {
+      // En GT cada equipo rival comparte 1 coche con 2 pilotos si solo hubiera 18 o mantener 18 rivales (2x9=18)
       const grid = freeSlots[aiIdx] ?? aiIdx + 1;
-      const startComp: TyreCompoundId =
-        isEndurance ? (aiIdx % 2 === 0 ? 'M' : 'H') : aiIdx % 3 === 0 ? 'S' : aiIdx % 3 === 1 ? 'M' : 'H';
+      const startComp: TyreCompoundId = isGTDiv1
+        ? 'H'
+        : isEndurance
+          ? aiIdx % 2 === 0
+            ? 'M'
+            : 'H'
+          : aiIdx % 3 === 0
+            ? 'S'
+            : aiIdx % 3 === 1
+              ? 'M'
+              : 'H';
       const rawSkill = drv.skill + diffOffset;
       const balancedSkill = isGT ? 76 + (rawSkill - 76) * 0.55 : rawSkill;
       const aiName = customLeagueMember
@@ -309,8 +380,40 @@ function buildInitialGrid(
       const rivalBoxSlots = [0, 1, 3, 4, 5, 6, 7, 8, 9];
       const slotIdx = rivalBoxSlots[tIdx % rivalBoxSlots.length];
 
+      const aiCrew: GTCrewMember[] | undefined = isGT
+        ? [
+            {
+              slot: 1,
+              id: drv.id,
+              fullName: aiName,
+              shortName: customLeagueMember ? customLeagueMember.teamName.slice(0, 9) : drv.short,
+              baseSkill: balancedSkill,
+              attack: Math.min(96, Math.max(58, Math.round(balancedSkill + 2))),
+              defense: Math.min(96, Math.max(58, Math.round(balancedSkill))),
+            },
+            {
+              slot: 2,
+              id: `${drv.id}-co`,
+              fullName: `${drv.short} Co-Piloto`,
+              shortName: `${drv.short.slice(0, 6)}·B`,
+              baseSkill: balancedSkill - 0.8 + (dIdx % 2),
+              attack: Math.min(96, Math.max(58, Math.round(balancedSkill))),
+              defense: Math.min(96, Math.max(58, Math.round(balancedSkill + 1))),
+            },
+          ]
+        : undefined;
+
       cars.push({
         id: drv.id,
+        isSharedGTCar: false,
+        activeDriverSlot: 1,
+        crewDrivers: aiCrew,
+        driverHealth: { 1: 100, 2: 100 },
+        driverSwapRequested: false,
+        fuelLiters: isGT ? 72 + (aiIdx % 3) * 12 : 100,
+        maxFuelLiters: 100,
+        refuelTargetLiters: 100,
+        dnf: false,
         fullName: aiName,
         shortName: customLeagueMember ? customLeagueMember.teamName.slice(0, 9) : drv.short,
         teamName: customLeagueMember?.teamName ?? rt.team,
@@ -325,7 +428,7 @@ function buildInitialGrid(
         totalDist: 1.0 - (grid - 1) * 0.0085,
         lateralOffset: grid % 2 === 1 ? -1.4 : 1.4,
         compound: startComp,
-        nextCompound: startComp === 'S' ? 'M' : 'H',
+        nextCompound: isGTDiv1 ? 'H' : startComp === 'S' ? 'M' : 'H',
         tyreWear: 100,
         condition: 99,
         fuelPct: 100,
@@ -359,7 +462,11 @@ function buildInitialGrid(
     });
   });
 
-  cars.push(p1Car, p2Car);
+  if (isGT) {
+    cars.push(p1Car);
+  } else {
+    cars.push(p1Car, p2Car);
+  }
   cars.sort((a, b) => a.startGrid - b.startGrid);
   return cars;
 }
@@ -389,6 +496,7 @@ export function LiveRaceView({
       gapSec?: number;
       pitStops?: number;
       isPlayer?: boolean;
+      dnf?: boolean;
     }[]
   ) => void;
 }) {
@@ -408,6 +516,9 @@ export function LiveRaceView({
 
   const isGT = activeDiscipline === 'gt';
   const isEndurance = activeDiscipline === 'resistencia';
+  const gtTierIndex = onlineRaceConfig ? 2 : story?.seriesTierIndex ?? 0;
+  const isGTDiv1 = isGT && gtTierIndex === 0;
+  const allowedCompounds: TyreCompoundId[] = isGTDiv1 ? ['H', 'W'] : ALL_COMPOUNDS;
 
   const totalSimLaps = getActualRaceLaps(
     circuit,
@@ -417,20 +528,33 @@ export function LiveRaceView({
   );
 
   const [cars, setCars] = useState<SimCarState[]>(() =>
-    buildInitialGrid(story, story?.difficulty ?? 'desafiante', activeDiscipline, onlineRaceConfig)
+    buildInitialGrid(
+      story,
+      story?.difficulty ?? 'desafiante',
+      activeDiscipline,
+      onlineRaceConfig,
+      gtTierIndex
+    )
   );
   const [startPhase, setStartPhase] = useState<'strategy' | 'lights' | 'go' | 'racing'>('strategy');
   const [preRaceTab, setPreRaceTab] = useState<'strategy' | 'grid'>('strategy');
-  const [startComp1, setStartComp1] = useState<TyreCompoundId | null>(null);
+  const [startComp1, setStartComp1] = useState<TyreCompoundId | null>(() =>
+    isGTDiv1 ? 'H' : null
+  );
   const [startComp2, setStartComp2] = useState<TyreCompoundId | null>(null);
-  const [nextTargetComp1, setNextTargetComp1] = useState<TyreCompoundId>('M');
+  const [nextTargetComp1, setNextTargetComp1] = useState<TyreCompoundId>(() =>
+    isGTDiv1 ? 'H' : 'M'
+  );
   const [nextTargetComp2, setNextTargetComp2] = useState<TyreCompoundId>('H');
+  const [gtStartDriverSlot, setGtStartDriverSlot] = useState<1 | 2>(1);
+  const [gtStartFuelLiters, setGtStartFuelLiters] = useState<number>(75);
+  const [gtRefuelLiters, setGtRefuelLiters] = useState<number>(100);
   const [litLights, setLitLights] = useState<number>(0);
   const [running, setRunning] = useState(false);
   const [speedMult, setSpeedMult] = useState<1 | 2 | 4>(1);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [camMode, setCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
-  const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>('ambos');
+  const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>(isGT ? 1 : 'ambos');
   const [showTower, setShowTower] = useState(true);
   const [showMobileTower, setShowMobileTower] = useState(false);
 
@@ -531,6 +655,56 @@ export function LiveRaceView({
     return () => window.clearTimeout(t);
   }, [startPhase]);
 
+  const gtFuelBurnPerLapBase = useMemo(
+    () => Math.max(5.8, Math.min(9.4, 126 / Math.max(10, totalSimLaps))),
+    [totalSimLaps]
+  );
+  const gtHealthLossPerLapBase = useMemo(
+    () => Math.max(6.8, Math.min(11.2, 130 / Math.max(10, totalSimLaps))),
+    [totalSimLaps]
+  );
+
+  const finalizeRace = (snapshot: SimCarState[]) => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    const sorted = [...snapshot].sort((a, b) => {
+      if (Boolean(a.dnf) !== Boolean(b.dnf)) return a.dnf ? 1 : -1;
+      return b.totalDist - a.totalDist;
+    });
+    const leaderD = sorted[0]?.totalDist ?? 1;
+    sorted.forEach((c, idx) => {
+      c.position = idx + 1;
+      c.gapToLeaderSec = c.dnf
+        ? 0
+        : idx === 0
+          ? 0
+          : Number(Math.max(0.05, (leaderD - c.totalDist) * 92).toFixed(3));
+    });
+    const p1Final = sorted.find((c) => c.driverIndex === 1)?.position ?? 10;
+    const p2Final = isGT
+      ? p1Final
+      : sorted.find((c) => c.driverIndex === 2)?.position ?? 14;
+    const classification = sorted.map((c) => ({
+      id: c.id,
+      name:
+        c.isSharedGTCar && c.crewDrivers && c.crewDrivers.length >= 2
+          ? `${c.crewDrivers[0].shortName} / ${c.crewDrivers[1].shortName}`
+          : c.fullName,
+      teamName: c.teamName,
+      position: c.position,
+      teamColor: c.teamColor,
+      gapSec: c.gapToLeaderSec,
+      pitStops: c.pitStops,
+      isPlayer: Boolean(c.driverIndex),
+      dnf: Boolean(c.dnf),
+    }));
+    window.setTimeout(() => {
+      setRunning(false);
+      raceAudioEngine.stop();
+      onRaceCompleteRef.current(p1Final, p2Final, classification);
+    }, 0);
+  };
+
   useEffect(() => {
     if (!running) return;
     const baseLapRate = isEndurance ? 0.038 : isGT ? 0.044 : 0.041;
@@ -539,8 +713,14 @@ export function LiveRaceView({
       const dtSim = 0.06 * speedRef.current;
 
       setCars((prev) => {
-        const next = prev.map((c) => ({ ...c }));
-        next.sort((a, b) => b.totalDist - a.totalDist);
+        const next = prev.map((c) => ({
+          ...c,
+          driverHealth: c.driverHealth ? { ...c.driverHealth } : undefined,
+        }));
+        next.sort((a, b) => {
+          if (Boolean(a.dnf) !== Boolean(b.dnf)) return a.dnf ? 1 : -1;
+          return b.totalDist - a.totalDist;
+        });
 
         const leaderDist = next[0].totalDist;
         const leaderLapExact = leaderDist;
@@ -550,16 +730,38 @@ export function LiveRaceView({
           leaderLapExact <= rainStartLap + 3.8;
 
         const intendedInputs = next.map((car, i) => {
-          const carAhead = i > 0 ? next[i - 1] : null;
+          if (car.dnf) {
+            return {
+              id: car.id,
+              driverIndex: car.driverIndex,
+              totalDist: car.totalDist,
+              lateralOffset: car.lateralOffset,
+              inPit: false,
+              startGrid: car.startGrid,
+              attack: car.attack,
+              defense: car.defense,
+              paceMode: car.paceMode,
+              drsActive: false,
+              ersEnabled: false,
+              intendedSpeedFactor: 0,
+            };
+          }
+
+          const carAhead = i > 0 && !next[i - 1].dnf ? next[i - 1] : null;
           const currentLap = Math.max(1, Math.floor(car.totalDist));
 
-          // Estrategia automática de IA: desgaste, lluvia, combustible y ventana agresiva de undercut
+          // Estrategia automática de IA: desgaste, lluvia, combustible (litros en GT / % en 24H) y salud en GT
           if (!car.driverIndex && car.pitPhase === 'none' && !car.pitRequested) {
             const lapsLeft = totalSimLaps - currentLap;
             const needRainPit = isRainingNow && car.compound !== 'W' && lapsLeft >= 2;
             const needDryPit = !isRainingNow && car.compound === 'W' && lapsLeft >= 2;
-            const needFuelPit = isEndurance && car.fuelPct < 22 && lapsLeft >= 2;
+            const needEnduranceFuel = isEndurance && car.fuelPct < 22 && lapsLeft >= 2;
+            const needGTFuel = isGT && car.fuelLiters < 19 && lapsLeft >= 1.5;
+            const activeAiSlot = car.activeDriverSlot ?? 1;
+            const aiActiveHealth = car.driverHealth?.[activeAiSlot] ?? 100;
+            const needGTHealth = isGT && aiActiveHealth < 27 && lapsLeft >= 2;
             const undercutWindow =
+              !isGTDiv1 &&
               Boolean(carAhead) &&
               car.gapAheadSec < 1.8 &&
               car.tyreWear < 43 &&
@@ -568,9 +770,33 @@ export function LiveRaceView({
               !carAhead?.inPit &&
               car.lastPitLap + 3 < currentLap;
             const needTyrePit = car.tyreWear < 30 && lapsLeft >= 2;
-            if ((needRainPit || needDryPit || needFuelPit || needTyrePit || undercutWindow) && car.pitStops < 4) {
+            if (
+              (needRainPit ||
+                needDryPit ||
+                needEnduranceFuel ||
+                needGTFuel ||
+                needGTHealth ||
+                needTyrePit ||
+                undercutWindow) &&
+              car.pitStops < 4
+            ) {
               car.pitRequested = true;
-              car.nextCompound = needRainPit ? 'W' : undercutWindow ? 'S' : lapsLeft > 7 ? 'H' : 'M';
+              if (isGT) {
+                car.driverSwapRequested = needGTHealth || aiActiveHealth < 45;
+                car.refuelTargetLiters = Math.min(
+                  100,
+                  Math.max(55, Math.ceil((lapsLeft + 1.5) * gtFuelBurnPerLapBase))
+                );
+              }
+              car.nextCompound = needRainPit
+                ? 'W'
+                : isGTDiv1
+                  ? 'H'
+                  : undercutWindow
+                    ? 'S'
+                    : lapsLeft > 7
+                      ? 'H'
+                      : 'M';
             }
           }
 
@@ -605,7 +831,7 @@ export function LiveRaceView({
             !isRainingNow &&
             (isGT || insideDrsStraight);
 
-          // En GT: Push-to-Pass (P2P); en F1/Resistencia: Batería no recargable (cada % gastado se pierde)
+          // En GT: Push-to-Pass (P2P); en F1/Resistencia: Batería no recargable
           let wantBoost = false;
           if (isGT) {
             wantBoost = car.driverIndex ? car.ersEnabled && car.p2pCharges > 0 : false;
@@ -634,7 +860,6 @@ export function LiveRaceView({
             }
           }
 
-          // DRS activo solo en Monoplazas/Resistencia, P2P en GT
           car.drsActive = isGT
             ? wantBoost
             : inDrsRange && (car.driverIndex ? car.ersEnabled || car.paceMode !== 'conservar' : true);
@@ -650,6 +875,21 @@ export function LiveRaceView({
             car.freshTyreBonusTimer > 0 && (!isRainingNow || car.compound === 'W') ? 0.013 : 0;
           const cliffPenalty = car.tyreWear < 24 ? -0.025 * (1 - car.tyreWear / 24) : 0;
           const fuelLimpPenalty = isEndurance && car.fuelPct < 5 ? -0.085 : 0;
+
+          // GT: Rendimiento ligado a la salud del piloto activo (caída severa bajo 20%) + peso del combustible
+          let gtHealthPenalty = 0;
+          let gtFuelWeightMod = 0;
+          if (isGT) {
+            const activeSlot = car.activeDriverSlot ?? 1;
+            const activeHealth = car.driverHealth?.[activeSlot] ?? 100;
+            if (activeHealth < 20) {
+              gtHealthPenalty = -0.052 - ((20 - activeHealth) / 20) * 0.095;
+            } else if (activeHealth < 60) {
+              gtHealthPenalty = -0.018 * ((60 - activeHealth) / 40);
+            }
+            gtFuelWeightMod = (55 - car.fuelLiters) * 0.00018;
+          }
+
           const rainEffect = isRainingNow
             ? car.compound === 'W'
               ? 0.044
@@ -665,7 +905,7 @@ export function LiveRaceView({
             !isGT && approxGapAheadSec < 0.32 && !car.drsActive ? -0.005 : 0;
 
           const intendedSpeed = Math.max(
-            0.7,
+            0.55,
             1.0 +
               skillNorm +
               compMeta.paceBonus +
@@ -674,6 +914,8 @@ export function LiveRaceView({
               freshTyreBoost +
               cliffPenalty +
               fuelLimpPenalty +
+              gtHealthPenalty +
+              gtFuelWeightMod +
               rainEffect +
               trafficDrag
           );
@@ -705,7 +947,22 @@ export function LiveRaceView({
 
         for (let i = 0; i < next.length; i++) {
           const car = next[i];
+          if (car.dnf) {
+            car.inPit = false;
+            car.drsActive = false;
+            car.isBattling = false;
+            continue;
+          }
+
           const currentLap = Math.max(1, Math.floor(car.totalDist));
+
+          // GT: Recuperación continua del piloto que está fuera del coche (incluso durante paradas)
+          if (isGT && car.driverHealth) {
+            const activeSlot = car.activeDriverSlot ?? 1;
+            const restingSlot: 1 | 2 = activeSlot === 1 ? 2 : 1;
+            const recoveryInc = baseLapRate * 10.2 * dtSim;
+            car.driverHealth[restingSlot] = Math.min(100, car.driverHealth[restingSlot] + recoveryInc);
+          }
 
           if (car.pitPhase !== 'none') {
             const pitFastRate = (baseLapRate / Math.max(0.06, car.pitSpanDist)) * 0.54;
@@ -722,6 +979,7 @@ export function LiveRaceView({
               const teammateInBox = next.some(
                 (other) =>
                   other.id !== car.id &&
+                  !other.dnf &&
                   other.pitSlotIndex === car.pitSlotIndex &&
                   (other.pitPhase === 'stopped' ||
                     (other.pitPhase === 'braking' && other.pitProgress > car.pitProgress))
@@ -747,9 +1005,30 @@ export function LiveRaceView({
 
               if (!car.pitTyresFitted && car.pitStopElapsedSec >= car.pitStopDurationSec * 0.58) {
                 car.pitTyresFitted = true;
-                car.compound = car.nextCompound;
+                car.compound = isGTDiv1 && car.nextCompound !== 'W' ? 'H' : car.nextCompound;
                 car.tyreWear = 100;
                 car.fuelPct = 100;
+
+                if (isGT) {
+                  car.fuelLiters = Math.min(
+                    car.maxFuelLiters,
+                    Math.max(car.fuelLiters, car.refuelTargetLiters)
+                  );
+                  // Cambio de piloto SOLO si el usuario lo activó manualmente (o IA lo solicitó)
+                  if (car.driverSwapRequested && car.crewDrivers && car.crewDrivers.length >= 2) {
+                    const nextSlot: 1 | 2 = (car.activeDriverSlot ?? 1) === 1 ? 2 : 1;
+                    const incoming =
+                      car.crewDrivers.find((d) => d.slot === nextSlot) ?? car.crewDrivers[0];
+                    car.activeDriverSlot = nextSlot;
+                    car.fullName = incoming.fullName;
+                    car.shortName = incoming.shortName;
+                    car.baseSkill = incoming.baseSkill;
+                    car.attack = incoming.attack;
+                    car.defense = incoming.defense;
+                    car.stintNumber += 1;
+                    car.driverSwapRequested = false;
+                  }
+                }
               }
 
               if (car.pitStopElapsedSec >= car.pitStopDurationSec) {
@@ -803,6 +1082,47 @@ export function LiveRaceView({
             car.fuelPct = Math.max(0, car.fuelPct - lapInc * fuelBurnPerLap);
           }
 
+          // GT: Consumo de combustible en litros y desgaste de salud del piloto activo (<20% => riesgo extremo)
+          if (isGT) {
+            const fuelMult =
+              car.paceMode === 'empujar' ? 1.16 : car.paceMode === 'conservar' ? 0.82 : 1.0;
+            car.fuelLiters = Math.max(0, car.fuelLiters - lapInc * gtFuelBurnPerLapBase * fuelMult);
+            if (car.fuelLiters <= 0) {
+              car.dnf = true;
+              car.dnfReason = 'SIN COMBUSTIBLE (0.0 L)';
+              car.inPit = false;
+              car.pitPhase = 'none';
+              car.drsActive = false;
+              car.isBattling = false;
+              continue;
+            }
+
+            if (car.driverHealth) {
+              const activeSlot = car.activeDriverSlot ?? 1;
+              const healthMult =
+                car.paceMode === 'empujar' ? 1.32 : car.paceMode === 'conservar' ? 0.74 : 1.0;
+              car.driverHealth[activeSlot] = Math.max(
+                0,
+                car.driverHealth[activeSlot] - lapInc * gtHealthLossPerLapBase * healthMult
+              );
+              const activeH = car.driverHealth[activeSlot];
+              if (activeH < 20) {
+                const dangerRatio = (20 - activeH) / 20;
+                const crashProb = (0.025 + dangerRatio * 0.16) * dtSim;
+                if (Math.random() < crashProb) {
+                  car.dnf = true;
+                  car.dnfReason = 'ACCIDENTE EN PISTA';
+                  car.inPit = false;
+                  car.pitPhase = 'none';
+                  car.drsActive = false;
+                  car.isBattling = false;
+                  car.lateralOffset = car.lateralOffset >= 0 ? 5.4 : -5.4;
+                  continue;
+                }
+              }
+            }
+          }
+
           const staminaLoss =
             lapInc * (car.paceMode === 'empujar' ? 1.85 : car.paceMode === 'conservar' ? 0.8 : 1.2);
           car.condition = Math.max(25, car.condition - staminaLoss);
@@ -817,13 +1137,15 @@ export function LiveRaceView({
             car.totalDist > 1.25 &&
             didCrossTrackProgress(prevDist, car.totalDist, pitAnchor.entryTrackT)
           ) {
-            const baseStop = car.driverIndex
-              ? playerPitTimeSec
-              : isEndurance
-                ? 5.0
-                : isGT
-                  ? 3.75
-                  : 2.55;
+            const swapExtra = isGT && car.driverSwapRequested ? 2.3 : 0;
+            const baseStop =
+              (car.driverIndex
+                ? playerPitTimeSec
+                : isEndurance
+                  ? 5.0
+                  : isGT
+                    ? 3.75
+                    : 2.55) + swapExtra;
             const fumble =
               (car.driverIndex && reliabilityLvl < 3 && Math.random() < 0.08) ||
               (!car.driverIndex && Math.random() < 0.06)
@@ -847,27 +1169,39 @@ export function LiveRaceView({
           }
         }
 
-        next.sort((a, b) => b.totalDist - a.totalDist);
+        next.sort((a, b) => {
+          if (Boolean(a.dnf) !== Boolean(b.dnf)) return a.dnf ? 1 : -1;
+          return b.totalDist - a.totalDist;
+        });
         const newLeaderDist = next[0].totalDist;
         next.forEach((c, idx) => {
           c.position = idx + 1;
-          c.gapToLeaderSec =
-            idx === 0 ? 0 : Number(Math.max(0.05, (newLeaderDist - c.totalDist) * 92).toFixed(3));
+          c.gapToLeaderSec = c.dnf
+            ? 0
+            : idx === 0
+              ? 0
+              : Number(Math.max(0.05, (newLeaderDist - c.totalDist) * 92).toFixed(3));
         });
 
         if (newLeaderDist >= totalSimLaps + 1 && !finishedRef.current) {
           finishedRef.current = true;
           const p1Final = next.find((c) => c.driverIndex === 1)?.position ?? 10;
-          const p2Final = next.find((c) => c.driverIndex === 2)?.position ?? 14;
+          const p2Final = isGT
+            ? p1Final
+            : next.find((c) => c.driverIndex === 2)?.position ?? 14;
           const classification = next.map((c) => ({
             id: c.id,
-            name: c.fullName,
+            name:
+              c.isSharedGTCar && c.crewDrivers && c.crewDrivers.length >= 2
+                ? `${c.crewDrivers[0].shortName} / ${c.crewDrivers[1].shortName}`
+                : c.fullName,
             teamName: c.teamName,
             position: c.position,
             teamColor: c.teamColor,
             gapSec: c.gapToLeaderSec,
             pitStops: c.pitStops,
             isPlayer: Boolean(c.driverIndex),
+            dnf: Boolean(c.dnf),
           }));
           window.setTimeout(() => {
             setRunning(false);
@@ -892,7 +1226,10 @@ export function LiveRaceView({
     drsExtraSpeed,
     rainStartLap,
     isGT,
+    isGTDiv1,
     isEndurance,
+    gtFuelBurnPerLapBase,
+    gtHealthLossPerLapBase,
     activeDiscipline,
     curvatureProfile,
     pitAnchor,
@@ -902,7 +1239,7 @@ export function LiveRaceView({
   const leaderDist = cars[0]?.totalDist ?? 1;
   const leaderLap = Math.min(totalSimLaps, Math.max(1, Math.floor(leaderDist)));
   const p1Car = cars.find((c) => c.driverIndex === 1) ?? cars[0];
-  const p2Car = cars.find((c) => c.driverIndex === 2) ?? cars[1];
+  const p2Car = isGT ? null : cars.find((c) => c.driverIndex === 2) ?? cars[1];
 
   // Sincronización limpia del clima (sin mutar estado dentro de setCars)
   useEffect(() => {
@@ -927,6 +1264,7 @@ export function LiveRaceView({
 
     raceAudioEngine.update({
       discipline: activeDiscipline,
+      seriesTierIndex: story?.seriesTierIndex ?? 0,
       isRacing: activeRaceAudio,
       muted: !settings.audioEnabled,
       volumePct: settings.sfxVolume,
@@ -1006,7 +1344,7 @@ export function LiveRaceView({
         drsActive: c.drsActive,
         tyreCompound: c.compound,
         tyreWear: c.tyreWear,
-        gapText: c.position === 1 ? 'LÍDER' : `+${c.gapToLeaderSec.toFixed(3)}`,
+        gapText: c.dnf ? 'DNF' : c.position === 1 ? 'LÍDER' : `+${c.gapToLeaderSec.toFixed(3)}`,
       })),
     [cars]
   );
@@ -1017,15 +1355,464 @@ export function LiveRaceView({
         id: c.id,
         progress: ((c.totalDist % 1) + 1) % 1,
         pitProgress: c.pitProgress,
-        color: c.driverIndex === 1 ? '#00f7ff' : c.driverIndex === 2 ? '#facc15' : c.teamColor,
+        color: c.dnf
+          ? '#ef4444'
+          : c.driverIndex === 1
+            ? '#00f7ff'
+            : c.driverIndex === 2
+              ? '#facc15'
+              : c.teamColor,
         positionNumber: c.position,
         isPlayer: Boolean(c.driverIndex),
         inPit: c.inPit,
-        glow: c.drsActive || Boolean(c.driverIndex),
+        glow: !c.dnf && (c.drsActive || Boolean(c.driverIndex)),
         label: c.driverIndex ? `${c.position}·${c.shortName}` : undefined,
       })),
     [cars]
   );
+
+  const renderGTRacePanel = (car: SimCarState) => {
+    const comp = TYRE_COMPOUND_META[car.compound];
+    const driverLap = Math.min(totalSimLaps, Math.max(1, Math.floor(car.totalDist)));
+    const actualLossPerLap =
+      comp.wearPerLap *
+      discWearMult *
+      tyreWearMitigation *
+      (car.compound === 'W' ? (weather === 'lluvia' ? 0.72 : 1.65) : 1.0) *
+      (car.paceMode === 'empujar' ? 1.32 : car.paceMode === 'conservar' ? 0.72 : 1.0);
+    const tyreLapsLeft = Math.max(
+      0,
+      Math.max(0, car.tyreWear - 24) / Math.max(1.5, actualLossPerLap)
+    );
+    const fuelMult =
+      car.paceMode === 'empujar' ? 1.16 : car.paceMode === 'conservar' ? 0.82 : 1.0;
+    const fuelLapsLeft = Math.max(0, car.fuelLiters / Math.max(1, gtFuelBurnPerLapBase * fuelMult));
+
+    const activeSlot = car.activeDriverSlot ?? 1;
+    const restingSlot: 1 | 2 = activeSlot === 1 ? 2 : 1;
+    const crew = car.crewDrivers ?? [];
+    const activeCrew = crew.find((d) => d.slot === activeSlot) ?? {
+      slot: activeSlot,
+      id: car.id,
+      fullName: car.fullName,
+      shortName: car.shortName,
+      baseSkill: car.baseSkill,
+      attack: car.attack,
+      defense: car.defense,
+    };
+    const restingCrew = crew.find((d) => d.slot === restingSlot) ?? {
+      slot: restingSlot,
+      id: 'gt-p2',
+      fullName: 'Piloto 2',
+      shortName: 'P2',
+      baseSkill: car.baseSkill,
+      attack: 72,
+      defense: 72,
+    };
+    const activeHealth = car.driverHealth?.[activeSlot] ?? 100;
+    const restingHealth = car.driverHealth?.[restingSlot] ?? 100;
+    const getHealthPalette = (health: number) => {
+      if (health < 25) {
+        return {
+          card: 'bg-red-950/45 border-red-500',
+          text: 'text-red-400',
+          bar: 'bg-red-500',
+        };
+      }
+      if (health < 55) {
+        return {
+          card: 'bg-orange-950/25 border-orange-500/70',
+          text: 'text-orange-400',
+          bar: 'bg-orange-400',
+        };
+      }
+      return {
+        card: 'bg-[#090d18] border-emerald-500/45',
+        text: 'text-emerald-400',
+        bar: 'bg-emerald-400',
+      };
+    };
+    const activeHealthStyle = getHealthPalette(activeHealth);
+    const restingHealthStyle = getHealthPalette(restingHealth);
+    const paceIdx = car.paceMode === 'conservar' ? 0 : car.paceMode === 'normal' ? 1 : 2;
+    const paceLabel =
+      car.paceMode === 'conservar' ? 'Conservar' : car.paceMode === 'normal' ? 'Normal' : 'Empujar';
+
+    return (
+      <div className="bg-[#101524]/95 border border-primary-fixed-dim/70 p-2.5 sm:p-3 space-y-2.5 shadow-xl">
+        {/* Cabecera del coche compartido */}
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+          <div className="flex items-center gap-2">
+            <span className="font-headline-md text-xl text-white tabular-nums">
+              {car.dnf ? 'DNF' : `${car.position}º`}
+            </span>
+            <div>
+              <span className="font-headline-md text-xs text-primary block">
+                {car.teamName} · #{car.number}
+              </span>
+              <span className="font-label-caps text-[9px] text-on-surface-variant">
+                {isGTDiv1 ? 'DIV. 1 TURISMO' : 'COCHE GT'} · STINT {car.stintNumber} · V{driverLap}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCamMode('seguir')}
+            className={`px-2 py-1 min-h-[32px] border font-label-caps text-[9px] cursor-pointer ${
+              camMode === 'seguir'
+                ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
+                : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
+            }`}
+          >
+            CÁMARA
+          </button>
+        </div>
+
+        {car.dnf && (
+          <div className="p-2.5 bg-red-950/85 border border-red-500 space-y-2">
+            <span className="font-label-caps text-[10px] text-red-200 block">
+              {car.dnfReason ?? 'ABANDONO EN PISTA'}
+            </span>
+            <button
+              type="button"
+              onClick={() => finalizeRace(cars)}
+              className="w-full py-2 min-h-[40px] bg-red-500 text-white font-headline-md text-[11px] tracking-wider hover:brightness-110 cursor-pointer"
+            >
+              FINALIZAR Y VER RESULTADOS
+            </button>
+          </div>
+        )}
+
+        {/* 2 Pilotos en 1 Coche */}
+        <div className="space-y-1.5">
+          {/* Piloto EN PISTA */}
+          <div className={`p-2 border ${activeHealthStyle.card} space-y-1.5 transition-colors`}>
+            <div className="flex items-center gap-2">
+              <PersonPortrait
+                seedKey={activeCrew.fullName}
+                role="driver"
+                teamColor={activeLivery.primaryColor}
+                size={34}
+                className="w-8 h-8 border border-white/20 shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-label-caps text-[8px] text-primary-fixed-dim">
+                    EN PISTA
+                  </span>
+                  <span className={`font-data-mono text-xs font-bold tabular-nums ${activeHealthStyle.text}`}>
+                    {Math.round(activeHealth)}%
+                  </span>
+                </div>
+                <p className="font-headline-md text-xs text-white truncate">{activeCrew.fullName}</p>
+              </div>
+            </div>
+            <div className="h-1.5 bg-white/10">
+              <div
+                className={`h-full transition-all ${activeHealthStyle.bar}`}
+                style={{ width: `${activeHealth}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Piloto EN BOX (clic manual para programar relevo) */}
+          <button
+            type="button"
+            disabled={Boolean(car.dnf)}
+            onClick={() =>
+              updatePlayerCar(1, (c) => ({
+                ...c,
+                driverSwapRequested: !c.driverSwapRequested,
+              }))
+            }
+            className={`w-full text-left p-2 border transition-colors cursor-pointer disabled:opacity-50 ${
+              car.driverSwapRequested
+                ? 'bg-emerald-950/45 border-emerald-400'
+                : 'bg-[#090d18] border-outline-variant/40 hover:border-primary-fixed-dim/70'
+            } space-y-1.5`}
+          >
+            <div className="flex items-center gap-2">
+              <PersonPortrait
+                seedKey={restingCrew.fullName}
+                role="driver"
+                teamColor="#facc15"
+                size={34}
+                className="w-8 h-8 border border-white/20 shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-label-caps text-[8px] text-amber-300">
+                    EN BOX
+                  </span>
+                  <span className={`font-data-mono text-xs font-bold tabular-nums ${restingHealthStyle.text}`}>
+                    {Math.round(restingHealth)}%
+                  </span>
+                </div>
+                <p className="font-headline-md text-xs text-white truncate">
+                  {restingCrew.fullName}
+                </p>
+              </div>
+            </div>
+            <div className="h-1.5 bg-white/10">
+              <div
+                className={`h-full transition-all ${restingHealthStyle.bar}`}
+                style={{ width: `${restingHealth}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[9px] pt-0.5">
+              <span
+                className={`font-label-caps ${
+                  car.driverSwapRequested ? 'text-emerald-300' : 'text-on-surface-variant'
+                }`}
+              >
+                {car.driverSwapRequested ? 'RELEVO EN BOX ✓' : 'RELEVAR EN BOX'}
+              </span>
+              <span className="font-data-mono text-white/65">+2.3s</span>
+            </div>
+          </button>
+        </div>
+
+        {/* Gestión de Combustible */}
+        <div className="bg-[#090d18] border border-outline-variant/35 p-2 space-y-1.5">
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="font-label-caps text-on-surface-variant">COMBUSTIBLE</span>
+            <span
+              className={`font-data-mono font-bold tabular-nums ${
+                car.fuelLiters < 18 ? 'text-red-400' : 'text-amber-300'
+              }`}
+            >
+              {car.fuelLiters.toFixed(1)} L / 100 L · ~{fuelLapsLeft.toFixed(1)}v
+            </span>
+          </div>
+          <div className="h-1.5 bg-white/10">
+            <div
+              className={`h-full transition-all ${
+                car.fuelLiters < 18 ? 'bg-red-500' : 'bg-amber-400'
+              }`}
+              style={{ width: `${Math.min(100, car.fuelLiters)}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-1 pt-0.5">
+            <span className="font-label-caps text-[8px] text-on-surface-variant">
+              REPOSTAR
+            </span>
+            <div className="flex gap-1">
+              {[50, 75, 100].map((liters) => (
+                <button
+                  key={liters}
+                  type="button"
+                  onClick={() =>
+                    updatePlayerCar(1, (c) => ({ ...c, refuelTargetLiters: liters }))
+                  }
+                  className={`px-2 py-1 min-h-[26px] font-data-mono text-[9px] font-bold border cursor-pointer ${
+                    car.refuelTargetLiters === liters
+                      ? 'bg-amber-400 text-slate-950 border-amber-300'
+                      : 'bg-white/5 text-on-surface-variant border-outline-variant/40 hover:text-white'
+                  }`}
+                >
+                  {liters}L
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Neumático actual */}
+        <div className="flex items-center justify-between bg-[#090d18] border border-outline-variant/30 px-2.5 py-1.5">
+          <div className="flex items-center gap-2">
+            <span
+              className="w-6 h-6 rounded-full font-data-mono text-xs font-extrabold flex items-center justify-center shrink-0"
+              style={{ backgroundColor: comp.color, color: comp.textColor }}
+            >
+              {car.compound}
+            </span>
+            <div>
+              <span className="font-data-mono text-sm font-bold text-white block tabular-nums">
+                {Math.round(car.tyreWear)}%
+              </span>
+              <span className="font-label-caps text-[8px] text-on-surface-variant">
+                {comp.label}
+              </span>
+            </div>
+          </div>
+          <div className="text-right">
+            <span className="font-data-mono text-xs text-primary-fixed-dim block tabular-nums">
+              {tyreLapsLeft.toFixed(1)} VUELTAS
+            </span>
+            <span className="font-data-mono text-[10px] text-on-surface-variant tabular-nums">
+              BOX ~{(playerPitTimeSec + (car.driverSwapRequested ? 2.3 : 0)).toFixed(1)}s · {car.pitStops}P
+            </span>
+          </div>
+        </div>
+
+        {/* Ritmo y P2P */}
+        <div className="grid grid-cols-12 gap-1.5 items-center">
+          <div className="col-span-8 bg-[#090d18] border border-outline-variant/30 p-1.5">
+            <div className="flex items-center justify-between text-[9px] mb-1 px-0.5">
+              <span className="font-label-caps text-on-surface-variant">RITMO</span>
+              <span className="font-label-caps text-primary-fixed-dim">{paceLabel}</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  updatePlayerCar(1, (c) => ({
+                    ...c,
+                    paceMode:
+                      c.paceMode === 'empujar'
+                        ? 'normal'
+                        : c.paceMode === 'normal'
+                          ? 'conservar'
+                          : 'conservar',
+                  }))
+                }
+                className="w-7 h-7 bg-white/5 hover:bg-white/15 border border-outline-variant/40 text-white font-bold cursor-pointer"
+                aria-label="Reducir ritmo"
+              >
+                -
+              </button>
+              <div className="flex-1 flex items-center justify-center gap-1.5">
+                {[0, 1, 2].map((step) => (
+                  <span
+                    key={step}
+                    className={`w-2.5 h-2.5 rounded-full ${
+                      step <= paceIdx
+                        ? paceIdx === 2
+                          ? 'bg-secondary'
+                          : paceIdx === 1
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-400'
+                        : 'bg-white/15'
+                    }`}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  updatePlayerCar(1, (c) => ({
+                    ...c,
+                    paceMode:
+                      c.paceMode === 'conservar'
+                        ? 'normal'
+                        : c.paceMode === 'normal'
+                          ? 'empujar'
+                          : 'empujar',
+                  }))
+                }
+                className="w-7 h-7 bg-white/5 hover:bg-white/15 border border-outline-variant/40 text-white font-bold cursor-pointer"
+                aria-label="Subir ritmo"
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={car.p2pCharges === 0 && !car.ersEnabled}
+            onClick={() =>
+              updatePlayerCar(1, (c) => ({
+                ...c,
+                ersEnabled: !c.ersEnabled,
+              }))
+            }
+            className={`col-span-4 h-full min-h-[48px] border flex flex-col items-center justify-center cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+              car.ersEnabled
+                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                : 'bg-[#090d18] border-outline-variant/35 text-on-surface-variant hover:text-white'
+            }`}
+          >
+            <span className="material-symbols-outlined text-lg leading-none">bolt</span>
+            <span className="font-data-mono text-[9px] font-bold mt-0.5 tabular-nums">
+              P2P x{car.p2pCharges}
+            </span>
+          </button>
+        </div>
+
+        {/* Selector compuesto box (Div 1 solo H y W) + Botón BOX */}
+        <div className="flex items-center gap-1.5">
+          <div className="flex border border-outline-variant/40 bg-[#090d18]">
+            {ALL_COMPOUNDS.map((cmp) => {
+              const allowed = allowedCompounds.includes(cmp);
+              return (
+                <button
+                  key={cmp}
+                  type="button"
+                  disabled={!allowed}
+                  title={
+                    allowed
+                      ? TYRE_COMPOUND_META[cmp].label
+                      : `${TYRE_COMPOUND_META[cmp].label} bloqueado en División 1`
+                  }
+                  onClick={() => {
+                    if (allowed) updatePlayerCar(1, (c) => ({ ...c, nextCompound: cmp }));
+                  }}
+                  className={`w-7 h-9 sm:w-6 sm:h-8 font-data-mono text-[10px] font-bold ${
+                    !allowed
+                      ? 'opacity-25 cursor-not-allowed text-slate-600'
+                      : car.nextCompound === cmp
+                        ? 'text-white ring-1 ring-inset ring-white/80 cursor-pointer'
+                        : cmp === 'W' && weather === 'lluvia'
+                          ? 'text-sky-300 opacity-95 hover:opacity-100 cursor-pointer'
+                          : 'text-on-surface-variant opacity-65 hover:opacity-100 cursor-pointer'
+                  }`}
+                  style={{
+                    backgroundColor:
+                      allowed && car.nextCompound === cmp
+                        ? TYRE_COMPOUND_META[cmp].color
+                        : 'transparent',
+                    color:
+                      allowed && car.nextCompound === cmp
+                        ? TYRE_COMPOUND_META[cmp].textColor
+                        : undefined,
+                  }}
+                >
+                  {cmp}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            disabled={Boolean(car.dnf)}
+            onClick={() =>
+              updatePlayerCar(1, (c) => ({
+                ...c,
+                pitRequested: c.inPit ? false : !c.pitRequested,
+              }))
+            }
+            className={`flex-1 h-9 sm:h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors disabled:opacity-45 ${
+              car.inPit
+                ? 'bg-amber-500 text-slate-950'
+                : car.pitRequested
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-[#94b828] hover:bg-[#a6ce2e] text-slate-950'
+            }`}
+          >
+            {car.inPit
+              ? car.pitPhase === 'stopped'
+                ? `EN BOX · ${car.pitTimerSec.toFixed(1)}s`
+                : car.pitDoubleStackWait
+                  ? 'ESPERA BOX...'
+                  : car.pitPhase === 'braking'
+                    ? 'FRENANDO AL BOX'
+                    : car.pitPhase === 'exiting'
+                      ? 'SALIENDO A PISTA'
+                      : 'POR PITLANE...'
+              : car.pitRequested
+                ? car.driverSwapRequested
+                  ? 'BOX + RELEVO ✓'
+                  : 'BOXES LISTO ✓'
+                : car.driverSwapRequested
+                  ? 'BOX + RELEVO'
+                  : 'BOX + LITROS'}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const renderDriverPanel = (car: SimCarState, slot: 1 | 2) => {
     const comp = TYRE_COMPOUND_META[car.compound];
@@ -1121,9 +1908,7 @@ export function LiveRaceView({
         ) : (
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[10px]">
-              <span className="font-label-caps text-on-surface-variant">
-                {isGT ? 'FRENOS / CHASIS GT' : 'CONDICIÓN'}
-              </span>
+              <span className="font-label-caps text-on-surface-variant">CONDICIÓN</span>
               <span className="font-data-mono font-bold text-emerald-400 tabular-nums">
                 {Math.round(car.condition)}%
               </span>
@@ -1230,16 +2015,11 @@ export function LiveRaceView({
 
           <button
             type="button"
-            disabled={
-              isGT
-                ? car.p2pCharges === 0 && !car.ersEnabled
-                : car.ersCharge <= 0.1
-            }
+            disabled={car.ersCharge <= 0.1}
             onClick={() =>
               updatePlayerCar(slot, (c) => ({
                 ...c,
-                ersEnabled:
-                  !isGT && c.ersCharge <= 0.1 ? false : !c.ersEnabled,
+                ersEnabled: c.ersCharge <= 0.1 ? false : !c.ersEnabled,
               }))
             }
             className={`col-span-4 h-full min-h-[48px] border flex flex-col items-center justify-center cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
@@ -1250,11 +2030,7 @@ export function LiveRaceView({
           >
             <span className="material-symbols-outlined text-lg leading-none">bolt</span>
             <span className="font-data-mono text-[9px] font-bold mt-0.5 tabular-nums">
-              {isGT
-                ? `P2P x${car.p2pCharges}`
-                : car.ersCharge <= 0.1
-                  ? '0%'
-                  : `${Math.round(car.ersCharge)}%`}
+              {car.ersCharge <= 0.1 ? '0%' : `${Math.round(car.ersCharge)}%`}
             </span>
           </button>
         </div>
@@ -1440,6 +2216,7 @@ export function LiveRaceView({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {ALL_COMPOUNDS.map((cmp) => {
                       const cm = TYRE_COMPOUND_META[cmp];
+                      const allowed = allowedCompounds.includes(cmp);
                       const est = estimateTyreStintLaps(cmp, {
                         discipline: activeDiscipline,
                         reliabilityLvl,
@@ -1451,7 +2228,9 @@ export function LiveRaceView({
                       return (
                         <div
                           key={cmp}
-                          className="p-2.5 bg-[#070b15] border border-outline-variant/35 space-y-1.5"
+                          className={`p-2.5 bg-[#070b15] border border-outline-variant/35 space-y-1.5 ${
+                            !allowed ? 'opacity-45' : ''
+                          }`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="flex items-center gap-1.5 min-w-0">
@@ -1466,21 +2245,29 @@ export function LiveRaceView({
                               </span>
                             </div>
                             <span className="font-data-mono text-[11px] text-primary-fixed-dim font-bold tabular-nums shrink-0">
-                              ~{est.usableLaps.toFixed(1)}v
+                              {allowed ? `~${est.usableLaps.toFixed(1)}v` : 'BLOQ.'}
                             </span>
                           </div>
                           <div className="h-1.5 bg-white/10 overflow-hidden">
                             <div
                               className="h-full transition-all"
-                              style={{ width: `${pctBar}%`, backgroundColor: cm.color }}
+                              style={{ width: `${allowed ? pctBar : 0}%`, backgroundColor: cm.color }}
                             />
                           </div>
                           <span
                             className={`block font-label-caps text-[8px] ${
-                              est.coversRace ? 'text-emerald-400' : 'text-amber-300'
+                              !allowed
+                                ? 'text-slate-400'
+                                : est.coversRace
+                                  ? 'text-emerald-400'
+                                  : 'text-amber-300'
                             }`}
                           >
-                            {est.coversRace ? 'CUBRE CARRERA' : '1+ PARADA'}
+                            {!allowed
+                              ? 'BLOQUEADO DIV. 1'
+                              : est.coversRace
+                                ? 'CUBRE CARRERA'
+                                : '1+ PARADA'}
                           </span>
                         </div>
                       );
@@ -1488,55 +2275,101 @@ export function LiveRaceView({
                   </div>
                 </div>
 
-                {/* Selección obligatoria de compuesto para Piloto 1 y Piloto 2 */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {[
-                    {
-                      slot: 1 as const,
-                      car: p1Car,
-                      selectedComp: startComp1,
-                      onPickStart: setStartComp1,
-                      targetNext: nextTargetComp1,
-                      onPickNext: setNextTargetComp1,
-                    },
-                    {
-                      slot: 2 as const,
-                      car: p2Car,
-                      selectedComp: startComp2,
-                      onPickStart: setStartComp2,
-                      targetNext: nextTargetComp2,
-                      onPickNext: setNextTargetComp2,
-                    },
-                  ].map((cfg) => (
-                    <div
-                      key={cfg.slot}
-                      className="p-3.5 bg-[#070b15] border border-outline-variant/45 space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <PersonPortrait
-                            seedKey={cfg.car.fullName}
-                            role="driver"
-                            teamColor={cfg.slot === 1 ? activeLivery.primaryColor : '#facc15'}
-                            size={36}
-                            className="w-9 h-9 border border-white/15 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
-                              PILOTO {cfg.slot} · SALIDA P{cfg.car.startGrid}
-                            </span>
-                            <span className="font-headline-md text-sm sm:text-base text-white truncate block">
-                              {cfg.car.fullName}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="font-data-mono text-[10px] text-on-surface-variant shrink-0">
-                          {cfg.selectedComp
-                            ? TYRE_COMPOUND_META[cfg.selectedComp].label
-                            : 'SIN ELEGIR'}
+                {/* Selección de Estrategia: Coche Compartido GT (2 Pilotos + Litros) vs 2 Coches */}
+                {isGT ? (
+                  <div className="p-3.5 sm:p-4 bg-[#070b15] border border-outline-variant/45 space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                      <div>
+                        <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
+                          COCHE COMPARTIDO GT · SALIDA P{p1Car.startGrid}
+                        </span>
+                        <span className="font-headline-md text-base text-white">
+                          {p1Car.teamName} #{p1Car.number} · Gestión de Relevo y Litros
                         </span>
                       </div>
+                      {isGTDiv1 && (
+                        <span className="font-label-caps text-[9px] text-amber-300">
+                          DIV. 1: SOLO DUROS (H) Y LLUVIA (W)
+                        </span>
+                      )}
+                    </div>
 
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="space-y-2">
+                        <span className="font-label-caps text-[9px] text-on-surface-variant block">
+                          PILOTO TITULAR DE SALIDA
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(p1Car.crewDrivers ?? []).map((crewMember) => {
+                            const active = gtStartDriverSlot === crewMember.slot;
+                            return (
+                              <button
+                                key={crewMember.slot}
+                                type="button"
+                                onClick={() => setGtStartDriverSlot(crewMember.slot)}
+                                className={`p-2.5 border text-left flex items-center gap-2 cursor-pointer transition-colors min-h-[54px] ${
+                                  active
+                                    ? 'border-primary-fixed-dim bg-primary-fixed-dim/18'
+                                    : 'border-outline-variant/40 bg-[#0b101d] hover:border-white/50'
+                                }`}
+                              >
+                                <PersonPortrait
+                                  seedKey={crewMember.fullName}
+                                  role="driver"
+                                  teamColor={crewMember.slot === 1 ? activeLivery.primaryColor : '#facc15'}
+                                  size={34}
+                                  className="w-8 h-8 border border-white/15 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <span className="font-label-caps text-[8px] text-primary-fixed-dim block">
+                                    PILOTO {crewMember.slot}
+                                  </span>
+                                  <span className="font-headline-md text-xs text-white truncate block">
+                                    {crewMember.fullName}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-[9px]">
+                          <span className="font-label-caps text-on-surface-variant">
+                            COMBUSTIBLE INICIAL (LITROS)
+                          </span>
+                          <span className="font-data-mono text-amber-300 tabular-nums">
+                            ~{(gtStartFuelLiters / gtFuelBurnPerLapBase).toFixed(1)} VUELTAS
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[
+                            { l: 55, tag: 'LIGERO' },
+                            { l: 75, tag: 'EQUILIBRADO' },
+                            { l: 100, tag: 'DEPÓSITO LLENO' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.l}
+                              type="button"
+                              onClick={() => setGtStartFuelLiters(opt.l)}
+                              className={`p-2 min-h-[54px] border text-center cursor-pointer transition-colors ${
+                                gtStartFuelLiters === opt.l
+                                  ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                                  : 'border-outline-variant/40 bg-[#0b101d] text-on-surface-variant hover:text-white'
+                              }`}
+                            >
+                              <span className="font-data-mono text-sm font-bold block tabular-nums">
+                                {opt.l} L
+                              </span>
+                              <span className="font-label-caps text-[8px] block">{opt.tag}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 border-t border-white/10">
                       <div>
                         <span className="font-label-caps text-[9px] text-on-surface-variant block mb-1.5">
                           NEUMÁTICO DE SALIDA
@@ -1544,16 +2377,20 @@ export function LiveRaceView({
                         <div className="grid grid-cols-4 gap-1.5">
                           {ALL_COMPOUNDS.map((cmp) => {
                             const cm = TYRE_COMPOUND_META[cmp];
-                            const active = cfg.selectedComp === cmp;
+                            const allowed = allowedCompounds.includes(cmp);
+                            const active = startComp1 === cmp;
                             return (
                               <button
                                 key={cmp}
                                 type="button"
-                                onClick={() => cfg.onPickStart(cmp)}
-                                className={`py-2 min-h-[48px] border flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
-                                  active
-                                    ? 'border-primary-fixed-dim bg-primary-fixed-dim/18 ring-1 ring-primary-fixed-dim'
-                                    : 'border-outline-variant/35 bg-[#0b101d] hover:border-white/60'
+                                disabled={!allowed}
+                                onClick={() => allowed && setStartComp1(cmp)}
+                                className={`py-2 min-h-[48px] border flex flex-col items-center justify-center gap-1 transition-all ${
+                                  !allowed
+                                    ? 'opacity-30 cursor-not-allowed border-outline-variant/20 bg-[#070a12]'
+                                    : active
+                                      ? 'border-primary-fixed-dim bg-primary-fixed-dim/18 ring-1 ring-primary-fixed-dim cursor-pointer'
+                                      : 'border-outline-variant/35 bg-[#0b101d] hover:border-white/60 cursor-pointer'
                                 }`}
                               >
                                 <span
@@ -1569,36 +2406,181 @@ export function LiveRaceView({
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/5">
-                        <span className="font-label-caps text-[9px] text-on-surface-variant">
-                          SIGUIENTE STINT
-                        </span>
-                        <div className="flex gap-1.5">
-                          {ALL_COMPOUNDS.map((cmp) => {
-                            const cm = TYRE_COMPOUND_META[cmp];
-                            const active = cfg.targetNext === cmp;
-                            return (
+                      <div className="flex flex-col justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label-caps text-[9px] text-on-surface-variant">
+                            NEUMÁTICO SIGUIENTE BOX
+                          </span>
+                          <div className="flex gap-1.5">
+                            {ALL_COMPOUNDS.map((cmp) => {
+                              const cm = TYRE_COMPOUND_META[cmp];
+                              const allowed = allowedCompounds.includes(cmp);
+                              const active = nextTargetComp1 === cmp;
+                              return (
+                                <button
+                                  key={cmp}
+                                  type="button"
+                                  disabled={!allowed}
+                                  onClick={() => allowed && setNextTargetComp1(cmp)}
+                                  className={`w-8 h-8 font-data-mono text-[10px] font-bold border ${
+                                    !allowed
+                                      ? 'opacity-25 cursor-not-allowed border-outline-variant/20'
+                                      : active
+                                        ? 'border-white cursor-pointer'
+                                        : 'border-outline-variant/40 opacity-60 hover:opacity-100 cursor-pointer'
+                                  }`}
+                                  style={{
+                                    backgroundColor: allowed && active ? cm.color : 'transparent',
+                                    color: allowed && active ? cm.textColor : '#cbd5e1',
+                                  }}
+                                >
+                                  {cmp}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label-caps text-[9px] text-on-surface-variant">
+                            REPOSTAJE OBJETIVO EN BOX
+                          </span>
+                          <div className="flex gap-1.5">
+                            {[50, 75, 100].map((l) => (
                               <button
-                                key={cmp}
+                                key={l}
                                 type="button"
-                                onClick={() => cfg.onPickNext(cmp)}
-                                className={`w-7 h-7 font-data-mono text-[10px] font-bold border cursor-pointer ${
-                                  active ? 'border-white' : 'border-outline-variant/40 opacity-55 hover:opacity-100'
+                                onClick={() => setGtRefuelLiters(l)}
+                                className={`px-2.5 h-8 font-data-mono text-[10px] font-bold border cursor-pointer ${
+                                  gtRefuelLiters === l
+                                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                                    : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
                                 }`}
-                                style={{
-                                  backgroundColor: active ? cm.color : 'transparent',
-                                  color: active ? cm.textColor : '#cbd5e1',
-                                }}
                               >
-                                {cmp}
+                                {l}L
                               </button>
-                            );
-                          })}
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {[
+                      {
+                        slot: 1 as const,
+                        car: p1Car,
+                        selectedComp: startComp1,
+                        onPickStart: setStartComp1,
+                        targetNext: nextTargetComp1,
+                        onPickNext: setNextTargetComp1,
+                      },
+                      ...(p2Car
+                        ? [
+                            {
+                              slot: 2 as const,
+                              car: p2Car,
+                              selectedComp: startComp2,
+                              onPickStart: setStartComp2,
+                              targetNext: nextTargetComp2,
+                              onPickNext: setNextTargetComp2,
+                            },
+                          ]
+                        : []),
+                    ].map((cfg) => (
+                      <div
+                        key={cfg.slot}
+                        className="p-3.5 bg-[#070b15] border border-outline-variant/45 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <PersonPortrait
+                              seedKey={cfg.car.fullName}
+                              role="driver"
+                              teamColor={cfg.slot === 1 ? activeLivery.primaryColor : '#facc15'}
+                              size={36}
+                              className="w-9 h-9 border border-white/15 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
+                                PILOTO {cfg.slot} · SALIDA P{cfg.car.startGrid}
+                              </span>
+                              <span className="font-headline-md text-sm sm:text-base text-white truncate block">
+                                {cfg.car.fullName}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="font-data-mono text-[10px] text-on-surface-variant shrink-0">
+                            {cfg.selectedComp
+                              ? TYRE_COMPOUND_META[cfg.selectedComp].label
+                              : 'SIN ELEGIR'}
+                          </span>
+                        </div>
+
+                        <div>
+                          <span className="font-label-caps text-[9px] text-on-surface-variant block mb-1.5">
+                            NEUMÁTICO DE SALIDA
+                          </span>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {ALL_COMPOUNDS.map((cmp) => {
+                              const cm = TYRE_COMPOUND_META[cmp];
+                              const active = cfg.selectedComp === cmp;
+                              return (
+                                <button
+                                  key={cmp}
+                                  type="button"
+                                  onClick={() => cfg.onPickStart(cmp)}
+                                  className={`py-2 min-h-[48px] border flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
+                                    active
+                                      ? 'border-primary-fixed-dim bg-primary-fixed-dim/18 ring-1 ring-primary-fixed-dim'
+                                      : 'border-outline-variant/35 bg-[#0b101d] hover:border-white/60'
+                                  }`}
+                                >
+                                  <span
+                                    className="w-5 h-5 rounded-full font-data-mono text-[10px] font-extrabold flex items-center justify-center"
+                                    style={{ backgroundColor: cm.color, color: cm.textColor }}
+                                  >
+                                    {cmp}
+                                  </span>
+                                  <span className="font-label-caps text-[8px] text-white">{cm.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/5">
+                          <span className="font-label-caps text-[9px] text-on-surface-variant">
+                            SIGUIENTE STINT
+                          </span>
+                          <div className="flex gap-1.5">
+                            {ALL_COMPOUNDS.map((cmp) => {
+                              const cm = TYRE_COMPOUND_META[cmp];
+                              const active = cfg.targetNext === cmp;
+                              return (
+                                <button
+                                  key={cmp}
+                                  type="button"
+                                  onClick={() => cfg.onPickNext(cmp)}
+                                  className={`w-7 h-7 font-data-mono text-[10px] font-bold border cursor-pointer ${
+                                    active ? 'border-white' : 'border-outline-variant/40 opacity-55 hover:opacity-100'
+                                  }`}
+                                  style={{
+                                    backgroundColor: active ? cm.color : 'transparent',
+                                    color: active ? cm.textColor : '#cbd5e1',
+                                  }}
+                                >
+                                  {cmp}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1617,17 +2599,39 @@ export function LiveRaceView({
 
               <button
                 type="button"
-                disabled={!startComp1 || !startComp2}
+                disabled={isGT ? !startComp1 : !startComp1 || !startComp2}
                 onClick={() => {
-                  if (!startComp1 || !startComp2) return;
+                  if (isGT) {
+                    if (!startComp1) return;
+                  } else if (!startComp1 || !startComp2) {
+                    return;
+                  }
                   audioEngine.unlock().catch(() => {});
                   raceAudioEngine.unlock().catch(() => {});
                   setCars((prev) =>
                     prev.map((c) => {
                       if (c.driverIndex === 1) {
-                        return { ...c, compound: startComp1, nextCompound: nextTargetComp1 };
+                        if (isGT && c.isSharedGTCar && c.crewDrivers) {
+                          const starter =
+                            c.crewDrivers.find((d) => d.slot === gtStartDriverSlot) ??
+                            c.crewDrivers[0];
+                          return {
+                            ...c,
+                            compound: startComp1!,
+                            nextCompound: nextTargetComp1,
+                            activeDriverSlot: starter.slot,
+                            fullName: starter.fullName,
+                            shortName: starter.shortName,
+                            baseSkill: starter.baseSkill,
+                            attack: starter.attack,
+                            defense: starter.defense,
+                            fuelLiters: gtStartFuelLiters,
+                            refuelTargetLiters: gtRefuelLiters,
+                          };
+                        }
+                        return { ...c, compound: startComp1!, nextCompound: nextTargetComp1 };
                       }
-                      if (c.driverIndex === 2) {
+                      if (c.driverIndex === 2 && startComp2) {
                         return { ...c, compound: startComp2, nextCompound: nextTargetComp2 };
                       }
                       return c;
@@ -1637,9 +2641,11 @@ export function LiveRaceView({
                 }}
                 className="flex-1 sm:flex-none px-6 py-3 min-h-[44px] bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                {startComp1 && startComp2
+                {(isGT ? Boolean(startComp1) : Boolean(startComp1 && startComp2))
                   ? 'CONFIRMAR E IR AL SEMÁFORO'
-                  : 'ELIGE NEUMÁTICOS PARA AMBOS PILOTOS'}
+                  : isGT
+                    ? 'ELIGE NEUMÁTICO DE SALIDA'
+                    : 'ELIGE NEUMÁTICOS PARA AMBOS PILOTOS'}
               </button>
             </div>
           </div>
@@ -1688,12 +2694,13 @@ export function LiveRaceView({
             <RaceTrack3D
               circuit={circuit}
               discipline={activeDiscipline}
+              seriesTierIndex={gtTierIndex}
               trackSkin={activeTrackSkin}
               enduranceNightFactor={enduranceNightFactor}
               playerLivery={activeLivery}
               playerProgress={((p1Car.totalDist % 1) + 1) % 1}
-              rivalProgress={((p2Car.totalDist % 1) + 1) % 1}
-              drsActive={p1Car.drsActive || p2Car.drsActive}
+              rivalProgress={(((p2Car ?? p1Car).totalDist % 1) + 1) % 1}
+              drsActive={p1Car.drsActive || Boolean(p2Car?.drsActive)}
               raceCars={raceCars3D}
               defaultCamMode="satelite"
               camModeOverride={camMode}
@@ -1792,20 +2799,24 @@ export function LiveRaceView({
                   </span>
                   <span
                     className={`w-12 text-right font-data-mono text-[10px] shrink-0 ${
-                      c.inPit
-                        ? 'text-amber-400 font-bold'
-                        : c.position === 1
-                          ? 'text-primary-fixed-dim'
-                          : 'text-white/90'
+                      c.dnf
+                        ? 'text-red-400 font-bold'
+                        : c.inPit
+                          ? 'text-amber-400 font-bold'
+                          : c.position === 1
+                            ? 'text-primary-fixed-dim'
+                            : 'text-white/90'
                     }`}
                   >
-                    {c.inPit
-                      ? c.pitPhase === 'stopped'
-                        ? `BOX ${c.pitTimerSec.toFixed(1)}s`
-                        : 'PIT'
-                      : c.position === 1
-                        ? 'Líder'
-                        : `+${c.gapToLeaderSec.toFixed(2)}`}
+                    {c.dnf
+                      ? 'DNF'
+                      : c.inPit
+                        ? c.pitPhase === 'stopped'
+                          ? `BOX ${c.pitTimerSec.toFixed(1)}s`
+                          : 'PIT'
+                        : c.position === 1
+                          ? 'Líder'
+                          : `+${c.gapToLeaderSec.toFixed(2)}`}
                   </span>
                   <span
                     className={`w-5 text-right font-data-mono text-[9px] shrink-0 ${
@@ -1825,7 +2836,7 @@ export function LiveRaceView({
         </aside>
       )}
 
-      {/* Barra de control unificada (en móvil va pegada bajo el trazado; en desktop flota abajo) */}
+      {/* Barra de control unificada */}
       <div className="relative md:absolute md:bottom-3 md:left-1/2 md:-translate-x-1/2 z-20 w-full md:w-auto md:max-w-[96vw] bg-[#101524]/95 border-y md:border border-outline-variant/50 px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-2xl">
         <button
           type="button"
@@ -1879,8 +2890,8 @@ export function LiveRaceView({
             {(
               [
                 { id: 'satelite', label: 'SAT' },
-                { id: 'seguir', label: 'P1' },
-                { id: 'seguir2', label: 'P2' },
+                { id: 'seguir', label: isGT ? 'COCHE' : 'P1' },
+                ...(!isGT ? ([{ id: 'seguir2', label: 'P2' }] as const) : []),
                 { id: 'helicoptero', label: 'HELI' },
                 { id: 'libre', label: 'LIBRE' },
               ] as const
@@ -1890,7 +2901,7 @@ export function LiveRaceView({
                 type="button"
                 onClick={() => {
                   setCamMode(m.id);
-                  if (m.id === 'satelite') setFocusDriver('ambos');
+                  if (m.id === 'satelite') setFocusDriver(isGT ? 1 : 'ambos');
                 }}
                 className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
                   camMode === m.id
@@ -1993,7 +3004,7 @@ export function LiveRaceView({
                     {c.compound}
                   </span>
                   <span className="font-data-mono text-[9px] text-white/75">
-                    {c.inPit ? 'PIT' : c.position === 1 ? 'LÍD' : `+${c.gapToLeaderSec.toFixed(1)}`}
+                    {c.dnf ? 'DNF' : c.inPit ? 'PIT' : c.position === 1 ? 'LÍD' : `+${c.gapToLeaderSec.toFixed(1)}`}
                   </span>
                 </div>
               );
@@ -2002,9 +3013,21 @@ export function LiveRaceView({
         </div>
       )}
 
-      <aside className="md:absolute md:top-3 md:right-3 z-20 w-full md:w-[268px] grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-col gap-2.5 p-2.5 md:p-0">
-        {renderDriverPanel(p1Car, 1)}
-        {renderDriverPanel(p2Car, 2)}
+      <aside
+        className={`md:absolute md:top-3 md:right-3 z-20 w-full ${
+          isGT
+            ? 'md:w-[292px] grid grid-cols-1 md:flex md:flex-col'
+            : 'md:w-[268px] grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-col'
+        } gap-2.5 p-2.5 md:p-0`}
+      >
+        {isGT ? (
+          renderGTRacePanel(p1Car)
+        ) : (
+          <>
+            {renderDriverPanel(p1Car, 1)}
+            {p2Car && renderDriverPanel(p2Car, 2)}
+          </>
+        )}
       </aside>
     </div>
   );

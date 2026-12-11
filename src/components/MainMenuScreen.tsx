@@ -59,9 +59,9 @@ export function MainMenuScreen() {
                   Modo Historia
                 </h2>
                 <p className="font-body-base text-on-surface-variant text-sm sm:text-base mt-1.5 sm:mt-2 max-w-xl">
-                  Revive el prólogo de Monza 1986, toma las riendas de una escudería en crisis en
-                  2026 desde tu Tablet, negocia en tu despacho, gestiona el Cuartel General 3D y domina
-                  cada práctica hasta la carrera.
+                  Revive el prólogo de cada disciplina, toma las riendas de una escudería en crisis
+                  en 2026 desde tu Tablet, negocia en tu despacho, gestiona el Cuartel General 3D y
+                  domina cada práctica hasta la carrera.
                 </p>
               </div>
 
@@ -101,7 +101,7 @@ export function MainMenuScreen() {
             <div className="absolute inset-0 z-0 transition-transform duration-700 group-hover:scale-105">
               <ImageWithFallback
                 src={ASSETS.onlineCardBg}
-                alt="Modo Online - Telemetría Monza"
+                alt="Modo Online - Telemetría de Carrera"
                 className="w-full h-full object-cover"
                 fallbackIcon="public"
               />

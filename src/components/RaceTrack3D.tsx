@@ -81,6 +81,7 @@ interface ManagedCar3D {
 export function RaceTrack3D({
   circuit,
   discipline = 'monoplazas',
+  seriesTierIndex = 2,
   trackSkin = 'default',
   enduranceNightFactor = 0,
   playerLivery,
@@ -100,6 +101,7 @@ export function RaceTrack3D({
 }: {
   circuit: CircuitSpec;
   discipline?: DisciplineId;
+  seriesTierIndex?: number;
   trackSkin?: TrackSkinId;
   enduranceNightFactor?: number;
   playerLivery: CarLivery;
@@ -321,18 +323,22 @@ export function RaceTrack3D({
     // MODO A: Coches simples heredados (Prólogo 1986 / Qualy / Preview)
     // ---------------------------------------------------------
     const playerContainer = new THREE.Group();
-    const defaultPlayerCar = buildVehicleByDiscipline(discipline, stateRef.current.playerLivery);
+    const defaultPlayerCar = buildVehicleByDiscipline(
+      discipline,
+      stateRef.current.playerLivery,
+      seriesTierIndex
+    );
     playerContainer.add(defaultPlayerCar.group);
     scene.add(playerContainer);
 
     let playerWheelMeshes: THREE.Object3D[] = defaultPlayerCar.wheelMeshes;
     let activeGlbGroup: THREE.Group | null = null;
 
-    const rivalMain = buildVehicleByDiscipline(discipline, RIVAL_LIVERIES[0]);
+    const rivalMain = buildVehicleByDiscipline(discipline, RIVAL_LIVERIES[0], seriesTierIndex);
     scene.add(rivalMain.group);
 
     const packCars = RIVAL_LIVERIES.slice(1).map((liv, idx) => {
-      const car = buildVehicleByDiscipline(discipline, liv);
+      const car = buildVehicleByDiscipline(discipline, liv, seriesTierIndex);
       scene.add(car.group);
       return {
         car,
@@ -413,7 +419,7 @@ export function RaceTrack3D({
           };
 
       const containerObj = new THREE.Group();
-      const proc = buildVehicleByDiscipline(discipline, liv);
+      const proc = buildVehicleByDiscipline(discipline, liv, seriesTierIndex);
       containerObj.add(proc.group);
 
       if (isP) {
@@ -1047,7 +1053,7 @@ export function RaceTrack3D({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [circuit.id, discipline, trackSkin]);
+  }, [circuit.id, discipline, seriesTierIndex, trackSkin]);
 
   return (
     <div className={`relative bg-[#070913] border border-outline-variant/40 overflow-hidden ${className}`}>
@@ -1141,7 +1147,7 @@ export function RaceTrack3D({
       {/* Dock inferior compacto sin backdrop-blur */}
       {!hideCameraDock && (
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-[#12121d]/95 border border-outline-variant/50 px-2 py-1.5 flex items-center gap-1.5 z-10">
-          {(isMultiCarMode
+          {(isMultiCarMode && Boolean(raceCars?.some((c) => c.driverIndex === 2))
             ? ([
                 { id: 'satelite', label: 'SATÉLITE' },
                 { id: 'seguir', label: 'SEGUIR P1' },
@@ -1149,12 +1155,19 @@ export function RaceTrack3D({
                 { id: 'helicoptero', label: 'HELICÓPTERO' },
                 { id: 'libre', label: 'CÁMARA LIBRE' },
               ] as const)
-            : ([
-                { id: 'satelite', label: 'SATÉLITE' },
-                { id: 'seguir', label: 'SEGUIR PILOTO' },
-                { id: 'helicoptero', label: 'HELICÓPTERO' },
-                { id: 'libre', label: 'CÁMARA LIBRE' },
-              ] as const)
+            : isMultiCarMode
+              ? ([
+                  { id: 'satelite', label: 'SATÉLITE' },
+                  { id: 'seguir', label: 'SEGUIR COCHE' },
+                  { id: 'helicoptero', label: 'HELICÓPTERO' },
+                  { id: 'libre', label: 'CÁMARA LIBRE' },
+                ] as const)
+              : ([
+                  { id: 'satelite', label: 'SATÉLITE' },
+                  { id: 'seguir', label: 'SEGUIR PILOTO' },
+                  { id: 'helicoptero', label: 'HELICÓPTERO' },
+                  { id: 'libre', label: 'CÁMARA LIBRE' },
+                ] as const)
           ).map((m) => (
             <button
               key={m.id}

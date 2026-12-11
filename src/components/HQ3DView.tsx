@@ -100,7 +100,7 @@ export function HQ3DView() {
   const tyresLvl = story?.hqModules.find((m) => m.id === 'tyres')?.level ?? 0;
   const teamColor = story?.livery.primaryColor ?? '#00dce3';
   const liveryKey = story
-    ? `${story.livery.primaryColor}-${story.livery.secondaryColor}-${story.livery.accentColor}-${story.livery.finish}-${story.discipline}`
+    ? `${story.livery.primaryColor}-${story.livery.secondaryColor}-${story.livery.accentColor}-${story.livery.finish}-${story.discipline}-${story.seriesTierIndex}`
     : 'default';
 
   useEffect(() => {
@@ -143,16 +143,16 @@ export function HQ3DView() {
     scene.environment = envTarget.texture;
     scene.environmentIntensity = skyModeRef.current === 'night' ? 0.42 : 0.85;
 
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 280);
-    camera.position.set(0, 42, 42);
+    const camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 320);
+    camera.position.set(0, 50, 64);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSw;
     controls.dampingFactor = 0.075;
     controls.maxPolarAngle = Math.PI * 0.45;
     controls.minDistance = 12;
-    controls.maxDistance = 94;
-    controls.target.set(0, 1.2, 2);
+    controls.maxDistance = 125;
+    controls.target.set(0, 0.5, 11);
 
     const dayHemiSky = new THREE.Color(0xd6eaff);
     const nightHemiSky = new THREE.Color(0x3b639b);
@@ -205,6 +205,7 @@ export function HQ3DView() {
       teamName: story?.teamName,
       livery: story?.livery,
       discipline: story?.discipline,
+      seriesTierIndex: story?.seriesTierIndex,
       tyresUnlocked,
       avgPartHealth,
       maxAnisotropy: maxAniso,
@@ -258,8 +259,8 @@ export function HQ3DView() {
 
     const syncTargetGoals = (mode: 'satellite' | HQBuildingId) => {
       if (mode === 'satellite') {
-        goalPos.set(0, 42, 42);
-        goalTarget.set(0, 1.2, 2);
+        goalPos.set(0, 50, 64);
+        goalTarget.set(0, 0.5, 11);
       } else {
         const b = campus.buildings[mode];
         goalPos.copy(b.cameraOffset);

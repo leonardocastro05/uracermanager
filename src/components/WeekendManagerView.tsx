@@ -83,6 +83,7 @@ export function WeekendManagerView({
     }
   );
   const [showSetupUI, setShowSetupUI] = useState(false);
+  const [practiceDriverSlot, setPracticeDriverSlot] = useState<1 | 2>(1);
   const [practiceCompound, setPracticeCompound] = useState<TyreCompoundId | null>(null);
   const [practiceLapRunning, setPracticeLapRunning] = useState(false);
   const [practiceLapProgress, setPracticeLapProgress] = useState(0);
@@ -107,6 +108,7 @@ export function WeekendManagerView({
   interface QualyCarState {
     id: string;
     driverIndex?: 1 | 2;
+    activeSlot?: 1 | 2;
     fullName: string;
     shortName: string;
     teamName: string;
@@ -118,8 +120,12 @@ export function WeekendManagerView({
     pitSlotIndex: number;
     pitBoxT: number;
     inPit: boolean;
-    pitPhase: 'none' | 'exiting' | 'stopped';
+    pitPhase: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting';
     pitProgress: number;
+    pitRequested?: boolean;
+    pitPendingSwapSlot?: 1 | 2;
+    pitStopTimerSec?: number;
+    freshTyresLaps?: number;
     progress: number;
     lateralOffset: number;
     releaseSec: number;
@@ -145,6 +151,8 @@ export function WeekendManagerView({
   setupDraftRef.current = setupDraft;
   const practiceCompoundRef = useRef<TyreCompoundId | null>(practiceCompound);
   practiceCompoundRef.current = practiceCompound;
+  const practiceDriverSlotRef = useRef<1 | 2>(practiceDriverSlot);
+  practiceDriverSlotRef.current = practiceDriverSlot;
   const practiceProgressRef = useRef(0);
   const practiceCompletedRef = useRef(false);
 
@@ -197,10 +205,18 @@ export function WeekendManagerView({
         if (activeStory) {
           const wp = activeStory.weekend.phase;
           if (wp === 'p1' || wp === 'p2' || wp === 'p3') {
+            const isGTD1 = activeStory.discipline === 'gt' && activeStory.seriesTierIndex === 0;
+            const picked = practiceCompoundRef.current;
+            const finalComp: TyreCompoundId = isGTD1
+              ? picked === 'W'
+                ? 'W'
+                : 'H'
+              : (picked ?? 'M');
             const report = submitPracticeRef.current(
               wp,
               setupDraftRef.current,
-              practiceCompoundRef.current ?? 'M'
+              finalComp,
+              practiceDriverSlotRef.current
             );
             setLastPracticeReport(report);
           }
@@ -254,56 +270,87 @@ export function WeekendManagerView({
     const pBoxT = 0.22 + (2 / 9) * 0.56;
     const p1SurnameLocal = (activeStory.drivers[0]?.name ?? 'Piloto 1').trim().split(/\s+/).slice(-1)[0];
     const p2SurnameLocal = (activeStory.drivers[1]?.name ?? 'Piloto 2').trim().split(/\s+/).slice(-1)[0];
+    const isGTMode = activeStory.discipline === 'gt';
 
-    initialCars.push({
-      id: activeStory.drivers[0]?.id ?? 'p1',
-      driverIndex: 1,
-      fullName: activeStory.drivers[0]?.name ?? 'Piloto 1',
-      shortName: p1SurnameLocal,
-      teamName: activeStory.teamName,
-      teamColor: activeStory.livery.primaryColor,
-      secondaryColor: activeStory.livery.secondaryColor,
-      accentColor: activeStory.livery.accentColor,
-      number: activeStory.livery.number || '21',
-      skill: p1Skill,
-      pitSlotIndex: 2,
-      pitBoxT: pBoxT,
-      inPit: true,
-      pitPhase: 'stopped',
-      pitProgress: pBoxT,
-      progress: qualyPitAnchor.exitTrackT,
-      lateralOffset: -0.95,
-      releaseSec: 2 + Math.random() * 14,
-      lapsCompleted: 0,
-      bestLapSec: null,
-      position: 1,
-    });
-    initialCars.push({
-      id: activeStory.drivers[1]?.id ?? 'p2',
-      driverIndex: 2,
-      fullName: activeStory.drivers[1]?.name ?? 'Piloto 2',
-      shortName: p2SurnameLocal,
-      teamName: activeStory.teamName,
-      teamColor: activeStory.livery.primaryColor,
-      secondaryColor: activeStory.livery.secondaryColor,
-      accentColor: '#facc15',
-      number: String((Number(activeStory.livery.number) || 21) + 1),
-      skill: p2Skill,
-      pitSlotIndex: 2,
-      pitBoxT: pBoxT,
-      inPit: true,
-      pitPhase: 'stopped',
-      pitProgress: Math.min(0.95, pBoxT + 0.045),
-      progress: qualyPitAnchor.exitTrackT,
-      lateralOffset: 0.95,
-      releaseSec: 12 + Math.random() * 24,
-      lapsCompleted: 0,
-      bestLapSec: null,
-      position: 2,
-    });
+    if (isGTMode) {
+      initialCars.push({
+        id: activeStory.drivers[0]?.id ?? 'p1',
+        driverIndex: 1,
+        activeSlot: 1,
+        fullName: activeStory.drivers[0]?.name ?? 'Piloto 1',
+        shortName: p1SurnameLocal,
+        teamName: activeStory.teamName,
+        teamColor: activeStory.livery.primaryColor,
+        secondaryColor: activeStory.livery.secondaryColor,
+        accentColor: activeStory.livery.accentColor,
+        number: activeStory.livery.number || '21',
+        skill: p1Skill,
+        pitSlotIndex: 2,
+        pitBoxT: pBoxT,
+        inPit: true,
+        pitPhase: 'stopped',
+        pitProgress: pBoxT,
+        freshTyresLaps: 2,
+        progress: qualyPitAnchor.exitTrackT,
+        lateralOffset: -0.95,
+        releaseSec: 3 + Math.random() * 10,
+        lapsCompleted: 0,
+        bestLapSec: null,
+        position: 1,
+      });
+    } else {
+      initialCars.push({
+        id: activeStory.drivers[0]?.id ?? 'p1',
+        driverIndex: 1,
+        fullName: activeStory.drivers[0]?.name ?? 'Piloto 1',
+        shortName: p1SurnameLocal,
+        teamName: activeStory.teamName,
+        teamColor: activeStory.livery.primaryColor,
+        secondaryColor: activeStory.livery.secondaryColor,
+        accentColor: activeStory.livery.accentColor,
+        number: activeStory.livery.number || '21',
+        skill: p1Skill,
+        pitSlotIndex: 2,
+        pitBoxT: pBoxT,
+        inPit: true,
+        pitPhase: 'stopped',
+        pitProgress: pBoxT,
+        freshTyresLaps: 2,
+        progress: qualyPitAnchor.exitTrackT,
+        lateralOffset: -0.95,
+        releaseSec: 2 + Math.random() * 12,
+        lapsCompleted: 0,
+        bestLapSec: null,
+        position: 1,
+      });
+      initialCars.push({
+        id: activeStory.drivers[1]?.id ?? 'p2',
+        driverIndex: 2,
+        fullName: activeStory.drivers[1]?.name ?? 'Piloto 2',
+        shortName: p2SurnameLocal,
+        teamName: activeStory.teamName,
+        teamColor: activeStory.livery.primaryColor,
+        secondaryColor: activeStory.livery.secondaryColor,
+        accentColor: '#facc15',
+        number: String((Number(activeStory.livery.number) || 21) + 1),
+        skill: p2Skill,
+        pitSlotIndex: 2,
+        pitBoxT: pBoxT,
+        inPit: true,
+        pitPhase: 'stopped',
+        pitProgress: Math.min(0.95, pBoxT + 0.045),
+        freshTyresLaps: 2,
+        progress: qualyPitAnchor.exitTrackT,
+        lateralOffset: 0.95,
+        releaseSec: 12 + Math.random() * 20,
+        lapsCompleted: 0,
+        bestLapSec: null,
+        position: 2,
+      });
+    }
 
     const rivalBoxSlots = [0, 1, 3, 4, 5, 6, 7, 8, 9];
-    let idxCounter = 2;
+    let idxCounter = isGTMode ? 1 : 2;
     RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
       const slotIdx = rivalBoxSlots[tIdx % rivalBoxSlots.length];
       const boxT = 0.22 + (slotIdx / 9) * 0.56;
@@ -326,6 +373,7 @@ export function WeekendManagerView({
           inPit: true,
           pitPhase: 'stopped',
           pitProgress: Math.min(0.96, boxT + dIdx * 0.032),
+          freshTyresLaps: 2,
           progress: qualyPitAnchor.exitTrackT,
           lateralOffset: (idx % 2 === 0 ? 1 : -1) * (0.4 + (idx % 5) * 0.38),
           releaseSec: 2 + waveBase,
@@ -341,7 +389,50 @@ export function WeekendManagerView({
     setQualyRunning(true);
   };
 
-  // Bucle de simulación en tiempo real de Qualy 5 minutos (20 coches saliendo de pitlane)
+  const requestQualyPitStop = (driverIdx: 1 | 2, swapToSlot?: 1 | 2) => {
+    const activeStory = storyRef.current;
+    if (!activeStory) return;
+    const updated = qualyCarsRef.current.map((car) => {
+      if (car.driverIndex !== driverIdx) return car;
+      const nextCar = { ...car };
+
+      // Si ya está detenido en boxes: aplicar relevo o salir con gomas nuevas
+      if (nextCar.inPit && nextCar.pitPhase === 'stopped') {
+        if (swapToSlot && activeStory.discipline === 'gt') {
+          const targetDrv = activeStory.drivers[swapToSlot - 1];
+          const targetName = targetDrv?.name ?? `Piloto ${swapToSlot}`;
+          nextCar.activeSlot = swapToSlot;
+          nextCar.fullName = targetName;
+          nextCar.shortName = targetName.trim().split(/\s+/).slice(-1)[0];
+          nextCar.skill = targetDrv?.pace ?? nextCar.skill;
+          nextCar.pitPendingSwapSlot = undefined;
+        }
+        nextCar.freshTyresLaps = 2;
+        nextCar.pitStopTimerSec = 0;
+        nextCar.releaseSec = qualyElapsedRef.current;
+        nextCar.pitPhase = 'exiting';
+        nextCar.pitRequested = false;
+        return nextCar;
+      }
+
+      // Si está en pista: pedir o cancelar parada en boxes
+      if (!nextCar.inPit && nextCar.pitPhase === 'none') {
+        if (nextCar.pitRequested && nextCar.pitPendingSwapSlot === swapToSlot) {
+          nextCar.pitRequested = false;
+          nextCar.pitPendingSwapSlot = undefined;
+        } else {
+          nextCar.pitRequested = true;
+          nextCar.pitPendingSwapSlot = swapToSlot;
+        }
+      }
+      return nextCar;
+    });
+
+    qualyCarsRef.current = updated;
+    setQualyCarsState(updated);
+  };
+
+  // Bucle de simulación en tiempo real de Qualy 5 minutos (coches saliendo y parando en pitlane)
   useEffect(() => {
     if (!qualyRunning || !circuit) return;
     const baseTrackSec = circuit.baseLapSec ?? 82.4;
@@ -363,45 +454,100 @@ export function WeekendManagerView({
       const setupDeltaSec = ((74 - evalRes.score) / 100) * 1.45;
       const hqBonusSec =
         ((activeStory.hqModules.find((m) => m.id === 'engine')?.level ?? 1) - 1) * 0.16;
+      const trackEvolutionSec = (nextElapsed / QUALY_DURATION_SEC) * 0.42;
 
       const updated = qualyCarsRef.current.map((car) => {
         const nextCar = { ...car };
         if (nextCar.inPit) {
-          if (nextCar.pitPhase === 'stopped' && nextElapsed >= nextCar.releaseSec) {
-            nextCar.pitPhase = 'exiting';
-          }
-          if (nextCar.pitPhase === 'exiting') {
-            nextCar.pitProgress = Math.min(1, nextCar.pitProgress + 0.12 * dtSim);
+          if (nextCar.pitPhase === 'entering') {
+            nextCar.pitProgress = Math.min(nextCar.pitBoxT - 0.06, nextCar.pitProgress + 0.18 * dtSim);
+            if (nextCar.pitProgress >= nextCar.pitBoxT - 0.075) {
+              nextCar.pitPhase = 'braking';
+            }
+          } else if (nextCar.pitPhase === 'braking') {
+            nextCar.pitProgress = Math.min(nextCar.pitBoxT, nextCar.pitProgress + 0.08 * dtSim);
+            if (nextCar.pitProgress >= nextCar.pitBoxT - 0.004) {
+              nextCar.pitProgress = nextCar.pitBoxT;
+              nextCar.pitPhase = 'stopped';
+            }
+          } else if (nextCar.pitPhase === 'stopped') {
+            if (nextCar.pitStopTimerSec !== undefined) {
+              nextCar.pitStopTimerSec = Math.max(0, nextCar.pitStopTimerSec - dtSim);
+              if (nextCar.pitStopTimerSec <= 0) {
+                if (nextCar.pitPendingSwapSlot && activeStory.discipline === 'gt') {
+                  const targetDrv = activeStory.drivers[nextCar.pitPendingSwapSlot - 1];
+                  const targetName = targetDrv?.name ?? `Piloto ${nextCar.pitPendingSwapSlot}`;
+                  nextCar.activeSlot = nextCar.pitPendingSwapSlot;
+                  nextCar.fullName = targetName;
+                  nextCar.shortName = targetName.trim().split(/\s+/).slice(-1)[0];
+                  nextCar.skill = targetDrv?.pace ?? nextCar.skill;
+                  nextCar.pitPendingSwapSlot = undefined;
+                }
+                nextCar.freshTyresLaps = 2;
+                nextCar.pitStopTimerSec = undefined;
+                nextCar.pitPhase = 'exiting';
+              }
+            } else if (nextElapsed >= nextCar.releaseSec) {
+              nextCar.pitPhase = 'exiting';
+            }
+          } else if (nextCar.pitPhase === 'exiting') {
+            nextCar.pitProgress = Math.min(1, nextCar.pitProgress + 0.14 * dtSim);
             if (nextCar.pitProgress >= 0.992) {
               nextCar.inPit = false;
               nextCar.pitPhase = 'none';
               nextCar.progress = qualyPitAnchor.exitTrackT;
+              nextCar.lapsCompleted = 0; // vuelta de lanzamiento tras salir de boxes
             }
           }
           return nextCar;
         }
 
-        // En pista dando vueltas continuas con blando ('S')
+        // En pista dando vueltas continuas
         const skillFactor = (nextCar.skill - 75) * 0.0022;
         const lapRate = (0.044 + skillFactor * 0.12) * dtSim;
         const prevProg = nextCar.progress;
-        let nextProg = prevProg + lapRate;
+        const rawNextProg = prevProg + lapRate;
 
+        // Comprobar entrada a boxes solicitada
+        const entryT = qualyPitAnchor.entryTrackT;
+        const crossedEntry =
+          (prevProg <= entryT && rawNextProg >= entryT) ||
+          (rawNextProg >= 1 && rawNextProg - 1 >= entryT);
+        if (nextCar.pitRequested && crossedEntry) {
+          nextCar.inPit = true;
+          nextCar.pitPhase = 'entering';
+          nextCar.pitProgress = 0;
+          nextCar.pitRequested = false;
+          nextCar.pitStopTimerSec = nextCar.pitPendingSwapSlot ? 3.2 : 2.2;
+          return nextCar;
+        }
+
+        let nextProg = rawNextProg;
         if (nextProg >= 1) {
           nextProg -= 1;
           nextCar.lapsCompleted += 1;
           // La 1ª pasada tras salir de pitlane es vuelta de lanzamiento; desde la 2ª marca crono oficial
           if (nextCar.lapsCompleted >= 1) {
             const playerAdj = nextCar.driverIndex ? setupDeltaSec - hqBonusSec : 0;
-            const variance = (Math.random() - 0.5) * 0.38;
+            const freshBonusSec = (nextCar.freshTyresLaps ?? 0) > 0 ? 0.22 : 0;
+            const variance = (Math.random() - 0.5) * 0.34;
             const lapTime = Number(
               Math.max(
                 52,
-                baseTrackSec - 1.25 - (nextCar.skill - 76) * 0.095 + playerAdj + variance
+                baseTrackSec -
+                  1.15 -
+                  (nextCar.skill - 76) * 0.095 +
+                  playerAdj -
+                  trackEvolutionSec -
+                  freshBonusSec +
+                  variance
               ).toFixed(3)
             );
             if (nextCar.bestLapSec === null || lapTime < nextCar.bestLapSec) {
               nextCar.bestLapSec = lapTime;
+            }
+            if ((nextCar.freshTyresLaps ?? 0) > 0) {
+              nextCar.freshTyresLaps = (nextCar.freshTyresLaps ?? 1) - 1;
             }
           }
         }
@@ -428,7 +574,7 @@ export function WeekendManagerView({
         qualyCompletedRef.current = true;
         setQualyRunning(false);
 
-        // Garantizar crono oficial para los 20 coches al caer la bandera a cuadros
+        // Garantizar crono oficial para todos los coches al caer la bandera a cuadros
         const finalized = updated.map((c) => {
           if (c.bestLapSec !== null) return c;
           const playerAdj = c.driverIndex ? setupDeltaSec - hqBonusSec : 0;
@@ -443,20 +589,26 @@ export function WeekendManagerView({
 
         finalized.sort((a, b) => (a.bestLapSec ?? 999) - (b.bestLapSec ?? 999));
         const poleSec = finalized[0]?.bestLapSec ?? baseTrackSec - 1.2;
+        const qualyComp: TyreCompoundId =
+          activeStory.discipline === 'gt' && activeStory.seriesTierIndex === 0 ? 'H' : 'S';
+        const gtDuoName = `${activeStory.drivers[0]?.name ?? 'Piloto 1'} / ${activeStory.drivers[1]?.name ?? 'Piloto 2'}`;
         const rows: SessionTimesheetRow[] = finalized.map((c, idx) => ({
           position: idx + 1,
           id: c.id,
-          name: c.fullName,
+          name: activeStory.discipline === 'gt' && c.driverIndex ? gtDuoName : c.fullName,
           teamName: c.teamName,
           teamColor: c.teamColor,
-          compound: 'S',
+          compound: qualyComp,
           lapTimeSec: c.bestLapSec ?? poleSec + idx * 0.12,
           gapSec: idx === 0 ? 0 : Number(((c.bestLapSec ?? poleSec) - poleSec).toFixed(3)),
           isPlayer: Boolean(c.driverIndex),
         }));
 
         const p1Row = rows.find((r) => r.id === (activeStory.drivers[0]?.id ?? 'p1')) ?? rows[9];
-        const p2Row = rows.find((r) => r.id === (activeStory.drivers[1]?.id ?? 'p2')) ?? rows[11];
+        const p2Row =
+          activeStory.discipline === 'gt'
+            ? p1Row
+            : rows.find((r) => r.id === (activeStory.drivers[1]?.id ?? 'p2')) ?? rows[11];
         const p1Pos = p1Row?.position ?? 10;
         const p2Pos = p2Row?.position ?? 12;
 
@@ -489,6 +641,7 @@ export function WeekendManagerView({
 
     raceAudioEngine.update({
       discipline: story.discipline,
+      seriesTierIndex: story.seriesTierIndex,
       isRacing: true,
       muted: !settings.audioEnabled,
       volumePct: settings.sfxVolume,
@@ -522,10 +675,14 @@ export function WeekendManagerView({
       return story.weekend.gridResults;
     }
     if (!story || !circuit) return [];
-    const p1Grid = Math.max(1, Math.min(20, story.weekend.gridPosition ?? 10));
-    const rawP2 = Math.max(1, Math.min(20, story.weekend.driver2GridPosition ?? p1Grid + 3));
-    const p2Grid = rawP2 === p1Grid ? (p1Grid < 20 ? p1Grid + 1 : 19) : rawP2;
+    const isGTGrid = story.discipline === 'gt';
+    const isGTD1 = isGTGrid && story.seriesTierIndex === 0;
+    const totalCars = isGTGrid ? 19 : 20;
+    const p1Grid = Math.max(1, Math.min(totalCars, story.weekend.gridPosition ?? 10));
+    const rawP2 = Math.max(1, Math.min(totalCars, story.weekend.driver2GridPosition ?? p1Grid + 3));
+    const p2Grid = rawP2 === p1Grid ? (p1Grid < totalCars ? p1Grid + 1 : totalCars - 1) : rawP2;
     const poleSec = Number(((circuit.baseLapSec ?? 82.4) - 1.15).toFixed(3));
+    const cmp: TyreCompoundId = isGTD1 ? 'H' : 'S';
 
     const aiList = RIVAL_TEAMS_DATA.flatMap((rt) =>
       rt.drivers.map((drv) => ({
@@ -539,29 +696,31 @@ export function WeekendManagerView({
 
     const rows: SessionTimesheetRow[] = [];
     let aiIdx = 0;
-    for (let pos = 1; pos <= 20; pos++) {
+    for (let pos = 1; pos <= totalCars; pos++) {
       const gap = pos === 1 ? 0 : Number(((pos - 1) * 0.118 + ((pos % 3) * 0.021)).toFixed(3));
       const lapSec = Number((poleSec + gap).toFixed(3));
       if (pos === p1Grid) {
         rows.push({
           position: pos,
           id: story.drivers[0]?.id ?? 'p1',
-          name: story.drivers[0]?.name ?? 'Piloto 1',
+          name: isGTGrid
+            ? `${story.drivers[0]?.name ?? 'Piloto 1'} / ${story.drivers[1]?.name ?? 'Piloto 2'}`
+            : story.drivers[0]?.name ?? 'Piloto 1',
           teamName: story.teamName,
           teamColor: story.livery.primaryColor,
-          compound: 'S',
+          compound: cmp,
           lapTimeSec: lapSec,
           gapSec: gap,
           isPlayer: true,
         });
-      } else if (pos === p2Grid) {
+      } else if (!isGTGrid && pos === p2Grid) {
         rows.push({
           position: pos,
           id: story.drivers[1]?.id ?? 'p2',
           name: story.drivers[1]?.name ?? 'Piloto 2',
           teamName: story.teamName,
           teamColor: story.livery.primaryColor,
-          compound: 'S',
+          compound: cmp,
           lapTimeSec: lapSec,
           gapSec: gap,
           isPlayer: true,
@@ -575,7 +734,7 @@ export function WeekendManagerView({
           name: ai.name,
           teamName: ai.teamName,
           teamColor: ai.teamColor,
-          compound: 'S',
+          compound: cmp,
           lapTimeSec: lapSec,
           gapSec: gap,
           isPlayer: false,
@@ -653,15 +812,21 @@ export function WeekendManagerView({
     );
   }
 
+  const isGT = story.discipline === 'gt';
+  const isResistencia = story.discipline === 'resistencia';
+  const isSinglePracticeDriver = isGT || isResistencia;
+  const isGTDiv1 = isGT && story.seriesTierIndex === 0;
   const phase = story.weekend.phase;
   const practiceLabel =
-    phase === 'p1'
-      ? 'EMPEZAR PRÁCTICA 1'
-      : phase === 'p2'
-        ? 'EMPEZAR PRÁCTICA 2'
-        : phase === 'p3'
-          ? 'EMPEZAR PRÁCTICA 3'
-          : null;
+    isGTDiv1 && phase === 'p1'
+      ? 'EMPEZAR PRÁCTICA'
+      : phase === 'p1'
+        ? 'EMPEZAR PRÁCTICA 1'
+        : phase === 'p2'
+          ? 'EMPEZAR PRÁCTICA 2'
+          : phase === 'p3'
+            ? 'EMPEZAR PRÁCTICA 3'
+            : null;
 
   const p1Driver = story.drivers[0];
   const p2Driver = story.drivers[1];
@@ -671,6 +836,8 @@ export function WeekendManagerView({
   const p2Surname = p2Driver
     ? p2Driver.name.trim().split(/\s+/).slice(-1)[0].toUpperCase()
     : 'PILOTO 2';
+  const selectedPracticeDriver = practiceDriverSlot === 2 ? (p2Driver ?? p1Driver) : (p1Driver ?? p2Driver);
+  const selectedPracticeSurname = practiceDriverSlot === 2 ? p2Surname : p1Surname;
 
   // MODO PANTALLA COMPLETA (FUERA DE LA TABLET): PRÁCTICAS (TALLER -> VUELTA -> INFORME), QUALY Y CARRERA
   if (isTrackFullscreen) {
@@ -736,6 +903,7 @@ export function WeekendManagerView({
               <RaceTrack3D
                 circuit={circuit}
                 discipline={story.discipline}
+                seriesTierIndex={story.seriesTierIndex}
                 playerLivery={story.livery}
                 playerProgress={practiceLapProgress}
                 rivalProgress={p2LapProgress}
@@ -743,40 +911,65 @@ export function WeekendManagerView({
                 camModeOverride="satelite"
                 hideCameraDock
                 hideTopBadge
-                raceCars={[
-                  {
-                    id: 'practice-solo-p1',
-                    driverIndex: 1,
-                    shortName: p1Surname,
-                    position: 1,
-                    teamColor: story.livery.primaryColor,
-                    secondaryColor: story.livery.secondaryColor,
-                    accentColor: story.livery.accentColor,
-                    number: story.livery.number || '1',
-                    progress: practiceLapProgress,
-                    lateralOffset: -0.9,
-                    drsActive: speedKmh > 272,
-                    tyreCompound: practiceCompound ?? 'M',
-                    tyreWear: 100 - Math.round(practiceLapProgress * 4),
-                    gapText: sector,
-                  },
-                  {
-                    id: 'practice-solo-p2',
-                    driverIndex: 2,
-                    shortName: p2Surname,
-                    position: 2,
-                    teamColor: story.livery.primaryColor,
-                    secondaryColor: story.livery.secondaryColor,
-                    accentColor: '#facc15',
-                    number: String((Number(story.livery.number) || 21) + 1),
-                    progress: p2LapProgress,
-                    lateralOffset: 0.9,
-                    drsActive: speedKmh > 276,
-                    tyreCompound: practiceCompound ?? 'M',
-                    tyreWear: 100 - Math.round(p2LapProgress * 4),
-                    gapText: sector2,
-                  },
-                ]}
+                raceCars={
+                  isSinglePracticeDriver
+                    ? [
+                        {
+                          id: `practice-solo-${practiceDriverSlot}`,
+                          driverIndex: practiceDriverSlot,
+                          shortName: selectedPracticeSurname,
+                          position: 1,
+                          teamColor: story.livery.primaryColor,
+                          secondaryColor: story.livery.secondaryColor,
+                          accentColor:
+                            practiceDriverSlot === 2 ? '#facc15' : story.livery.accentColor,
+                          number:
+                            practiceDriverSlot === 2
+                              ? String((Number(story.livery.number) || 21) + 1)
+                              : story.livery.number || '1',
+                          progress: practiceLapProgress,
+                          lateralOffset: practiceDriverSlot === 2 ? 0.9 : -0.9,
+                          drsActive: speedKmh > 272,
+                          tyreCompound: practiceCompound ?? (isGTDiv1 ? 'H' : 'M'),
+                          tyreWear: 100 - Math.round(practiceLapProgress * 4),
+                          gapText: sector,
+                        },
+                      ]
+                    : [
+                        {
+                          id: 'practice-solo-p1',
+                          driverIndex: 1,
+                          shortName: p1Surname,
+                          position: 1,
+                          teamColor: story.livery.primaryColor,
+                          secondaryColor: story.livery.secondaryColor,
+                          accentColor: story.livery.accentColor,
+                          number: story.livery.number || '1',
+                          progress: practiceLapProgress,
+                          lateralOffset: -0.9,
+                          drsActive: speedKmh > 272,
+                          tyreCompound: practiceCompound ?? 'M',
+                          tyreWear: 100 - Math.round(practiceLapProgress * 4),
+                          gapText: sector,
+                        },
+                        {
+                          id: 'practice-solo-p2',
+                          driverIndex: 2,
+                          shortName: p2Surname,
+                          position: 2,
+                          teamColor: story.livery.primaryColor,
+                          secondaryColor: story.livery.secondaryColor,
+                          accentColor: '#facc15',
+                          number: String((Number(story.livery.number) || 21) + 1),
+                          progress: p2LapProgress,
+                          lateralOffset: 0.9,
+                          drsActive: speedKmh > 276,
+                          tyreCompound: practiceCompound ?? 'M',
+                          tyreWear: 100 - Math.round(p2LapProgress * 4),
+                          gapText: sector2,
+                        },
+                      ]
+                }
                 className="w-full h-full"
               />
             </Suspense>
@@ -785,33 +978,46 @@ export function WeekendManagerView({
               <CircuitTrack2D
                 circuit={circuit}
                 className="w-full max-w-4xl h-auto max-h-[76vh]"
-                cars={[
-                  {
-                    id: 'practice-2d-p2',
-                    progress: p2LapProgress,
-                    color: '#facc15',
-                    radius: 7,
-                    glow: true,
-                    label: p2Surname,
-                  },
-                  {
-                    id: 'practice-2d-p1',
-                    progress: practiceLapProgress,
-                    color: '#00f7ff',
-                    radius: 8,
-                    glow: true,
-                    label: p1Surname,
-                  },
-                ]}
+                cars={
+                  isSinglePracticeDriver
+                    ? [
+                        {
+                          id: `practice-2d-${practiceDriverSlot}`,
+                          progress: practiceLapProgress,
+                          color: practiceDriverSlot === 2 ? '#facc15' : '#00f7ff',
+                          radius: 8,
+                          glow: true,
+                          label: selectedPracticeSurname,
+                        },
+                      ]
+                    : [
+                        {
+                          id: 'practice-2d-p2',
+                          progress: p2LapProgress,
+                          color: '#facc15',
+                          radius: 7,
+                          glow: true,
+                          label: p2Surname,
+                        },
+                        {
+                          id: 'practice-2d-p1',
+                          progress: practiceLapProgress,
+                          color: '#00f7ff',
+                          radius: 8,
+                          glow: true,
+                          label: p1Surname,
+                        },
+                      ]
+                }
               />
             </div>
           )}
 
-          {/* HUD Superior Izquierdo: Sesión, Vuelta y Ambos Monoplazas */}
+          {/* HUD Superior Izquierdo: Sesión, Vuelta y Monoplazas */}
           <div className="absolute top-3 left-3 z-20 bg-[#080d1a]/92 border border-primary-fixed-dim/45 px-4 py-3 space-y-1.5 min-w-[260px]">
             <div className="flex items-center justify-between gap-4">
               <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                {phase.toUpperCase()} · {circuit.name.toUpperCase()}
+                {isGTDiv1 ? 'PRÁCTICA' : phase.toUpperCase()} · {circuit.name.toUpperCase()}
               </span>
               <span className="font-data-mono text-xs text-white tabular-nums">{lapPct}%</span>
             </div>
@@ -821,16 +1027,29 @@ export function WeekendManagerView({
                 style={{ width: `${lapPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] font-data-mono text-on-surface-variant">
-              <span className="text-cyan-300">{p1Driver?.name ?? 'Piloto 1'}</span>
-              <span className="text-primary-fixed-dim">
-                {sector} · {lapElapsedSec}s
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-[11px] font-data-mono text-on-surface-variant">
-              <span className="text-amber-300">{p2Driver?.name ?? 'Piloto 2'}</span>
-              <span className="text-amber-300">{sector2}</span>
-            </div>
+            {isSinglePracticeDriver ? (
+              <div className="flex items-center justify-between text-[11px] font-data-mono text-on-surface-variant">
+                <span className={practiceDriverSlot === 2 ? 'text-amber-300' : 'text-cyan-300'}>
+                  {selectedPracticeDriver?.name ?? `Piloto ${practiceDriverSlot}`}
+                </span>
+                <span className="text-primary-fixed-dim">
+                  {sector} · {lapElapsedSec}s
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between text-[11px] font-data-mono text-on-surface-variant">
+                  <span className="text-cyan-300">{p1Driver?.name ?? 'Piloto 1'}</span>
+                  <span className="text-primary-fixed-dim">
+                    {sector} · {lapElapsedSec}s
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-data-mono text-on-surface-variant">
+                  <span className="text-amber-300">{p2Driver?.name ?? 'Piloto 2'}</span>
+                  <span className="text-amber-300">{sector2}</span>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Controles Superiores Derechos */}
@@ -935,7 +1154,11 @@ export function WeekendManagerView({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                    TELEMETRÍA DE PISTA · {lastPracticeReport.phase.toUpperCase()}
+                    TELEMETRÍA DE PISTA ·{' '}
+                    {isGTDiv1 ? 'PRÁCTICA ÚNICA' : lastPracticeReport.phase.toUpperCase()}
+                    {lastPracticeReport.testedDriverLabel
+                      ? ` · ${lastPracticeReport.testedDriverLabel.toUpperCase()}`
+                      : ''}
                   </span>
                   <span
                     className="px-2 py-0.5 font-data-mono text-[10px] font-bold"
@@ -962,6 +1185,60 @@ export function WeekendManagerView({
                 {lastPracticeReport.score}% · {lastPracticeReport.label}
               </div>
             </div>
+
+            {(lastPracticeReport.simulatorXpGainPct || lastPracticeReport.driverXpGainPct) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#090d18] border border-primary-fixed-dim/35 p-3.5">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-data-mono tabular-nums">
+                    <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+                      XP SIMULADOR (NVL {story.simulatorLevel}/5)
+                    </span>
+                    <span className="text-emerald-300 font-bold">
+                      +{lastPracticeReport.simulatorXpGainPct ?? 0}% ·{' '}
+                      {story.simulatorLevel >= 5
+                        ? 'MÁX'
+                        : `${story.simulatorXpPct ?? 0}%`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-primary-fixed-dim transition-all"
+                      style={{
+                        width: `${story.simulatorLevel >= 5 ? 100 : story.simulatorXpPct ?? 0}%`,
+                      }}
+                    />
+                  </div>
+                  {lastPracticeReport.simulatorLeveledUp && (
+                    <p className="text-[11px] font-data-mono text-emerald-300">
+                      ¡Simulador mejorado a Nivel {story.simulatorLevel}!
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-data-mono tabular-nums">
+                    <span className="font-label-caps text-[10px] text-amber-300">
+                      XP POTENCIAL EN PISTA
+                    </span>
+                    <span className="text-amber-300 font-bold">
+                      +{lastPracticeReport.driverXpGainPct ?? 0}%
+                    </span>
+                  </div>
+                  <p className="text-xs text-on-surface-variant">
+                    Piloto{isSinglePracticeDriver ? '' : 's'}:{' '}
+                    <strong className="text-white">
+                      {lastPracticeReport.testedDriverLabel ?? 'Titulares'}
+                    </strong>
+                    {lastPracticeReport.potentialLeveledNames &&
+                    lastPracticeReport.potentialLeveledNames.length > 0 ? (
+                      <span className="text-emerald-300 font-semibold ml-1.5">
+                        (¡+1 POT para {lastPracticeReport.potentialLeveledNames.join(' y ')}!)
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <div className="lg:col-span-6 space-y-3">
@@ -1003,7 +1280,8 @@ export function WeekendManagerView({
                 <div className="lg:col-span-6 bg-[#090d18] border border-outline-variant/40 overflow-hidden">
                   <div className="bg-[#12192b] px-4 py-2.5 border-b border-outline-variant/35 flex items-center justify-between">
                     <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                      TABLA DE TIEMPOS {lastPracticeReport.phase.toUpperCase()} (20 PILOTOS)
+                      TABLA DE TIEMPOS {lastPracticeReport.phase.toUpperCase()} (
+                      {lastPracticeReport.timesheet.length} COCHES)
                     </span>
                     <span className="font-data-mono text-[10px] text-on-surface-variant">
                       {circuit.name}
@@ -1082,7 +1360,8 @@ export function WeekendManagerView({
                     type="button"
                     onClick={() => {
                       setLastPracticeReport(null);
-                      setPracticeCompound(null);
+                      if (isGTDiv1) setSetupDraft({ ...circuit.idealSetup });
+                      setPracticeCompound(isGTDiv1 ? 'H' : null);
                       setShowSetupUI(true);
                     }}
                     className="px-6 py-3 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer"
@@ -1114,7 +1393,19 @@ export function WeekendManagerView({
 
       const poleBest = qualyCarsState.find((c) => c.bestLapSec !== null)?.bestLapSec ?? null;
       const p1Qualy = qualyCarsState.find((c) => c.driverIndex === 1) ?? qualyCarsState[0];
-      const p2Qualy = qualyCarsState.find((c) => c.driverIndex === 2) ?? qualyCarsState[1];
+      const p2Qualy = isGT
+        ? undefined
+        : qualyCarsState.find((c) => c.driverIndex === 2) ??
+          qualyCarsState.find((c) => c.id !== p1Qualy?.id);
+      const mobileSummaryCars = [p1Qualy, p2Qualy].filter(
+        (qc, idx, arr): qc is QualyCarState =>
+          Boolean(qc) && arr.findIndex((x) => x?.id === qc?.id) === idx
+      );
+      const gtActiveSlot = p1Qualy?.activeSlot ?? 1;
+      const gtOtherSlot: 1 | 2 = gtActiveSlot === 1 ? 2 : 1;
+      const gtActiveDrv = gtActiveSlot === 1 ? p1Driver : p2Driver;
+      const gtOtherDrv = gtOtherSlot === 1 ? p1Driver : p2Driver;
+      const gtOtherSurname = gtOtherSlot === 1 ? p1Surname : p2Surname;
 
       const qualyCars3D: RaceCar3DInput[] = qualyCarsState.map((c) => ({
         id: c.id,
@@ -1169,6 +1460,7 @@ export function WeekendManagerView({
                 <RaceTrack3D
                   circuit={circuit}
                   discipline={story.discipline}
+                  seriesTierIndex={story.seriesTierIndex}
                   playerLivery={story.livery}
                   playerProgress={p1Qualy?.progress ?? 0.04}
                   rivalProgress={p2Qualy?.progress ?? 0.08}
@@ -1200,7 +1492,9 @@ export function WeekendManagerView({
                     {qualyRunning ? qualyClockStr : 'FIN'}
                   </span>
                   <span className="text-xs sm:text-sm text-cyan-300 font-bold tabular-nums">
-                    P{p1Qualy?.position ?? '-'} / P{p2Qualy?.position ?? '-'}
+                    {isGT
+                      ? `P${p1Qualy?.position ?? '-'}`
+                      : `P${p1Qualy?.position ?? '-'} / P${p2Qualy?.position ?? '-'}`}
                   </span>
                 </div>
               </div>
@@ -1281,10 +1575,10 @@ export function WeekendManagerView({
           >
             <div className="px-3 py-2 bg-[#12192d] border-b border-white/10 flex items-center justify-between">
               <span className="font-label-caps text-[9px] text-primary-fixed-dim">
-                TIEMPOS EN VIVO · BLANDO (S)
+                TIEMPOS EN VIVO · {isGTDiv1 ? 'DURO (H)' : 'BLANDO (S)'}
               </span>
               <span className="font-data-mono text-[10px] text-white/75">
-                {qualyCarsState.filter((c) => !c.inPit).length}/20 EN PISTA
+                {qualyCarsState.filter((c) => !c.inPit).length}/{qualyCarsState.length} EN PISTA
               </span>
             </div>
             <div className="overflow-y-auto custom-scrollbar divide-y divide-white/[0.05] tabular-nums">
@@ -1337,7 +1631,9 @@ export function WeekendManagerView({
                       {c.inPit
                         ? c.pitPhase === 'exiting'
                           ? 'SALIENDO'
-                          : 'BOX'
+                          : c.pitPhase === 'entering' || c.pitPhase === 'braking'
+                            ? 'ENTRANDO'
+                            : 'BOX'
                         : c.bestLapSec
                           ? c.position === 1
                             ? formatLapTimeSec(c.bestLapSec)
@@ -1350,10 +1646,101 @@ export function WeekendManagerView({
             </div>
           </aside>
 
-          {/* En móvil cuando la torre está cerrada, mostrar tarjetas resumidas de P1 y P2 debajo del mapa */}
+          {/* Controles de Estrategia en Boxes (Qualy 5:00) */}
+          {qualyRunning && p1Qualy && (
+            <div className="md:absolute md:bottom-4 md:right-3 z-20 bg-[#080d1a]/95 border border-primary-fixed-dim/45 px-3 py-2.5 flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-stretch gap-2.5 md:w-[300px] shrink-0">
+              {isGT ? (
+                <>
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <PersonPortrait
+                        seedKey={gtActiveDrv?.name ?? p1Qualy.fullName}
+                        role="driver"
+                        teamColor={story.livery.primaryColor}
+                        size={30}
+                        className="shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
+                          EN VOLANTE ({gtActiveSlot}/2)
+                        </span>
+                        <span className="text-xs font-semibold text-white block truncate">
+                          {gtActiveDrv?.name ?? p1Qualy.fullName} · RIT {gtActiveDrv?.pace ?? 72}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="font-data-mono text-[10px] text-amber-300 shrink-0 tabular-nums">
+                      {p1Qualy.bestLapSec ? formatLapTimeSec(p1Qualy.bestLapSec) : 'SIN CRONO'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={
+                      p1Qualy.inPit && p1Qualy.pitPhase !== 'stopped'
+                    }
+                    onClick={() => requestQualyPitStop(1, gtOtherSlot)}
+                    className={`w-full px-3 py-2.5 min-h-[42px] font-headline-md text-[11px] tracking-wider border transition-all cursor-pointer disabled:opacity-50 ${
+                      p1Qualy.pitRequested
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-200 hover:bg-amber-500/30'
+                        : p1Qualy.inPit && p1Qualy.pitPhase === 'stopped'
+                          ? 'bg-primary-fixed-dim text-on-primary border-primary-fixed-dim hover:brightness-110'
+                          : 'bg-secondary-container text-on-secondary-container border-secondary-container hover:brightness-110'
+                    }`}
+                  >
+                    {p1Qualy.inPit
+                      ? p1Qualy.pitPhase === 'stopped'
+                        ? `CAMBIAR A ${gtOtherSurname} Y SALIR`
+                        : p1Qualy.pitPhase === 'exiting'
+                          ? 'SALIENDO DEL PITLANE...'
+                          : `ENTRANDO A BOXES → ${gtOtherSurname}`
+                      : p1Qualy.pitRequested
+                        ? `BOX PEDIDO → ${gtOtherSurname} (CANCELAR)`
+                        : `BOXES · CAMBIAR A ${gtOtherSurname} (RIT ${gtOtherDrv?.pace ?? 70})`}
+                  </button>
+                </>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { idx: 1 as const, car: p1Qualy, label: p1Surname },
+                    { idx: 2 as const, car: p2Qualy, label: p2Surname },
+                  ]
+                    .filter((item) => Boolean(item.car))
+                    .map((item) => {
+                      const qc = item.car!;
+                      return (
+                        <button
+                          key={`pit-btn-${item.idx}`}
+                          type="button"
+                          disabled={qc.inPit && qc.pitPhase !== 'stopped'}
+                          onClick={() => requestQualyPitStop(item.idx)}
+                          className={`px-2.5 py-2 min-h-[42px] font-label-caps text-[10px] border transition-all cursor-pointer disabled:opacity-50 ${
+                            qc.pitRequested
+                              ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                              : qc.inPit && qc.pitPhase === 'stopped'
+                                ? 'bg-primary-fixed-dim text-on-primary border-primary-fixed-dim'
+                                : 'bg-[#101829] border-outline-variant/50 text-white hover:border-primary-fixed-dim'
+                          }`}
+                        >
+                          {qc.inPit
+                            ? qc.pitPhase === 'stopped'
+                              ? `SOLTAR ${item.label}`
+                              : `EN BOX ${item.label}`
+                            : qc.pitRequested
+                              ? `CANCELAR ${item.label}`
+                              : `BOXES ${item.label}`}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* En móvil cuando la torre está cerrada, mostrar tarjetas resumidas de tus coches debajo del mapa */}
           {!qualyShowMobileTower && (
             <div className="md:hidden flex-1 overflow-y-auto p-3 space-y-2 bg-[#070b14] border-t border-white/10">
-              {[p1Qualy, p2Qualy].filter(Boolean).map((qc) => (
+              {mobileSummaryCars.map((qc) => (
                 <div
                   key={qc.id}
                   className="bg-[#0d1424] border border-cyan-400/40 p-2.5 flex items-center justify-between gap-3"
@@ -1373,10 +1760,12 @@ export function WeekendManagerView({
                         {qc.inPit
                           ? qc.pitPhase === 'exiting'
                             ? 'Saliendo del pitlane...'
-                            : 'Esperando en boxes...'
-                          : qc.bestLapSec
-                            ? `Mejor: ${formatLapTimeSec(qc.bestLapSec)}`
-                            : 'En vuelta de lanzamiento...'}
+                            : 'En boxes...'
+                          : qc.pitRequested
+                            ? 'Entrando a boxes al final de vuelta...'
+                            : qc.bestLapSec
+                              ? `Mejor: ${formatLapTimeSec(qc.bestLapSec)}`
+                              : 'En vuelta de lanzamiento...'}
                       </span>
                     </div>
                   </div>
@@ -1394,7 +1783,7 @@ export function WeekendManagerView({
               <div className="max-w-4xl w-full space-y-4 my-auto animate-broadcast-slide">
                 <BroadcastGridBoard
                   title="PARRILLA DE SALIDA"
-                  subtitle={`GP ${circuit.country.toUpperCase()} · COMPUESTO BLANDO (S)`}
+                  subtitle={`GP ${circuit.country.toUpperCase()} · ${isGTDiv1 ? 'COMPUESTO DURO (H)' : 'COMPUESTO BLANDO (S)'}`}
                   mode="grid"
                   entries={qualyTimesheet.map((row) => ({
                     id: row.id,
@@ -1407,7 +1796,7 @@ export function WeekendManagerView({
                       row.position === 1
                         ? formatLapTimeSec(row.lapTimeSec)
                         : `+${row.gapSec.toFixed(3)}s`,
-                    metricSecondary: row.position === 1 ? 'POLE' : 'S',
+                    metricSecondary: row.position === 1 ? 'POLE' : isGTDiv1 ? 'H' : 'S',
                   }))}
                 />
 
@@ -1458,7 +1847,9 @@ export function WeekendManagerView({
                 BOX DE PISTA · RONDA {story.weekend.roundIndex + 1} · {circuit.name.toUpperCase()}
               </span>
               <h2 className="font-display-lg text-2xl text-white mt-0.5">
-                Preparación de {phase.toUpperCase()} de 3
+                {isGTDiv1
+                  ? 'Práctica Única · Reglaje Homologado'
+                  : `Preparación de ${phase.toUpperCase()} de 3`}
               </h2>
             </div>
             <button
@@ -1475,10 +1866,12 @@ export function WeekendManagerView({
               <div className="flex flex-wrap justify-between items-center gap-3">
                 <div>
                   <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                    TALLER DE PISTA · {phase.toUpperCase()} DE 3
+                    {isGTDiv1
+                      ? 'TALLER DE PISTA · PRÁCTICA ÚNICA'
+                      : `TALLER DE PISTA · ${phase.toUpperCase()} DE 3`}
                   </span>
                   <h3 className="font-headline-md text-xl text-primary">
-                    Configuración del Monoplaza
+                    Configuración del Vehículo
                   </h3>
                 </div>
                 <div className="px-4 py-2 border border-outline-variant/50 bg-[#090d18] text-on-surface-variant font-data-mono text-xs">
@@ -1630,23 +2023,40 @@ export function WeekendManagerView({
             </div>
 
             <div className="lg:col-span-5 glass-panel p-6 border border-outline-variant/40 space-y-5 flex flex-col justify-between">
-              <div className="space-y-5">
-                <h3 className="font-headline-md text-lg text-primary">
-                  Parámetros ({phase.toUpperCase()})
-                </h3>
-                <div className="space-y-4">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-headline-md text-lg text-primary">
+                    Parámetros ({phase.toUpperCase()})
+                  </h3>
+                  {isGTDiv1 && (
+                    <span className="px-2.5 py-1 bg-amber-500/15 border border-amber-400/60 font-label-caps text-[9px] text-amber-300">
+                      SETUP FIJO · DIV 1
+                    </span>
+                  )}
+                </div>
+
+                {isGTDiv1 && (
+                  <div className="p-3 bg-amber-500/10 border border-amber-400/40 text-xs text-amber-100 leading-relaxed">
+                    <strong>Reglamento Turismos (División 1):</strong> todos los vehículos compiten
+                    con reglajes cerrados y homologados. Céntrate en el ritmo, la salud de tus dos
+                    pilotos y las paradas para gasolina y relevo.
+                  </div>
+                )}
+
+                <div className={`space-y-4 ${isGTDiv1 ? 'opacity-60 pointer-events-none' : ''}`}>
                   <div>
                     <div className="flex justify-between text-xs mb-1">
                       <span className="font-label-caps text-[10px]">CARGA AERODINÁMICA</span>
                       <span className="font-data-mono text-primary-fixed-dim">
-                        {setupDraft.aero}%
+                        {(isGTDiv1 ? circuit.idealSetup.aero : setupDraft.aero)}%
                       </span>
                     </div>
                     <input
                       type="range"
                       min={10}
                       max={100}
-                      value={setupDraft.aero}
+                      disabled={isGTDiv1}
+                      value={isGTDiv1 ? circuit.idealSetup.aero : setupDraft.aero}
                       onChange={(e) => setSetupDraft((s) => ({ ...s, aero: Number(e.target.value) }))}
                       className="w-full telemetry-range"
                     />
@@ -1655,7 +2065,7 @@ export function WeekendManagerView({
                     <div className="flex justify-between text-xs mb-1">
                       <span className="font-label-caps text-[10px]">PRESIÓN NEUMÁTICOS</span>
                       <span className="font-data-mono text-primary-fixed-dim">
-                        {setupDraft.tyrePressure.toFixed(1)} PSI
+                        {(isGTDiv1 ? circuit.idealSetup.tyrePressure : setupDraft.tyrePressure).toFixed(1)} PSI
                       </span>
                     </div>
                     <input
@@ -1663,7 +2073,8 @@ export function WeekendManagerView({
                       min={18.5}
                       max={24.5}
                       step={0.1}
-                      value={setupDraft.tyrePressure}
+                      disabled={isGTDiv1}
+                      value={isGTDiv1 ? circuit.idealSetup.tyrePressure : setupDraft.tyrePressure}
                       onChange={(e) =>
                         setSetupDraft((s) => ({ ...s, tyrePressure: Number(e.target.value) }))
                       }
@@ -1674,14 +2085,15 @@ export function WeekendManagerView({
                     <div className="flex justify-between text-xs mb-1">
                       <span className="font-label-caps text-[10px]">SUSPENSIÓN</span>
                       <span className="font-data-mono text-primary-fixed-dim">
-                        {setupDraft.suspension}%
+                        {(isGTDiv1 ? circuit.idealSetup.suspension : setupDraft.suspension)}%
                       </span>
                     </div>
                     <input
                       type="range"
                       min={15}
                       max={95}
-                      value={setupDraft.suspension}
+                      disabled={isGTDiv1}
+                      value={isGTDiv1 ? circuit.idealSetup.suspension : setupDraft.suspension}
                       onChange={(e) =>
                         setSetupDraft((s) => ({ ...s, suspension: Number(e.target.value) }))
                       }
@@ -1692,14 +2104,15 @@ export function WeekendManagerView({
                     <div className="flex justify-between text-xs mb-1">
                       <span className="font-label-caps text-[10px]">RELACIÓN MARCHAS</span>
                       <span className="font-data-mono text-primary-fixed-dim">
-                        {setupDraft.gearRatio}%
+                        {(isGTDiv1 ? circuit.idealSetup.gearRatio : setupDraft.gearRatio)}%
                       </span>
                     </div>
                     <input
                       type="range"
                       min={15}
                       max={95}
-                      value={setupDraft.gearRatio}
+                      disabled={isGTDiv1}
+                      value={isGTDiv1 ? circuit.idealSetup.gearRatio : setupDraft.gearRatio}
                       onChange={(e) =>
                         setSetupDraft((s) => ({ ...s, gearRatio: Number(e.target.value) }))
                       }
@@ -1710,10 +2123,63 @@ export function WeekendManagerView({
               </div>
 
               <div className="space-y-3 pt-2 border-t border-white/10">
+                {isSinglePracticeDriver ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+                        PILOTO PARA ESTA PRÁCTICA
+                      </span>
+                      <span className="font-data-mono text-[10px] text-emerald-300">
+                        +XP SIMULADOR Y POTENCIAL
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {([1, 2] as const).map((slot) => {
+                        const drv = slot === 1 ? p1Driver : p2Driver;
+                        if (!drv) return null;
+                        const active = practiceDriverSlot === slot;
+                        return (
+                          <button
+                            key={drv.id}
+                            type="button"
+                            onClick={() => setPracticeDriverSlot(slot)}
+                            className={`p-2.5 min-h-[44px] border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
+                              active
+                                ? 'border-primary-fixed-dim bg-primary-fixed-dim/14 ring-1 ring-primary-fixed-dim'
+                                : 'border-outline-variant/40 bg-[#090d18] hover:border-white/60'
+                            }`}
+                          >
+                            <PersonPortrait
+                              seedKey={drv.name}
+                              role="driver"
+                              teamColor={slot === 2 ? '#facc15' : story.livery.primaryColor}
+                              size={36}
+                              className="shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <span className="text-xs font-semibold text-white block truncate">
+                                {drv.name}
+                              </span>
+                              <span className="font-data-mono text-[10px] text-on-surface-variant tabular-nums block">
+                                NVL {drv.level} · POT {drv.potential} · XP {drv.practiceXpPct ?? 0}%
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="px-3 py-2 bg-[#090d18] border border-outline-variant/30 text-[11px] text-on-surface-variant">
+                    Ambos monoplazas salen a pista en prácticas y suman{' '}
+                    <strong className="text-primary-fixed-dim">XP de Simulador y Potencial</strong>.
+                  </div>
+                )}
+
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                      ELEGIR NEUMÁTICO DE PRÁCTICA
+                      {isGTDiv1 ? 'NEUMÁTICO HOMOLOGADO (DIV 1)' : 'ELEGIR NEUMÁTICO DE PRÁCTICA'}
                     </span>
                     <span className="font-data-mono text-[10px] text-on-surface-variant">
                       {practiceCompound
@@ -1724,16 +2190,21 @@ export function WeekendManagerView({
                   <div className="grid grid-cols-4 gap-2">
                     {ALL_COMPOUNDS.map((cmp) => {
                       const cm = TYRE_COMPOUND_META[cmp];
-                      const selected = practiceCompound === cmp;
+                      const lockedInDiv1 = isGTDiv1 && cmp !== 'H' && cmp !== 'W';
+                      const selected = practiceCompound === cmp && !lockedInDiv1;
                       return (
                         <button
                           key={cmp}
                           type="button"
+                          disabled={lockedInDiv1}
                           onClick={() => setPracticeCompound(cmp)}
-                          className={`py-2.5 px-2 border flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
-                            selected
-                              ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 ring-1 ring-primary-fixed-dim'
-                              : 'border-outline-variant/40 bg-[#090d18] hover:border-white/60'
+                          title={lockedInDiv1 ? 'Disponible a partir de GT4 (División 2)' : cm.label}
+                          className={`py-2.5 px-2 min-h-[44px] border flex flex-col items-center justify-center gap-1 transition-all ${
+                            lockedInDiv1
+                              ? 'border-outline-variant/20 bg-[#070a12] opacity-35 cursor-not-allowed'
+                              : selected
+                                ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 ring-1 ring-primary-fixed-dim cursor-pointer'
+                                : 'border-outline-variant/40 bg-[#090d18] hover:border-white/60 cursor-pointer'
                           }`}
                         >
                           <span
@@ -1742,7 +2213,9 @@ export function WeekendManagerView({
                           >
                             {cmp}
                           </span>
-                          <span className="font-label-caps text-[9px] text-white">{cm.label}</span>
+                          <span className="font-label-caps text-[9px] text-white">
+                            {lockedInDiv1 ? 'BLOQ.' : cm.label}
+                          </span>
                         </button>
                       );
                     })}
@@ -1751,19 +2224,22 @@ export function WeekendManagerView({
 
                 <button
                   type="button"
-                  disabled={!practiceCompound}
+                  disabled={!practiceCompound || (isGTDiv1 && practiceCompound !== 'H' && practiceCompound !== 'W')}
                   onClick={() => {
                     if (!practiceCompound) return;
+                    if (isGTDiv1) setSetupDraft({ ...circuit.idealSetup });
                     practiceProgressRef.current = 0;
                     practiceCompletedRef.current = false;
                     setPracticeLapProgress(0);
                     setShowSetupUI(false);
                     setPracticeLapRunning(true);
                   }}
-                  className="w-full py-3.5 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="w-full py-3.5 min-h-[44px] bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   {practiceCompound
-                    ? `SALIR A PISTA CON ${TYRE_COMPOUND_META[practiceCompound].label}`
+                    ? isSinglePracticeDriver
+                      ? `SALIR CON ${selectedPracticeSurname} (${TYRE_COMPOUND_META[practiceCompound].label})`
+                      : `SALIR A PISTA CON ${TYRE_COMPOUND_META[practiceCompound].label}`
                     : 'ELIGE UN NEUMÁTICO PARA SALIR'}
                 </button>
               </div>
@@ -1773,6 +2249,16 @@ export function WeekendManagerView({
       </div>
     );
   }
+
+  const effectiveCalTab: CalendarSubTab = isGT && calTab === 'drivers' ? 'teams' : calTab;
+  const calendarTabs = (
+    [
+      { id: 'next_race', label: 'SIGUIENTE CARRERA' },
+      { id: 'season', label: `CALENDARIO (${seasonCalendar.length})` },
+      ...(!isGT ? [{ id: 'drivers', label: 'CLASIF. PILOTOS' } as const] : []),
+      { id: 'teams', label: isGT ? 'ESCUDERÍAS' : 'ESCUDERÍAS' },
+    ] as { id: CalendarSubTab; label: string }[]
+  );
 
   // VISTA DENTRO DE LA TABLET (APP CALENDARIO)
   return (
@@ -1789,20 +2275,13 @@ export function WeekendManagerView({
         </div>
 
         <div className="flex flex-wrap gap-1.5 bg-[#0b101c] p-1 border border-outline-variant/40">
-          {(
-            [
-              { id: 'next_race', label: 'SIGUIENTE CARRERA' },
-              { id: 'season', label: `CALENDARIO (${seasonCalendar.length})` },
-              { id: 'drivers', label: 'CLASIF. PILOTOS' },
-              { id: 'teams', label: 'ESCUDERÍAS' },
-            ] as const
-          ).map((t) => (
+          {calendarTabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setCalTab(t.id)}
               className={`px-3 py-2 font-label-caps text-[10px] cursor-pointer whitespace-nowrap ${
-                calTab === t.id
+                effectiveCalTab === t.id
                   ? 'bg-primary-fixed-dim text-on-primary'
                   : 'text-on-surface-variant hover:text-white'
               }`}
@@ -1814,7 +2293,7 @@ export function WeekendManagerView({
       </div>
 
       {/* SUB-VISTA: TEMPORADA COMPLETA EN TABLA */}
-      {calTab === 'season' && (
+      {effectiveCalTab === 'season' && (
         <div className="glass-panel border border-outline-variant/40 overflow-hidden">
           <div className="bg-[#141c2f] px-5 py-3.5 border-b border-outline-variant/40 flex flex-wrap items-center justify-between gap-2">
             <span className="font-headline-md text-sm text-white">
@@ -1834,7 +2313,7 @@ export function WeekendManagerView({
                   <th className="py-3 px-4">Sede / País</th>
                   <th className="py-3 px-4 text-right">Vueltas</th>
                   <th className="py-3 px-4">Ganador</th>
-                  <th className="py-3 px-4 text-right">Tus Pilotos</th>
+                  <th className="py-3 px-4 text-right">{isGT ? 'Resultado' : 'Tus Pilotos'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
@@ -1869,7 +2348,11 @@ export function WeekendManagerView({
                         {historyEntry ? `${historyEntry.winnerName} (${historyEntry.winnerTeam})` : '-'}
                       </td>
                       <td className="py-2.5 px-4 text-right font-data-mono text-primary-fixed-dim">
-                        {historyEntry ? `P${historyEntry.p1Pos} / P${historyEntry.p2Pos}` : '-'}
+                        {historyEntry
+                          ? isGT
+                            ? `P${historyEntry.p1Pos}`
+                            : `P${historyEntry.p1Pos} / P${historyEntry.p2Pos}`
+                          : '-'}
                       </td>
                     </tr>
                   );
@@ -1880,8 +2363,8 @@ export function WeekendManagerView({
         </div>
       )}
 
-      {/* SUB-VISTA: CLASIFICACIÓN DE PILOTOS */}
-      {calTab === 'drivers' && (
+      {/* SUB-VISTA: CLASIFICACIÓN DE PILOTOS (no aplica en GT de coche compartido) */}
+      {!isGT && effectiveCalTab === 'drivers' && (
         <div className="glass-panel border border-outline-variant/40 overflow-hidden">
           <div className="bg-[#141c2f] px-5 py-3.5 border-b border-outline-variant/40 flex items-center justify-between">
             <span className="font-headline-md text-sm text-white">
@@ -1906,7 +2389,7 @@ export function WeekendManagerView({
               <tbody className="divide-y divide-white/[0.06] tabular-nums">
                 {story.driverStandings.map((ds, idx) => (
                   <tr
-                    key={ds.id}
+                    key={`${ds.id}-${idx}`}
                     className={
                       ds.isPlayer ? 'bg-primary-fixed-dim/15 font-bold' : 'hover:bg-white/[0.03]'
                     }
@@ -1939,7 +2422,7 @@ export function WeekendManagerView({
       )}
 
       {/* SUB-VISTA: CLASIFICACIÓN DE ESCUDERÍAS */}
-      {calTab === 'teams' && (
+      {effectiveCalTab === 'teams' && (
         <div className="glass-panel border border-outline-variant/40 overflow-hidden">
           <div className="bg-[#141c2f] px-5 py-3.5 border-b border-outline-variant/40 flex items-center justify-between">
             <span className="font-headline-md text-sm text-white">
@@ -1985,21 +2468,36 @@ export function WeekendManagerView({
       )}
 
       {/* SUB-VISTA: SIGUIENTE CARRERA (Resumen + Botón de lanzamiento a Pantalla Completa) */}
-      {calTab === 'next_race' && (
+      {effectiveCalTab === 'next_race' && (
         <>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="grid grid-cols-5 gap-1.5 sm:gap-2 text-center font-label-caps text-[8px] sm:text-[10px] flex-1">
-              {[
-                { id: 'p1', label: 'PRÁCT. 1', score: story.weekend.p1Score },
-                { id: 'p2', label: 'PRÁCT. 2', score: story.weekend.p2Score },
-                { id: 'p3', label: 'PRÁCT. 3', score: story.weekend.p3Score },
-                {
-                  id: 'qualy',
-                  label: 'QUALY (5:00)',
-                  score: story.weekend.gridPosition ? `P${story.weekend.gridPosition}` : null,
-                },
-                { id: 'race', label: 'CARRERA', score: null },
-              ].map((step) => {
+            <div
+              className={`grid ${
+                isGTDiv1 ? 'grid-cols-3' : 'grid-cols-5'
+              } gap-1.5 sm:gap-2 text-center font-label-caps text-[8px] sm:text-[10px] flex-1`}
+            >
+              {(isGTDiv1
+                ? [
+                    { id: 'p1', label: 'PRÁCTICA', score: story.weekend.p1Score },
+                    {
+                      id: 'qualy',
+                      label: 'QUALY (5:00)',
+                      score: story.weekend.gridPosition ? `P${story.weekend.gridPosition}` : null,
+                    },
+                    { id: 'race', label: 'CARRERA', score: null },
+                  ]
+                : [
+                    { id: 'p1', label: 'PRÁCT. 1', score: story.weekend.p1Score },
+                    { id: 'p2', label: 'PRÁCT. 2', score: story.weekend.p2Score },
+                    { id: 'p3', label: 'PRÁCT. 3', score: story.weekend.p3Score },
+                    {
+                      id: 'qualy',
+                      label: 'QUALY (5:00)',
+                      score: story.weekend.gridPosition ? `P${story.weekend.gridPosition}` : null,
+                    },
+                    { id: 'race', label: 'CARRERA', score: null },
+                  ]
+              ).map((step) => {
                 const active =
                   phase === step.id || (step.id === 'qualy' && phase === 'qualy_done');
                 return (
@@ -2028,7 +2526,8 @@ export function WeekendManagerView({
                 onClick={() => {
                   setRaceFinishedInfo(null);
                   setLastPracticeReport(null);
-                  setPracticeCompound(null);
+                  if (isGTDiv1) setSetupDraft({ ...circuit.idealSetup });
+                  setPracticeCompound(isGTDiv1 ? 'H' : null);
                   setShowSetupUI(true);
                 }}
                 className="w-full sm:w-auto px-6 py-3.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer shrink-0"
@@ -2121,6 +2620,7 @@ export function WeekendManagerView({
                     <RaceTrack3D
                       circuit={circuit}
                       discipline={story.discipline}
+                      seriesTierIndex={story.seriesTierIndex}
                       playerLivery={story.livery}
                       playerProgress={0.02}
                       rivalProgress={0.14}
@@ -2163,7 +2663,9 @@ export function WeekendManagerView({
                       <span className="text-[9px] text-on-surface-variant block">PARRILLA</span>
                       <span className="text-primary-fixed-dim font-bold">
                         {story.weekend.gridPosition
-                          ? `P${story.weekend.gridPosition} / P${story.weekend.driver2GridPosition}`
+                          ? isGT
+                            ? `P${story.weekend.gridPosition}`
+                            : `P${story.weekend.gridPosition} / P${story.weekend.driver2GridPosition}`
                           : 'Por definir'}
                       </span>
                     </div>

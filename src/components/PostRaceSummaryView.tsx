@@ -8,13 +8,6 @@ import { SponsorLogo } from './SponsorLogo';
 type PostRaceStep = 1 | 2 | 3 | 4;
 type PostRaceMsgTab = 'press' | 'fixed' | 'objective';
 
-const STEP_TABS: { id: PostRaceStep; shortLabel: string; label: string }[] = [
-  { id: 1, shortLabel: '1. Carrera', label: '1. Clasificación' },
-  { id: 2, shortLabel: '2. Pilotos', label: '2. Mundial Pilotos' },
-  { id: 3, shortLabel: '3. Equipos', label: '3. Constructores' },
-  { id: 4, shortLabel: '4. Prensa', label: '4. Prensa y Patrocinio' },
-];
-
 export function PostRaceSummaryView({
   story,
   summary,
@@ -24,8 +17,30 @@ export function PostRaceSummaryView({
   summary: { p1Pos: number; p2Pos: number } & RaceCompletionSummary;
   onClose: () => void;
 }) {
+  const isGT = story.discipline === 'gt';
+  const visibleSteps = useMemo<{ id: PostRaceStep; shortLabel: string; label: string }[]>(
+    () =>
+      isGT
+        ? [
+            { id: 1, shortLabel: '1. Carrera', label: '1. Clasificación' },
+            { id: 3, shortLabel: '2. Equipos', label: '2. Constructores' },
+            { id: 4, shortLabel: '3. Prensa', label: '3. Prensa y Patrocinio' },
+          ]
+        : [
+            { id: 1, shortLabel: '1. Carrera', label: '1. Clasificación' },
+            { id: 2, shortLabel: '2. Pilotos', label: '2. Mundial Pilotos' },
+            { id: 3, shortLabel: '3. Equipos', label: '3. Constructores' },
+            { id: 4, shortLabel: '4. Prensa', label: '4. Prensa y Patrocinio' },
+          ],
+    [isGT]
+  );
   const [step, setStep] = useState<PostRaceStep>(1);
   const [activeMsg, setActiveMsg] = useState<PostRaceMsgTab>('press');
+  const activeStep: PostRaceStep = isGT && step === 2 ? 3 : step;
+  const activeStepIdx = Math.max(
+    0,
+    visibleSteps.findIndex((s) => s.id === activeStep)
+  );
 
   const racePtsByDriver = useMemo(() => {
     const map = new Map<string, number>();
@@ -53,8 +68,14 @@ export function PostRaceSummaryView({
         teamName: row.teamName,
         teamColor: row.teamColor,
         isPlayer: row.isPlayer,
-        metricPrimary: row.position === 1 ? 'LÍDER' : `+${row.gapSec.toFixed(3)}s`,
-        metricSecondary: `${row.pointsEarned > 0 ? `+${row.pointsEarned} PTS · ` : ''}${row.pitStops}P`,
+        metricPrimary: row.dnf
+          ? 'DNF'
+          : row.position === 1
+            ? 'LÍDER'
+            : `+${row.gapSec.toFixed(3)}s`,
+        metricSecondary: row.dnf
+          ? `Abandono · ${row.pitStops}P`
+          : `${row.pointsEarned > 0 ? `+${row.pointsEarned} PTS · ` : ''}${row.pitStops}P`,
         showPortrait: true,
       })),
     [summary.classification]
@@ -206,7 +227,11 @@ export function PostRaceSummaryView({
                 <span>{summary.circuitName}</span>
               </div>
               <h1 className="font-display-lg text-xl sm:text-3xl text-white mt-0.5">
-                P{summary.p1Pos} · P{summary.p2Pos}
+                {story.discipline === 'gt'
+                  ? summary.classification.some((r) => r.isPlayer && r.dnf)
+                    ? 'ABANDONO (DNF)'
+                    : `P${summary.p1Pos} · GT`
+                  : `P${summary.p1Pos} · P${summary.p2Pos}`}
               </h1>
             </div>
 
@@ -226,10 +251,14 @@ export function PostRaceSummaryView({
             </div>
           </div>
 
-          {/* Navegación por las 4 pantallas */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-2">
-            {STEP_TABS.map((t) => {
-              const active = step === t.id;
+          {/* Navegación por pantallas post-carrera */}
+          <div
+            className={`grid gap-1.5 sm:gap-2 ${
+              isGT ? 'grid-cols-3' : 'grid-cols-2 lg:grid-cols-4'
+            }`}
+          >
+            {visibleSteps.map((t) => {
+              const active = activeStep === t.id;
               return (
                 <button
                   key={t.id}
@@ -251,8 +280,8 @@ export function PostRaceSummaryView({
 
         {/* Contenido animado por pantalla */}
         <div className="overflow-hidden">
-          <div key={step} className="animate-broadcast-slide">
-            {step === 1 && (
+          <div key={activeStep} className="animate-broadcast-slide">
+            {activeStep === 1 && (
               <div className="space-y-3">
                 <div className="max-h-[58vh] overflow-y-auto custom-scrollbar">
                   <BroadcastGridBoard
@@ -266,7 +295,7 @@ export function PostRaceSummaryView({
               </div>
             )}
 
-            {step === 2 && (
+            {!isGT && activeStep === 2 && (
               <div className="max-h-[58vh] overflow-y-auto custom-scrollbar">
                 <BroadcastGridBoard
                   title="MUNDIAL DE PILOTOS"
@@ -278,7 +307,7 @@ export function PostRaceSummaryView({
               </div>
             )}
 
-            {step === 3 && (
+            {activeStep === 3 && (
               <div className="max-h-[58vh] overflow-y-auto custom-scrollbar">
                 <BroadcastGridBoard
                   title="MUNDIAL DE CONSTRUCTORES"
@@ -289,7 +318,7 @@ export function PostRaceSummaryView({
               </div>
             )}
 
-            {step === 4 && (
+            {activeStep === 4 && (
               <div className="space-y-3.5 sm:space-y-4">
                 {/* Selector animado de mensajes post-carrera (Prensa / Patrocinador Fijo / Objetivo) */}
                 <div className="bg-[#0b101c] border border-outline-variant/45 p-3.5 sm:p-5 space-y-3.5">
@@ -514,25 +543,25 @@ export function PostRaceSummaryView({
         {/* Pie de navegación entre pantallas */}
         <div className="bg-[#0b101c] border border-outline-variant/45 px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
-            {step > 1 && (
+            {activeStepIdx > 0 && (
               <button
                 type="button"
-                onClick={() => setStep((s) => (s - 1) as PostRaceStep)}
+                onClick={() => setStep(visibleSteps[activeStepIdx - 1].id)}
                 className="px-4 py-2.5 min-h-[44px] border border-outline-variant/50 text-on-surface hover:text-white font-label-caps text-[10px] sm:text-xs cursor-pointer"
               >
                 ← ANTERIOR
               </button>
             )}
             <span className="font-data-mono text-xs text-on-surface-variant tabular-nums">
-              {step} / 4
+              {activeStepIdx + 1} / {visibleSteps.length}
             </span>
           </div>
 
           <div className="flex items-center gap-2.5 ml-auto">
-            {step < 4 ? (
+            {activeStepIdx < visibleSteps.length - 1 ? (
               <button
                 type="button"
-                onClick={() => setStep((s) => (s + 1) as PostRaceStep)}
+                onClick={() => setStep(visibleSteps[activeStepIdx + 1].id)}
                 className="px-6 sm:px-8 py-3 min-h-[44px] bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer"
               >
                 CONTINUAR →

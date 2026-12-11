@@ -1,17 +1,22 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
-  BANKRUPTCY_OFFER_EMAIL,
   DIFFICULTIES,
   DISCIPLINES_CONFIG,
   generateSponsorPool,
+  getDisciplineBankruptcyEmail,
   getDisciplineCircuits,
+  getDisciplinePostAcceptEmails,
   getSeasonCalendar,
   INITIAL_CAR_PARTS,
   INITIAL_HQ_MODULES,
-  POST_ACCEPT_EMAILS,
   RIVAL_TEAMS_DATA,
   TYRE_COMPOUND_META,
 } from '../data/gameData';
+import {
+  getMaxTierIndex,
+  isCategoryUnlocked,
+  makeCategoryKey,
+} from '../data/progressionTree';
 import {
   computeFairnessScore,
   computeOnlineLevelProgress,
@@ -206,9 +211,13 @@ function createStoryState(
     []
   );
 
+  const starterOffer = getDisciplineBankruptcyEmail(discipline);
   const initialEmails: InboxMessage[] = options.bankruptcyOfferAccepted
-    ? [{ ...BANKRUPTCY_OFFER_EMAIL, read: true }, ...POST_ACCEPT_EMAILS.map((e) => ({ ...e }))]
-    : [{ ...BANKRUPTCY_OFFER_EMAIL }];
+    ? [
+        { ...starterOffer, read: true },
+        ...getDisciplinePostAcceptEmails(discipline).map((e) => ({ ...e })),
+      ]
+    : [{ ...starterOffer }];
 
   return {
     initialized: true,
@@ -225,6 +234,7 @@ function createStoryState(
     hqModules: INITIAL_HQ_MODULES.map((m) => ({ ...m })),
     carParts: INITIAL_CAR_PARTS.map((p) => ({ ...p })),
     simulatorLevel: 1,
+    simulatorXpPct: 0,
     tyreBrandName: null,
     tyreBrandPriceM: 1.25,
     drivers: [],
@@ -254,6 +264,7 @@ function createStoryState(
     racesCompleted: 0,
     seasonsCompleted: 0,
     seasonEndPendingChoice: false,
+    completedCategories: [],
     objectiveFailStreak: 0,
     badResultStreak: 0,
     driverStandings,
@@ -435,6 +446,7 @@ export interface RaceClassificationRow {
   gapSec: number;
   pitStops: number;
   pointsEarned: number;
+  dnf?: boolean;
 }
 
 export interface PostRacePressArticle {
@@ -511,6 +523,7 @@ interface GameContextValue {
     password: string;
   }) => { ok: boolean; error?: string };
   quickDemoLogin: () => void;
+  restoreAlphaAccount: () => void;
   logoutAccount: () => void;
   replayIntro: () => void;
   story: StoryState | null;
@@ -572,7 +585,8 @@ interface GameContextValue {
   submitPracticeSetup: (
     phase: 'p1' | 'p2' | 'p3',
     setup: CarSetup,
-    compound: TyreCompoundId
+    compound: TyreCompoundId,
+    practiceDriverSlot?: 1 | 2
   ) => PracticeSessionReport;
   completeQualy: (p1Grid: number, p2Grid: number, gridResults?: SessionTimesheetRow[]) => void;
   completeStoryRace: (
@@ -590,7 +604,10 @@ interface GameContextValue {
       dnf?: boolean;
     }[]
   ) => RaceCompletionSummary;
-  resolveSeasonEnd: (ascend: boolean) => void;
+  resolveSeasonEnd: (
+    targetDisciplineOrAscend: DisciplineId | boolean,
+    targetTierIndex?: number
+  ) => void;
   // Online Completo
   onlineProfile: OnlineProfileState;
   onlineLeagues: OnlineLeague[];
@@ -641,6 +658,14 @@ function hasValidAuthSession(): boolean {
   }
 }
 
+function normalizeUserKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
 function readStoredUsers(): StoredUserRecord[] {
   try {
     const raw = localStorage.getItem(AUTH_USERS_KEY);
@@ -649,6 +674,35 @@ function readStoredUsers(): StoredUserRecord[] {
     // ignore
   }
   return [];
+}
+
+function upsertStoredUser(acc: AccountState, password = ''): void {
+  try {
+    const users = readStoredUsers();
+    const key = normalizeUserKey(acc.username);
+    const idx = users.findIndex((u) => normalizeUserKey(u.username) === key);
+    if (idx >= 0) {
+      users[idx] = {
+        ...users[idx],
+        username: acc.username,
+        teamName: acc.teamName ?? users[idx].teamName,
+        email: acc.email ?? users[idx].email,
+        password: password || users[idx].password,
+        account: acc,
+      };
+    } else {
+      users.push({
+        username: acc.username,
+        teamName: acc.teamName ?? 'Scuderia Apex',
+        email: acc.email,
+        password,
+        account: acc,
+      });
+    }
+    localStorage.setItem(AUTH_USERS_KEY, JSON.stringify(users));
+  } catch {
+    // ignore
+  }
 }
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
@@ -794,6 +848,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
+      upsertStoredUser(account);
     } catch {
       // ignore
     }
@@ -896,14 +951,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (!cleanUser || !password) {
       return { ok: false, error: 'Introduce tu usuario y contraseña.' };
     }
+    const cleanKey = normalizeUserKey(cleanUser);
     const users = readStoredUsers();
-    const matched = users.find(
-      (u) => u.username.toLowerCase() === cleanUser.toLowerCase()
-    );
+    const matched = users.find((u) => normalizeUserKey(u.username) === cleanKey);
     if (matched) {
-      if (matched.password !== password) {
+      if (matched.password && matched.password !== password) {
         return { ok: false, error: 'Contraseña incorrecta.' };
       }
+      upsertStoredUser(account);
       setAccount(matched.account);
       localStorage.setItem(AUTH_SESSION_KEY, 'active');
       setIsAuthenticated(true);
@@ -912,14 +967,22 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     }
 
-    if (users.length === 0 || account.username.toLowerCase() === cleanUser.toLowerCase()) {
+    if (
+      users.length === 0 ||
+      normalizeUserKey(account.username) === cleanKey ||
+      cleanKey === 'manager alfa'
+    ) {
       if (password.length < 4) {
         return { ok: false, error: 'La contraseña debe tener al menos 4 caracteres.' };
       }
+      upsertStoredUser(account);
       const nextAcc: AccountState =
-        account.username.toLowerCase() === cleanUser.toLowerCase()
+        normalizeUserKey(account.username) === cleanKey
           ? account
-          : { ...DEFAULT_ACCOUNT, username: cleanUser };
+          : cleanKey === 'manager alfa'
+            ? { ...DEFAULT_ACCOUNT, username: 'Mánager Alfa', level: 77, xp: 7600 }
+            : { ...DEFAULT_ACCOUNT, username: cleanUser };
+      upsertStoredUser(nextAcc, password);
       setAccount(nextAcc);
       localStorage.setItem(AUTH_SESSION_KEY, 'active');
       setIsAuthenticated(true);
@@ -949,8 +1012,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, error: 'La contraseña debe tener al menos 6 caracteres.' };
     }
 
+    upsertStoredUser(account);
     const users = readStoredUsers();
-    if (users.some((u) => u.username.toLowerCase() === cleanUser.toLowerCase())) {
+    if (users.some((u) => normalizeUserKey(u.username) === normalizeUserKey(cleanUser))) {
       return { ok: false, error: 'Ese nombre de usuario ya está registrado.' };
     }
 
@@ -993,6 +1057,34 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setIsAuthenticated(true);
     setView('main_menu');
     showToast(`Acceso directo al paddock (${account.username}).`);
+  };
+
+  const restoreAlphaAccount = () => {
+    upsertStoredUser(account);
+    const users = readStoredUsers();
+    const existingAlpha = users.find((u) => normalizeUserKey(u.username) === 'manager alfa');
+    const baseAcc = existingAlpha?.account ?? DEFAULT_ACCOUNT;
+    const restoredAcc: AccountState = {
+      ...baseAcc,
+      username: 'Mánager Alfa',
+      teamName: baseAcc.teamName || story?.teamName || 'Scuderia Apex',
+      level: Math.max(baseAcc.level || 1, 77),
+      xp: Math.max(baseAcc.xp || 0, 7600),
+      onlineWins: Math.max(baseAcc.onlineWins || 0, 1),
+      onlineRaces: Math.max(baseAcc.onlineRaces || 0, 4),
+    };
+    upsertStoredUser(restoredAcc, existingAlpha?.password ?? '');
+    try {
+      localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(restoredAcc));
+      localStorage.setItem(AUTH_SESSION_KEY, 'active');
+    } catch {
+      // ignore
+    }
+    setAccount(restoredAcc);
+    setSettingsOpen(false);
+    setIsAuthenticated(true);
+    setView('main_menu');
+    showToast('Cuenta Mánager Alfa recuperada al Nivel 77.');
   };
 
   const logoutAccount = () => {
@@ -1302,15 +1394,37 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setStory((prev) => {
       if (!prev) return prev;
       const nextDrivers = [...prev.drivers, hired];
-      // Sincronizar placeholders en clasificación de pilotos
-      const nextStandings = prev.driverStandings.map((entry) => {
-        if (entry.isPlayer && entry.id === 'p1-placeholder' && nextDrivers.length === 1) {
-          return { ...entry, id: hired.id, name: hired.name };
-        }
-        if (entry.isPlayer && entry.id === 'p2-placeholder' && nextDrivers.length === 2) {
+      const alreadyInStandings = prev.driverStandings.some((e) => e.id === hired.id);
+      let assigned = alreadyInStandings;
+      // Sincronizar placeholders en clasificación de pilotos sin duplicar IDs
+      const mappedStandings = prev.driverStandings.map((entry) => {
+        if (assigned) return entry;
+        if (
+          entry.isPlayer &&
+          (entry.id === 'p1-placeholder' || entry.id === 'p2-placeholder')
+        ) {
+          assigned = true;
           return { ...entry, id: hired.id, name: hired.name };
         }
         return entry;
+      });
+      if (!assigned) {
+        mappedStandings.push({
+          id: hired.id,
+          name: hired.name,
+          teamName: prev.teamName,
+          teamColor: prev.livery.primaryColor,
+          isPlayer: true,
+          points: 0,
+          wins: 0,
+          podiums: 0,
+        });
+      }
+      const seenStandingIds = new Set<string>();
+      const nextStandings = mappedStandings.filter((e) => {
+        if (seenStandingIds.has(e.id)) return false;
+        seenStandingIds.add(e.id);
+        return true;
       });
 
       const next: StoryState = {
@@ -1331,9 +1445,21 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const releaseDriver = (driverId: string) => {
     setStory((prev) => {
       if (!prev) return prev;
+      const releasedIdx = prev.drivers.findIndex((d) => d.id === driverId);
+      const placeholderId = releasedIdx === 1 ? 'p2-placeholder' : 'p1-placeholder';
+      const placeholderName =
+        releasedIdx === 1 ? 'Piloto Titular #2' : 'Piloto Titular #1';
       return {
         ...prev,
         drivers: prev.drivers.filter((d) => d.id !== driverId),
+        driverStandings: prev.driverStandings.map((entry) =>
+          entry.id === driverId &&
+          entry.points === 0 &&
+          entry.wins === 0 &&
+          entry.podiums === 0
+            ? { ...entry, id: placeholderId, name: placeholderName }
+            : entry
+        ),
       };
     });
     showToast('Piloto liberado de la plantilla.');
@@ -1543,19 +1669,25 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const submitPracticeSetup = (
     phase: 'p1' | 'p2' | 'p3',
     setup: CarSetup,
-    compound: TyreCompoundId
+    compound: TyreCompoundId,
+    practiceDriverSlot: 1 | 2 = 1
   ): PracticeSessionReport => {
-    const activeCalendar = getSeasonCalendar(
-      story?.discipline ?? 'monoplazas',
-      story?.seriesTierIndex ?? 0
-    );
+    const disc = story?.discipline ?? 'monoplazas';
+    const isGT = disc === 'gt';
+    const isRes = disc === 'resistencia';
+    const isSinglePracticeDriver = isGT || isRes;
+    const isGTDiv1 = isGT && (story?.seriesTierIndex ?? 0) === 0;
+    const activeCalendar = getSeasonCalendar(disc, story?.seriesTierIndex ?? 0);
     const circuit =
       activeCalendar[(story?.weekend.roundIndex ?? 0) % activeCalendar.length];
+    const effectiveSetup = isGTDiv1 ? { ...circuit.idealSetup } : setup;
+    const effectiveCompound: TyreCompoundId =
+      isGTDiv1 && compound !== 'W' ? 'H' : compound;
     const techBonus = story?.staff.tech_engineer
       ? Math.round((story.staff.tech_engineer.rating - 55) / 6)
       : 0;
     const techStars = story?.staff.tech_engineer?.stars ?? 1.5;
-    const evalRes = evaluateSetupProximity(setup, circuit.idealSetup);
+    const evalRes = evaluateSetupProximity(effectiveSetup, circuit.idealSetup);
     const phaseIdx = phase === 'p1' ? 1 : phase === 'p2' ? 2 : 3;
     const baseSec = circuit.baseLapSec ?? 82.4;
 
@@ -1569,6 +1701,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     const p1 = story?.drivers[0];
     const p2 = story?.drivers[1];
+    const selectedDriver = practiceDriverSlot === 2 ? (p2 ?? p1) : (p1 ?? p2);
     const playerColor = story?.livery.primaryColor ?? '#00dce3';
     const teamLabel = story?.teamName ?? 'Tu Escudería';
 
@@ -1578,27 +1711,46 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const p2SkillDelta = ((p2?.pace ?? 71) - 76) * 0.085;
     const setupDelta = (84 - evalRes.score) * 0.036;
 
-    rawRows.push({
-      id: p1?.id ?? 'player-1',
-      name: p1?.name ?? 'Piloto 1',
-      teamName: teamLabel,
-      teamColor: playerColor,
-      compound,
-      lapTimeSec: Number((baseSec + 0.55 + setupDelta - p1SkillDelta - hqPaceDelta + compPaceSec(compound)).toFixed(3)),
-      isPlayer: true,
-    });
+    if (isSinglePracticeDriver) {
+      const selSkillDelta = ((selectedDriver?.pace ?? 74) - 76) * 0.085;
+      rawRows.push({
+        id: selectedDriver?.id ?? `player-${practiceDriverSlot}`,
+        name: selectedDriver?.name ?? `Piloto ${practiceDriverSlot}`,
+        teamName: teamLabel,
+        teamColor: playerColor,
+        compound: effectiveCompound,
+        lapTimeSec: Number(
+          (baseSec + 0.56 + setupDelta - selSkillDelta - hqPaceDelta + compPaceSec(effectiveCompound)).toFixed(3)
+        ),
+        isPlayer: true,
+      });
+    } else {
+      rawRows.push({
+        id: p1?.id ?? 'player-1',
+        name: p1?.name ?? 'Piloto 1',
+        teamName: teamLabel,
+        teamColor: playerColor,
+        compound: effectiveCompound,
+        lapTimeSec: Number(
+          (baseSec + 0.55 + setupDelta - p1SkillDelta - hqPaceDelta + compPaceSec(effectiveCompound)).toFixed(3)
+        ),
+        isPlayer: true,
+      });
 
-    rawRows.push({
-      id: p2?.id ?? 'player-2',
-      name: p2?.name ?? 'Piloto 2',
-      teamName: teamLabel,
-      teamColor: playerColor,
-      compound,
-      lapTimeSec: Number((baseSec + 0.85 + setupDelta - p2SkillDelta - hqPaceDelta + compPaceSec(compound)).toFixed(3)),
-      isPlayer: true,
-    });
+      rawRows.push({
+        id: p2?.id ?? 'player-2',
+        name: p2?.name ?? 'Piloto 2',
+        teamName: teamLabel,
+        teamColor: playerColor,
+        compound: effectiveCompound,
+        lapTimeSec: Number(
+          (baseSec + 0.85 + setupDelta - p2SkillDelta - hqPaceDelta + compPaceSec(effectiveCompound)).toFixed(3)
+        ),
+        isPlayer: true,
+      });
+    }
 
-    const aiCompounds: TyreCompoundId[] = ['S', 'M', 'H'];
+    const aiCompounds: TyreCompoundId[] = isGTDiv1 ? ['H'] : ['S', 'M', 'H'];
     RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
       rt.drivers.forEach((drv, dIdx) => {
         const aiComp = aiCompounds[(tIdx + dIdx + phaseIdx) % aiCompounds.length];
@@ -1624,35 +1776,113 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       gapSec: idx === 0 ? 0 : Number((row.lapTimeSec - bestLap).toFixed(3)),
     }));
 
-    const report = buildPracticeSessionReport(
+    const baseReport = buildPracticeSessionReport(
       phase,
-      setup,
+      effectiveSetup,
       circuit.idealSetup,
       techBonus,
       techStars,
-      compound,
+      effectiveCompound,
       timesheet
     );
+
+    // XP de práctica hacia Simulador y Potencial de los pilotos participantes
+    const simXpGainPct = isGTDiv1 ? 16 : 8 + (evalRes.score >= 85 ? 2 : 0);
+    const driverXpGainPct = isGTDiv1 ? 30 : 20 + (evalRes.score >= 88 ? 4 : 0);
+
+    const testedDriverIds = isSinglePracticeDriver
+      ? selectedDriver?.id
+        ? [selectedDriver.id]
+        : []
+      : [p1?.id, p2?.id].filter((id): id is string => Boolean(id));
+    const testedDriverLabel = isSinglePracticeDriver
+      ? selectedDriver?.name ?? `Piloto ${practiceDriverSlot}`
+      : `${p1?.name ?? 'Piloto 1'} y ${p2?.name ?? 'Piloto 2'}`;
+
+    const prevSimLvl = story?.simulatorLevel ?? 1;
+    const rawNextSimXp = (story?.simulatorXpPct ?? 0) + simXpGainPct;
+    const simLeveledUp = prevSimLvl < 5 && rawNextSimXp >= 100;
+    const nextSimLvl = simLeveledUp ? Math.min(5, prevSimLvl + 1) : prevSimLvl;
+    const nextSimXp =
+      nextSimLvl >= 5 ? Math.min(100, rawNextSimXp) : rawNextSimXp % 100;
+
+    const potentialLeveledNames: string[] = [];
+    const nextDriversPreview = (story?.drivers ?? []).map((d) => {
+      if (!testedDriverIds.includes(d.id)) return d;
+      if (d.potential >= 99) return { ...d, practiceXpPct: 100 };
+      const sumXp = (d.practiceXpPct ?? 0) + driverXpGainPct;
+      if (sumXp >= 100) {
+        potentialLeveledNames.push(d.name);
+        return {
+          ...d,
+          potential: Math.min(99, d.potential + 1),
+          practiceXpPct: sumXp % 100,
+        };
+      }
+      return { ...d, practiceXpPct: sumXp };
+    });
+
+    const report: PracticeSessionReport = {
+      ...(isGTDiv1
+        ? {
+            ...baseReport,
+            engineerNote:
+              'División 1 Turismos: setup homologado fijo para toda la parrilla. Concéntrate en el consumo de combustible, la salud de tu dupla y las ventanas de relevo.',
+          }
+        : baseReport),
+      testedDriverIds,
+      testedDriverLabel,
+      simulatorXpGainPct: simXpGainPct,
+      simulatorLeveledUp: simLeveledUp,
+      driverXpGainPct,
+      potentialLeveledNames,
+    };
 
     if (story) {
       setStory((prev) => {
         if (!prev) return prev;
-        const nextPhase = phase === 'p1' ? 'p2' : phase === 'p2' ? 'p3' : 'qualy';
+        const nextPhase = isGTDiv1
+          ? 'qualy'
+          : phase === 'p1'
+            ? 'p2'
+            : phase === 'p2'
+              ? 'p3'
+              : 'qualy';
         const prevReports = (prev.weekend.practiceReports ?? []).filter((r) => r.phase !== phase);
         return {
           ...prev,
+          simulatorLevel: nextSimLvl,
+          simulatorXpPct: nextSimXp,
+          drivers: nextDriversPreview,
           weekend: {
             ...prev.weekend,
-            currentSetup: setup,
+            currentSetup: effectiveSetup,
             phase: nextPhase,
             p1Score: phase === 'p1' ? report.score : prev.weekend.p1Score,
-            p2Score: phase === 'p2' ? report.score : prev.weekend.p2Score,
-            p3Score: phase === 'p3' ? report.score : prev.weekend.p3Score,
+            p2Score: isGTDiv1
+              ? report.score
+              : phase === 'p2'
+                ? report.score
+                : prev.weekend.p2Score,
+            p3Score: isGTDiv1
+              ? report.score
+              : phase === 'p3'
+                ? report.score
+                : prev.weekend.p3Score,
             practiceReports: [...prevReports, report],
           },
         };
       });
-      showToast(`${phase.toUpperCase()} completada: telemetría ${report.score}% (${report.label}).`);
+      const potToast =
+        potentialLeveledNames.length > 0
+          ? ` ¡+1 POTENCIAL para ${potentialLeveledNames.join(' y ')}!`
+          : '';
+      const simToast = simLeveledUp ? ` ¡Simulador subió a Nivel ${nextSimLvl}!` : '';
+      showToast(
+        isGTDiv1
+          ? `Práctica Única completada (${effectiveCompound}). +${simXpGainPct}% Sim · +${driverXpGainPct}% XP.${potToast}${simToast}`
+          : `${phase.toUpperCase()} completada (${report.score}%). +${simXpGainPct}% Sim · +${driverXpGainPct}% XP.${potToast}${simToast}`
+      );
     }
 
     return report;
@@ -1667,12 +1897,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           ...prev.weekend,
           phase: 'qualy_done',
           gridPosition: p1Grid,
-          driver2GridPosition: p2Grid,
+          driver2GridPosition: prev.discipline === 'gt' ? p1Grid : p2Grid,
           gridResults,
         },
       };
     });
-    showToast(`Clasificación finalizada: P${p1Grid} y P${p2Grid} en parrilla.`);
+    showToast(
+      story?.discipline === 'gt'
+        ? `Clasificación GT finalizada: P${p1Grid} en parrilla con el coche compartido.`
+        : `Clasificación finalizada: P${p1Grid} y P${p2Grid} en parrilla.`
+    );
   };
 
   const completeStoryRace = (
@@ -1698,10 +1932,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const isStress = story?.difficulty === 'estresante';
     const isSimple = story?.difficulty === 'simple';
 
-    const xpEarned = Math.round(diff.baseXpPerRace * (p1Pos <= 10 ? 1.25 : 1.0));
+    const isGT = story?.discipline === 'gt';
+    const playerDnf = Boolean(raceClassification?.some((rc) => rc.isPlayer && rc.dnf));
+    const xpEarned = Math.round(diff.baseXpPerRace * (!playerDnf && p1Pos <= 10 ? 1.25 : 1.0));
     addAccountXp(xpEarned);
 
-    const racePoints = (PTS_TABLE[p1Pos] ?? 0) + (PTS_TABLE[p2Pos] ?? 0);
+    const racePoints = isGT
+      ? playerDnf
+        ? 0
+        : PTS_TABLE[p1Pos] ?? 0
+      : (PTS_TABLE[p1Pos] ?? 0) + (PTS_TABLE[p2Pos] ?? 0);
     const diffMoneyMult = isSimple ? 1.3 : isStress ? 0.82 : 1.0;
 
     const prizeM = Number(
@@ -1954,7 +2194,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             isPlayer: isPl,
             gapSec: rc.gapSec ?? (rc.position === 1 ? 0 : Number(((rc.position - 1) * 2.35).toFixed(3))),
             pitStops: rc.pitStops ?? 1,
-            pointsEarned: PTS_TABLE[rc.position] ?? 0,
+            pointsEarned: rc.dnf ? 0 : PTS_TABLE[rc.position] ?? 0,
+            dnf: rc.dnf,
           };
         });
     } else if (story) {
@@ -2047,7 +2288,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const teamPointsGain = new Map<string, { pts: number; wins: number }>();
       const addTeamGain = (tName: string, pts: number, win: boolean) => {
         const cur = teamPointsGain.get(tName) ?? { pts: 0, wins: 0 };
-        teamPointsGain.set(tName, { pts: cur.pts + pts, wins: cur.wins + (win ? 1 : 0) });
+        if (prev.discipline === 'gt') {
+          // En GT cada escudería puntúa con su mejor coche en meta (equilibrio 1 coche compartido)
+          teamPointsGain.set(tName, {
+            pts: Math.max(cur.pts, pts),
+            wins: cur.wins || win ? 1 : 0,
+          });
+        } else {
+          teamPointsGain.set(tName, { pts: cur.pts + pts, wins: cur.wins + (win ? 1 : 0) });
+        }
       };
 
       let winnerName = prev.drivers[0]?.name ?? 'Piloto 1';
@@ -2056,17 +2305,27 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const nextDriverStandings = prev.driverStandings
         .map((ds, idx) => {
           let finishPos = 20;
+          let isDnf = false;
           if (ds.isPlayer) {
-            const pIdx = prev.drivers.findIndex((d) => d.id === ds.id);
-            finishPos = pIdx === 1 || ds.id === 'p2-placeholder' ? p2Pos : p1Pos;
+            isDnf = playerDnf;
+            if (prev.discipline === 'gt') {
+              finishPos = p1Pos;
+            } else {
+              const pIdx = prev.drivers.findIndex((d) => d.id === ds.id);
+              finishPos = pIdx === 1 || ds.id === 'p2-placeholder' ? p2Pos : p1Pos;
+            }
           } else {
             finishPos =
               posByDriverKey.get(ds.id) ??
               posByDriverKey.get(ds.name) ??
               Math.min(20, idx + 1);
+            const matchedRow = classificationRows.find(
+              (r) => r.id === ds.id || r.name === ds.name
+            );
+            isDnf = Boolean(matchedRow?.dnf);
           }
-          const pts = PTS_TABLE[finishPos] ?? 0;
-          const isWin = finishPos === 1;
+          const pts = isDnf ? 0 : PTS_TABLE[finishPos] ?? 0;
+          const isWin = !isDnf && finishPos === 1;
           if (isWin) {
             winnerName = ds.name;
             winnerTeam = ds.teamName;
@@ -2076,7 +2335,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             ...ds,
             points: ds.points + pts,
             wins: ds.wins + (isWin ? 1 : 0),
-            podiums: ds.podiums + (finishPos <= 3 ? 1 : 0),
+            podiums: ds.podiums + (!isDnf && finishPos <= 3 ? 1 : 0),
           };
         })
         .sort((a, b) => b.points - a.points || b.wins - a.wins);
@@ -2260,6 +2519,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         racesCompleted: prev.racesCompleted + 1,
         seasonsCompleted: seasonFinished ? prev.seasonsCompleted + 1 : prev.seasonsCompleted,
         seasonEndPendingChoice: seasonFinished,
+        completedCategories: seasonFinished
+          ? Array.from(
+              new Set([
+                ...(prev.completedCategories ?? []),
+                makeCategoryKey(prev.discipline, prev.seriesTierIndex),
+              ])
+            )
+          : prev.completedCategories ?? [],
         driverStandings: nextDriverStandings,
         teamStandings: nextTeamStandings,
         roundHistory: [
@@ -2309,11 +2576,32 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  const resolveSeasonEnd = (ascend: boolean) => {
+  const resolveSeasonEnd = (
+    targetDisciplineOrAscend: DisciplineId | boolean,
+    targetTierIndex?: number
+  ) => {
     if (!story) return;
-    const discMeta = DISCIPLINES_CONFIG[story.discipline];
-    const maxTier = discMeta.tiers.length - 1;
-    const nextTier = ascend ? Math.min(maxTier, story.seriesTierIndex + 1) : story.seriesTierIndex;
+    let nextDiscipline: DisciplineId = story.discipline;
+    let nextTier: number = story.seriesTierIndex;
+
+    if (typeof targetDisciplineOrAscend === 'boolean') {
+      const maxTier = getMaxTierIndex(story.discipline);
+      nextTier = targetDisciplineOrAscend
+        ? Math.min(maxTier, story.seriesTierIndex + 1)
+        : story.seriesTierIndex;
+    } else {
+      const candidateDisc = targetDisciplineOrAscend;
+      const maxTier = getMaxTierIndex(candidateDisc);
+      const candidateTier = Math.max(0, Math.min(maxTier, targetTierIndex ?? 0));
+      if (isCategoryUnlocked(story, candidateDisc, candidateTier)) {
+        nextDiscipline = candidateDisc;
+        nextTier = candidateTier;
+      }
+    }
+
+    const discMeta = DISCIPLINES_CONFIG[nextDiscipline];
+    const switchedDiscipline = nextDiscipline !== story.discipline;
+    const ascended = !switchedDiscipline && nextTier > story.seriesTierIndex;
 
     const { driverStandings, teamStandings } = buildInitialStandings(
       story.teamName,
@@ -2329,16 +2617,38 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         : 0;
     const champPrize = Math.max(2.0, (11 - playerTeamRank) * 1.4);
 
+    setSelectedDiscipline(nextDiscipline);
+
     setStory((prev) => {
       if (!prev) return prev;
       const tierLabel = discMeta.tiers[nextTier]?.name ?? 'Campeonato';
+      const nextRep = Math.min(
+        100,
+        prev.reputacion + (ascended ? 10 : switchedDiscipline ? 7 : 4)
+      );
+      const nextCompleted = Array.from(
+        new Set([
+          ...(prev.completedCategories ?? []),
+          makeCategoryKey(prev.discipline, prev.seriesTierIndex),
+        ])
+      );
+      const nextSponsorPool = generateSponsorPool(
+        nextRep,
+        prev.fama,
+        nextTier,
+        prev.seasonsCompleted
+      );
+
       return {
         ...prev,
+        discipline: nextDiscipline,
         seriesTierIndex: nextTier,
         seasonEndPendingChoice: false,
+        completedCategories: nextCompleted,
         standingsPoints: 0,
         budgetM: Number((prev.budgetM + champPrize - goalBonusOut).toFixed(2)),
-        reputacion: Math.min(100, prev.reputacion + (ascend ? 10 : 4)),
+        reputacion: nextRep,
+        sponsorPool: nextSponsorPool,
         driverStandings,
         teamStandings,
         roundHistory: [],
@@ -2359,10 +2669,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             id: `mail-newseason-${Date.now()}`,
             category: 'inversores',
             sender: 'Dirección del Campeonato',
-            subject: ascend
-              ? `¡ASCENSO CONFIRMADO a ${tierLabel}!`
-              : `Nueva Temporada en ${tierLabel}`,
-            body: `Has finalizado P${playerTeamRank} en Constructores (+€${champPrize.toFixed(1)}M de premio final${goalBonusOut > 0 ? `, -€${goalBonusOut.toFixed(1)}M en bonos de objetivos a pilotos` : ''}). ¡Arranca la nueva temporada!`,
+            subject: switchedDiscipline
+              ? `¡Salto de Disciplina: ${tierLabel} (${discMeta.title})!`
+              : ascended
+                ? `¡ASCENSO CONFIRMADO a ${tierLabel}!`
+                : `Nueva Temporada en ${tierLabel}`,
+            body: `Has finalizado P${playerTeamRank} en Constructores (+€${champPrize.toFixed(1)}M de premio final${goalBonusOut > 0 ? `, -€${goalBonusOut.toFixed(1)}M en bonos de objetivos a pilotos` : ''}). ¡Arranca tu nueva etapa en ${tierLabel}!`,
             timestamp: `Temporada ${prev.seasonsCompleted + 1}`,
             read: false,
           },
@@ -2371,10 +2683,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       };
     });
 
+    const nextTierName = discMeta.tiers[nextTier]?.name ?? discMeta.title;
     showToast(
-      ascend
-        ? `¡Ascendido a ${discMeta.tiers[nextTier]?.name}!`
-        : 'Nueva temporada iniciada en la misma categoría.'
+      switchedDiscipline
+        ? `Cambio confirmado: ${discMeta.title} · ${nextTierName}`
+        : ascended
+          ? `¡Ascendido a ${nextTierName}!`
+          : `Nueva temporada iniciada en ${nextTierName}.`
     );
   };
 
@@ -2859,6 +3174,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         loginAccount,
         registerAccount,
         quickDemoLogin,
+        restoreAlphaAccount,
         logoutAccount,
         replayIntro,
         story,

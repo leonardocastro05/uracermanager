@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSETS, DISCIPLINES_CONFIG, getSeasonCalendar } from '../data/gameData';
+import { ASSETS, DISCIPLINES_CONFIG } from '../data/gameData';
 import { isRosterComplete, useGame } from '../context/GameContext';
 import { StoryTab } from '../types';
 import { HQ3DView } from './HQ3DView';
@@ -8,6 +8,7 @@ import { MainHeader } from './MainHeader';
 import { MoralRepMeters } from './MoralRepMeters';
 import { SponsorsView } from './SponsorsView';
 import { MarketView, RosterView } from './StaffAndMarketView';
+import { SeasonProgressionTreeModal } from './SeasonProgressionTreeModal';
 import { TrainingAppView } from './TrainingAppView';
 import { WeekendManagerView } from './WeekendManagerView';
 
@@ -570,51 +571,14 @@ export function VirtualPC() {
         </div>
       </div>
 
-      {/* Modal de Fin de Temporada: Ascender de categoría o Permanecer */}
+      {/* Árbol de Fin de Temporada: Ascender o cambiar de disciplina */}
       {!isFullscreenTrack && story.seasonEndPendingChoice && (
-        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-          <div className="glass-panel border border-primary-fixed-dim/60 max-w-xl w-full p-6 sm:p-8 space-y-5">
-            <span className="font-label-caps text-[10px] text-tertiary-fixed-dim">
-              TEMPORADA COMPLETADA · DECISIÓN DE CAMPEONATO
-            </span>
-            <h2 className="font-display-lg text-2xl sm:text-3xl text-white">
-              ¡Fin de Temporada en {leagueName}!
-            </h2>
-            <p className="text-sm text-on-surface-variant leading-relaxed">
-              Has completado las {getSeasonCalendar(story.discipline, story.seriesTierIndex).length} carreras del calendario. Tu escudería suma{' '}
-              <strong className="text-primary-fixed-dim">{story.standingsPoints} PTS</strong> y has
-              completado <strong>{story.seasonsCompleted} temporada(s)</strong> (requisito clave para
-              el Edificio de Neumáticos).
-            </p>
-
-            {story.seriesTierIndex < discMeta.tiers.length - 1 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => resolveSeasonEnd(true)}
-                  className="py-3.5 px-4 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-wider cursor-pointer hover:brightness-110"
-                >
-                  ASCENDER A {discMeta.tiers[story.seriesTierIndex + 1].name.toUpperCase()}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => resolveSeasonEnd(false)}
-                  className="py-3.5 px-4 border border-primary-fixed-dim/50 text-primary-fixed-dim font-headline-md text-xs tracking-wider cursor-pointer hover:bg-primary-fixed-dim/10"
-                >
-                  SEGUIR EN {leagueName.toUpperCase()}
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => resolveSeasonEnd(false)}
-                className="w-full py-3.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-wider cursor-pointer"
-              >
-                DEFENDER TÍTULO EN NUEVA TEMPORADA
-              </button>
-            )}
-          </div>
-        </div>
+        <SeasonProgressionTreeModal
+          story={story}
+          onConfirmSelection={(targetDisc, targetTier) =>
+            resolveSeasonEnd(targetDisc, targetTier)
+          }
+        />
       )}
 
       {/* Tutorial inicial tras instalar las apps */}

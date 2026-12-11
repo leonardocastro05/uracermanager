@@ -136,6 +136,7 @@ export function AuthIntroScreen() {
     loginAccount,
     registerAccount,
     quickDemoLogin,
+    restoreAlphaAccount,
     setView,
   } = useGame();
 
@@ -935,6 +936,13 @@ export function AuthIntroScreen() {
                   className="w-full py-2.5 border border-primary-fixed-dim/40 text-primary-fixed-dim hover:bg-primary-fixed-dim/15 font-data-mono text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
                 >
                   Acceso rápido · {account.username}
+                </button>
+                <button
+                  type="button"
+                  onClick={restoreAlphaAccount}
+                  className="w-full py-2 border border-emerald-400/45 text-emerald-300 hover:bg-emerald-400/15 font-data-mono text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
+                >
+                  Recuperar cuenta · Mánager Alfa (Nvl 77)
                 </button>
               </form>
             ) : (

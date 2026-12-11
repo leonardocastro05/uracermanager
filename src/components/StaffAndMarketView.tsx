@@ -217,9 +217,14 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                     <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
                       POTENCIAL MÁXIMO
                     </span>
-                    <span className="font-data-mono text-xl font-bold text-primary-fixed-dim tabular-nums">
-                      {driver.potential}
-                    </span>
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-data-mono text-xl font-bold text-primary-fixed-dim tabular-nums">
+                        {driver.potential}
+                      </span>
+                      <span className="font-data-mono text-[10px] text-amber-300 tabular-nums">
+                        {driver.potential >= 99 ? 'MÁX' : `+XP ${driver.practiceXpPct ?? 0}%`}
+                      </span>
+                    </div>
                   </div>
                 </div>
 

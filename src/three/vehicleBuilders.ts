@@ -89,14 +89,25 @@ function finishParams(finish: CarLivery['finish']) {
 }
 
 /**
- * Vehículo GT & Turismos (carrocería cerrada coupé, pasos de rueda ensanchados,
- * splitter frontal, alerón GT cuello de cisne, faros LED de resistencia y pilotos traseros).
+ * Vehículo GT & Turismos con siluetas diferenciadas por división:
+ * - tierIndex 0 (Turismos): berlina/sedán de turismos, altura mayor, parrilla vertical, alerón discreto.
+ * - tierIndex 1 (GT4): coupé deportivo equilibrado, labio frontal sutil y alerón compacto.
+ * - tierIndex 2 (GT3): carrocería widebody ensanchada, branquias en capó, alerón cuello de cisne.
+ * - tierIndex 3 (Super GT2): aero extrema, splitter largo con canards, toma de techo y alerón bi-plano.
  */
-export function buildProceduralGTCar(livery: CarLivery): ProceduralF1Handle {
+export function buildProceduralGTCar(
+  livery: CarLivery,
+  tierIndex = 2
+): ProceduralF1Handle {
   const group = new THREE.Group();
   const fp = finishParams(livery.finish);
   const carbonTex = createCarbonMicroPixelTexture();
   const bodyTex = createBodyworkPanelTexture(livery.number, livery.accentColor);
+
+  const clampedTier = Math.max(0, Math.min(3, Math.round(tierIndex)));
+  const isTouring = clampedTier === 0;
+  const isGT4 = clampedTier === 1;
+  const isGT2 = clampedTier === 3;
 
   const primaryMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.primaryColor),
@@ -145,9 +156,9 @@ export function buildProceduralGTCar(livery: CarLivery): ProceduralF1Handle {
     metalness: 0.25,
   });
   const headlightMat = new THREE.MeshStandardMaterial({
-    color: 0xfef08a,
-    emissive: 0xfde047,
-    emissiveIntensity: 2.2,
+    color: isTouring || isGT4 ? 0xf8fafc : 0xfef08a,
+    emissive: isTouring || isGT4 ? 0xe0f2fe : 0xfde047,
+    emissiveIntensity: isTouring ? 1.85 : 2.25,
     roughness: 0.15,
   });
   const taillightMat = new THREE.MeshStandardMaterial({
@@ -157,119 +168,244 @@ export function buildProceduralGTCar(livery: CarLivery): ProceduralF1Handle {
     roughness: 0.2,
   });
 
-  // 1. Splitter inferior + difusor trasero en carbono texturizado
-  const underbody = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.09, 4.58), carbonMat);
-  underbody.position.set(0, 0.16, 0.04);
+  // 1. Piso / splitter inferior (más alto y discreto en Turismo, extremo y ancho en GT2)
+  const bodyWidth = isTouring ? 1.52 : isGT4 ? 1.58 : isGT2 ? 1.72 : 1.62;
+  const underbodyWidth = isTouring ? 1.72 : isGT4 ? 1.84 : isGT2 ? 2.08 : 1.94;
+  const rideY = isTouring ? 0.21 : isGT4 ? 0.18 : 0.15;
+
+  const underbody = new THREE.Mesh(
+    new THREE.BoxGeometry(underbodyWidth, 0.085, isTouring ? 4.44 : 4.62),
+    carbonMat
+  );
+  underbody.position.set(0, rideY, 0.04);
   underbody.castShadow = true;
   underbody.receiveShadow = true;
   group.add(underbody);
 
-  // Labio delantero aerodinámico + canards
-  const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.05, 0.48), carbonMat);
-  splitter.position.set(0, 0.13, 2.24);
-  group.add(splitter);
+  if (!isTouring) {
+    const splitterDepth = isGT2 ? 0.64 : isGT4 ? 0.34 : 0.48;
+    const splitter = new THREE.Mesh(
+      new THREE.BoxGeometry(underbodyWidth + (isGT2 ? 0.1 : 0.04), 0.05, splitterDepth),
+      carbonMat
+    );
+    splitter.position.set(0, rideY - 0.02, isGT2 ? 2.3 : 2.24);
+    group.add(splitter);
+  }
 
-  // 2. Silueta coupé GT3 esculpida mediante ExtrudeGeometry
+  // Canards frontales agresivos exclusivos para GT3/GT2
+  if (clampedTier >= 2) {
+    [-underbodyWidth * 0.52, underbodyWidth * 0.52].forEach((cx) => {
+      const canard = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.03, isGT2 ? 0.44 : 0.28),
+        accentMat
+      );
+      canard.position.set(cx, 0.36, 1.96);
+      canard.rotation.x = 0.22;
+      group.add(canard);
+    });
+  }
+
+  // 2. Silueta diferenciada: Sedán Turismo vs Coupé GT4/GT3 vs Super GT2 bajo y ancho
   const gtProfile = new THREE.Shape();
-  gtProfile.moveTo(-2.12, 0.2);
-  gtProfile.lineTo(-2.06, 0.78); // zaga truncada
-  gtProfile.lineTo(-1.35, 0.86); // maletero
-  gtProfile.lineTo(-0.55, 1.24); // luna trasera fastback
-  gtProfile.lineTo(0.28, 1.25); // techo
-  gtProfile.lineTo(1.02, 0.82); // parabrisas delantero
-  gtProfile.lineTo(2.05, 0.62); // capó ventilado
-  gtProfile.lineTo(2.26, 0.28); // paragolpes frontal
-  gtProfile.lineTo(2.2, 0.17);
-  gtProfile.lineTo(-2.12, 0.17);
+  if (isTouring) {
+    // Berlina / Sedán de Turismos: capó recto, cabina alta con pilar C marcado y maletero corto
+    gtProfile.moveTo(-2.06, 0.24);
+    gtProfile.lineTo(-2.06, 0.88); // zaga vertical
+    gtProfile.lineTo(-1.42, 0.94); // tapa maletero
+    gtProfile.lineTo(-0.92, 1.35); // luneta trasera sedán
+    gtProfile.lineTo(0.32, 1.36); // techo alto de turismo
+    gtProfile.lineTo(0.95, 0.94); // parabrisas más erguido
+    gtProfile.lineTo(2.08, 0.78); // capó plano
+    gtProfile.lineTo(2.16, 0.32); // parrilla frontal recta
+    gtProfile.lineTo(2.1, 0.22);
+    gtProfile.lineTo(-2.06, 0.22);
+  } else if (isGT4) {
+    // Coupé GT4 limpio de serie
+    gtProfile.moveTo(-2.08, 0.22);
+    gtProfile.lineTo(-2.04, 0.8);
+    gtProfile.lineTo(-1.38, 0.88);
+    gtProfile.lineTo(-0.62, 1.26);
+    gtProfile.lineTo(0.24, 1.27);
+    gtProfile.lineTo(0.98, 0.85);
+    gtProfile.lineTo(2.04, 0.68);
+    gtProfile.lineTo(2.18, 0.3);
+    gtProfile.lineTo(2.14, 0.2);
+    gtProfile.lineTo(-2.08, 0.2);
+  } else if (isGT2) {
+    // Super GT2 ultra bajo, morro afilado y cola larga
+    gtProfile.moveTo(-2.2, 0.17);
+    gtProfile.lineTo(-2.14, 0.72);
+    gtProfile.lineTo(-1.32, 0.82);
+    gtProfile.lineTo(-0.48, 1.18);
+    gtProfile.lineTo(0.34, 1.19);
+    gtProfile.lineTo(1.12, 0.74);
+    gtProfile.lineTo(2.16, 0.52);
+    gtProfile.lineTo(2.34, 0.24);
+    gtProfile.lineTo(2.26, 0.15);
+    gtProfile.lineTo(-2.2, 0.15);
+  } else {
+    // GT3 estándar
+    gtProfile.moveTo(-2.12, 0.2);
+    gtProfile.lineTo(-2.06, 0.78);
+    gtProfile.lineTo(-1.35, 0.86);
+    gtProfile.lineTo(-0.55, 1.24);
+    gtProfile.lineTo(0.28, 1.25);
+    gtProfile.lineTo(1.02, 0.82);
+    gtProfile.lineTo(2.05, 0.62);
+    gtProfile.lineTo(2.26, 0.28);
+    gtProfile.lineTo(2.2, 0.17);
+    gtProfile.lineTo(-2.12, 0.17);
+  }
   gtProfile.closePath();
 
   const gtGeo = new THREE.ExtrudeGeometry(gtProfile, {
-    depth: 1.58,
+    depth: bodyWidth,
     bevelEnabled: true,
-    bevelThickness: 0.08,
-    bevelSize: 0.06,
+    bevelThickness: isTouring ? 0.05 : 0.08,
+    bevelSize: isTouring ? 0.04 : 0.06,
     bevelSegments: 3,
   });
-  gtGeo.translate(0, 0, -0.79);
+  gtGeo.translate(0, 0, -bodyWidth * 0.5);
   gtGeo.rotateY(-Math.PI / 2);
   const bodyMesh = new THREE.Mesh(gtGeo, primaryMat);
   bodyMesh.castShadow = true;
   bodyMesh.receiveShadow = true;
   group.add(bodyMesh);
 
-  // 3. Parabrisas y ventanillas oscurecidas
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.44, 0.86), glassMat);
-  windshield.position.set(0, 0.99, 0.62);
-  windshield.rotation.x = -0.68;
+  // 3. Parabrisas, ventanillas y parrilla delantera en Turismo
+  const glassW = bodyWidth * 0.86;
+  const windshield = new THREE.Mesh(
+    new THREE.BoxGeometry(glassW, isTouring ? 0.46 : 0.44, isTouring ? 0.78 : 0.88),
+    glassMat
+  );
+  windshield.position.set(0, isTouring ? 1.1 : isGT2 ? 0.94 : 0.99, isTouring ? 0.62 : 0.62);
+  windshield.rotation.x = isTouring ? -0.58 : -0.68;
   group.add(windshield);
 
-  const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.36, 0.92), glassMat);
-  rearGlass.position.set(0, 1.03, -0.88);
-  rearGlass.rotation.x = 0.52;
+  const rearGlass = new THREE.Mesh(
+    new THREE.BoxGeometry(glassW * 0.96, 0.36, isTouring ? 0.74 : 0.94),
+    glassMat
+  );
+  rearGlass.position.set(0, isTouring ? 1.14 : isGT2 ? 0.98 : 1.03, isTouring ? -1.14 : -0.88);
+  rearGlass.rotation.x = isTouring ? 0.62 : 0.52;
   group.add(rearGlass);
 
-  // Toma de aire en el techo + salida NACA en capó
-  const roofScoop = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.64), secondaryMat);
-  roofScoop.position.set(0, 1.32, -0.15);
-  group.add(roofScoop);
+  if (isTouring) {
+    // Parrilla delantera oscura de coche de turismo + banda parasol superior
+    const frontGrille = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.28, 0.08), secondaryMat);
+    frontGrille.position.set(0, 0.54, 2.16);
+    group.add(frontGrille);
+  }
 
-  const hoodVent = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 0.56), carbonMat);
-  hoodVent.position.set(0, 0.72, 1.48);
-  hoodVent.rotation.x = 0.18;
-  group.add(hoodVent);
+  // Toma de aire en techo (GT3/GT2) y branquias en capó (GT4/GT3/GT2)
+  if (clampedTier >= 2) {
+    const roofScoop = new THREE.Mesh(
+      new THREE.BoxGeometry(isGT2 ? 0.52 : 0.42, isGT2 ? 0.18 : 0.14, isGT2 ? 0.78 : 0.64),
+      secondaryMat
+    );
+    roofScoop.position.set(0, isGT2 ? 1.27 : 1.32, -0.15);
+    group.add(roofScoop);
+  }
 
-  // 4. Ensanches de pasos de rueda (Widebody fenders) + faldones laterales
-  [-0.86, 0.86].forEach((side) => {
-    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 2.25), secondaryMat);
-    skirt.position.set(side, 0.26, 0);
+  if (clampedTier >= 1) {
+    const hoodVent = new THREE.Mesh(
+      new THREE.BoxGeometry(isGT2 ? 0.92 : 0.72, 0.08, isGT2 ? 0.66 : 0.52),
+      carbonMat
+    );
+    hoodVent.position.set(0, isGT2 ? 0.66 : 0.74, 1.48);
+    hoodVent.rotation.x = 0.18;
+    group.add(hoodVent);
+  }
+
+  // 4. Faldones y ensanches laterales (discretos en Turismo, widebody marcado en GT3/GT2)
+  const archX = isTouring ? 0.78 : isGT4 ? 0.83 : isGT2 ? 0.94 : 0.86;
+  [-archX, archX].forEach((side) => {
+    const skirt = new THREE.Mesh(
+      new THREE.BoxGeometry(isTouring ? 0.12 : isGT2 ? 0.22 : 0.18, 0.24, 2.25),
+      secondaryMat
+    );
+    skirt.position.set(side, rideY + 0.11, 0);
     group.add(skirt);
 
     [1.36, -1.36].forEach((wz) => {
-      const arch = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.44, 0.94), primaryMat);
-      arch.position.set(side, 0.46, wz);
+      const arch = new THREE.Mesh(
+        new THREE.BoxGeometry(isTouring ? 0.16 : isGT2 ? 0.32 : 0.26, 0.44, 0.94),
+        primaryMat
+      );
+      arch.position.set(side, rideY + 0.3, wz);
       arch.castShadow = true;
       group.add(arch);
     });
   });
 
-  // 5. Faros delanteros LED amarillos GT & Barra trasera roja
-  [-0.64, 0.64].forEach((hx) => {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.12), headlightMat);
-    lamp.position.set(hx, 0.46, 2.22);
+  // 5. Faros delanteros y pilotos traseros
+  const lampX = isTouring ? 0.56 : 0.64;
+  [-lampX, lampX].forEach((hx) => {
+    const lamp = new THREE.Mesh(
+      new THREE.BoxGeometry(isTouring ? 0.24 : 0.28, isTouring ? 0.15 : 0.12, 0.12),
+      headlightMat
+    );
+    lamp.position.set(hx, isTouring ? 0.62 : 0.46, isTouring ? 2.13 : 2.22);
     group.add(lamp);
 
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.1, 0.08), taillightMat);
-    tail.position.set(hx, 0.62, -2.14);
+    tail.position.set(hx, isTouring ? 0.74 : 0.62, isTouring ? -2.08 : -2.14);
     group.add(tail);
   });
 
-  // 6. Alerón GT trasero tipo cuello de cisne
+  // 6. Alerón trasero según división
+  const wingWidth = isTouring ? 1.56 : isGT4 ? 1.72 : isGT2 ? 2.02 : 1.88;
+  const wingY = isTouring ? 1.08 : isGT4 ? 1.12 : isGT2 ? 1.32 : 1.24;
+  const wingZ = isTouring ? -1.96 : isGT2 ? -2.18 : -2.1;
+
   [-0.42, 0.42].forEach((sx) => {
-    const upright = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.28), carbonMat);
-    upright.position.set(sx, 1.0, -2.02);
-    upright.rotation.x = -0.15;
+    const upright = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, isTouring ? 0.24 : 0.46, 0.26),
+      carbonMat
+    );
+    upright.position.set(sx, wingY - (isTouring ? 0.12 : 0.22), wingZ + 0.08);
+    upright.rotation.x = isTouring ? 0.05 : -0.15;
     group.add(upright);
   });
 
-  const rearWing = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.055, 0.36), accentMat);
-  rearWing.position.set(0, 1.24, -2.12);
-  rearWing.rotation.x = -0.18;
+  const rearWing = new THREE.Mesh(
+    new THREE.BoxGeometry(wingWidth, 0.055, isTouring ? 0.26 : isGT2 ? 0.42 : 0.36),
+    accentMat
+  );
+  rearWing.position.set(0, wingY, wingZ);
+  rearWing.rotation.x = isTouring ? -0.1 : -0.18;
   rearWing.castShadow = true;
   group.add(rearWing);
 
-  [-0.95, 0.95].forEach((ex) => {
-    const endplate = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.32, 0.44), secondaryMat);
-    endplate.position.set(ex, 1.21, -2.12);
+  if (isGT2) {
+    // Segundo plano superior del alerón bi-plano GT2 + difusor inferior
+    const upperPlane = new THREE.Mesh(new THREE.BoxGeometry(wingWidth * 0.96, 0.045, 0.22), secondaryMat);
+    upperPlane.position.set(0, wingY + 0.13, wingZ - 0.08);
+    upperPlane.rotation.x = -0.28;
+    group.add(upperPlane);
+
+    const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.18, 0.26), carbonMat);
+    diffuser.position.set(0, 0.24, -2.22);
+    group.add(diffuser);
+  }
+
+  [-wingWidth * 0.51, wingWidth * 0.51].forEach((ex) => {
+    const endplate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, isTouring ? 0.2 : isGT2 ? 0.46 : 0.32, isGT2 ? 0.5 : 0.42),
+      secondaryMat
+    );
+    endplate.position.set(ex, wingY - 0.02, wingZ);
     group.add(endplate);
   });
 
-  // 7. 4 ruedas GT cerradas con discos y neumáticos
+  // 7. 4 ruedas cerradas según ancho de ejes
   const wheelMeshes: THREE.Object3D[] = [];
+  const wheelX = isTouring ? 0.78 : isGT4 ? 0.83 : isGT2 ? 0.94 : 0.86;
   const wheelSpecs = [
-    { x: -0.86, z: 1.36, radius: 0.34, width: 0.31 },
-    { x: 0.86, z: 1.36, radius: 0.34, width: 0.31 },
-    { x: -0.88, z: -1.36, radius: 0.35, width: 0.34 },
-    { x: 0.88, z: -1.36, radius: 0.35, width: 0.34 },
+    { x: -wheelX, z: 1.36, radius: 0.34, width: isTouring ? 0.27 : 0.31 },
+    { x: wheelX, z: 1.36, radius: 0.34, width: isTouring ? 0.27 : 0.31 },
+    { x: -wheelX - 0.02, z: -1.36, radius: 0.35, width: isTouring ? 0.28 : isGT2 ? 0.36 : 0.34 },
+    { x: wheelX + 0.02, z: -1.36, radius: 0.35, width: isTouring ? 0.28 : isGT2 ? 0.36 : 0.34 },
   ];
 
   wheelSpecs.forEach((ws) => {
@@ -281,7 +417,12 @@ export function buildProceduralGTCar(livery: CarLivery): ProceduralF1Handle {
     tyre.castShadow = true;
     wg.add(tyre);
 
-    const rimGeo = new THREE.CylinderGeometry(ws.radius * 0.64, ws.radius * 0.64, ws.width + 0.02, 14);
+    const rimGeo = new THREE.CylinderGeometry(
+      ws.radius * 0.64,
+      ws.radius * 0.64,
+      ws.width + 0.02,
+      14
+    );
     rimGeo.rotateZ(Math.PI / 2);
     const rim = new THREE.Mesh(rimGeo, alloyMat);
     wg.add(rim);
@@ -549,9 +690,10 @@ export function buildProceduralEnduranceCar(livery: CarLivery): ProceduralF1Hand
 
 export function buildVehicleByDiscipline(
   discipline: DisciplineId,
-  livery: CarLivery
+  livery: CarLivery,
+  seriesTierIndex = 2
 ): ProceduralF1Handle {
-  if (discipline === 'gt') return buildProceduralGTCar(livery);
+  if (discipline === 'gt') return buildProceduralGTCar(livery, seriesTierIndex);
   if (discipline === 'resistencia') return buildProceduralEnduranceCar(livery);
   return buildProceduralF1Car(livery);
 }

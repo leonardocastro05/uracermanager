@@ -80,7 +80,7 @@ export function BroadcastGridBoard({
 
           return (
             <div
-              key={entry.id}
+              key={`${entry.id}-${entry.position}`}
               className={`flex items-center gap-2 sm:gap-2.5 ${
                 isEven ? 'md:translate-y-3' : ''
               }`}

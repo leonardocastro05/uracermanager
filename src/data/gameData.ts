@@ -1110,18 +1110,36 @@ export const BANKRUPTCY_OFFER_EMAIL: InboxMessage = {
   category: 'inversores',
   sender: 'Junta Liquidadora · Scuderia Apex (2026)',
   subject: 'OFERTA URGENTE: Toma el control de la escudería en bancarrota',
-  body: 'Año 2026. Han pasado 40 años desde tu brutal accidente en Monza 1986. Nuestra escudería está al borde de la disolución total por deudas y falta de liderazgo. Queremos traspasarte el control absoluto desde esta tablet oficial para reconstruir el cuartel general, fichar pilotos y técnicos, y devolver el coche a lo más alto. Si aceptas el cargo, instalaremos todo el ecosistema de gestión en tu dispositivo.',
+  body: 'Año 2026. Han pasado 40 años desde tu brutal accidente en Italia 1986. Nuestra escudería está al borde de la disolución total por deudas y falta de liderazgo. Queremos traspasarte el control absoluto desde esta tablet oficial para reconstruir el cuartel general, fichar pilotos y técnicos, y devolver el coche a lo más alto. Si aceptas el cargo, instalaremos todo el ecosistema de gestión en tu dispositivo.',
   timestamp: '2026 · URGENTE',
   read: false,
   isBankruptcyOffer: true,
 };
+
+export function getDisciplineBankruptcyEmail(discipline: DisciplineId): InboxMessage {
+  if (discipline === 'gt') {
+    return {
+      ...BANKRUPTCY_OFFER_EMAIL,
+      subject: 'OFERTA URGENTE: Dirige nuestro equipo de GT & Turismos en quiebra',
+      body: 'Año 2026. Han pasado más de 30 años desde aquel aquaplaning bajo el diluvio en Alemania 1994 que truncó tu etapa al volante. Nuestra estructura de Turismos y GT está al borde del cierre por deudas. Necesitamos a alguien que domine la estrategia de un solo coche compartido entre dos pilotos, sus relevos por fatiga y el cálculo exacto de combustible en boxes.',
+    };
+  }
+  if (discipline === 'resistencia') {
+    return {
+      ...BANKRUPTCY_OFFER_EMAIL,
+      subject: 'OFERTA URGENTE: Rescata nuestra escudería de Prototipos 24H',
+      body: 'Año 2026. Aún se recuerda tu accidente nocturno en las 24H de Francia 1999. Hoy nuestra escudería de resistencia lucha por sobrevivir a la bancarrota. Toma el mando desde esta tablet oficial para reconstruir el campus técnico, gestionar fiabilidad extrema y volver a la gloria en larga distancia.',
+    };
+  }
+  return BANKRUPTCY_OFFER_EMAIL;
+}
 
 export const POST_ACCEPT_EMAILS: InboxMessage[] = [
   {
     id: 'mail-prensa-2026',
     category: 'prensa',
     sender: 'Diario Motor & Paddock',
-    subject: 'Titular 2026: El regreso del superviviente de Monza al muro',
+    subject: 'Titular 2026: El regreso del superviviente del muro a la dirección',
     body: 'La prensa internacional analiza con escepticismo el rescate de la escudería. Empiezas desde la categoría más baja: ni los pilotos élite ni las grandes marcas apostarán por ti hasta que demuestres resultados reales.',
     timestamp: '2026 · Hoy',
     read: false,
@@ -1145,3 +1163,21 @@ export const POST_ACCEPT_EMAILS: InboxMessage[] = [
     read: false,
   },
 ];
+
+export function getDisciplinePostAcceptEmails(discipline: DisciplineId): InboxMessage[] {
+  if (discipline === 'gt') {
+    return [
+      {
+        id: 'mail-gt-reglamento',
+        category: 'ingenieria',
+        sender: 'Reglamento Copa Nacional Turismos',
+        subject: 'Normativa División 1: Setup Fijo, 1 Coche / 2 Pilotos y Neumáticos Duros',
+        body: 'Bienvenido a la División 1 de GT & Turismos. Toda la parrilla corre con reglajes homologados fijos y compuestos Duros (H) en seco o Lluvia (W). Tus dos pilotos compartirán un mismo coche: vigila su barra de salud (si baja del 20% el riesgo de accidente se dispara), gestiona los litros de combustible y pulsa al piloto en reposo antes de entrar a boxes cuando quieras relevarlo.',
+        timestamp: '2026 · Hoy',
+        read: false,
+      },
+      ...POST_ACCEPT_EMAILS,
+    ];
+  }
+  return POST_ACCEPT_EMAILS;
+}

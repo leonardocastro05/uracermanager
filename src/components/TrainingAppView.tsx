@@ -39,8 +39,23 @@ export function TrainingAppView() {
           </div>
           <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
             Entrena a tus pilotos en frenada límite, defensa y ritmo hasta alcanzar su{' '}
-            <strong>Potencial</strong>.
+            <strong>Potencial</strong>. Las prácticas en pista también aportan XP al simulador y al
+            potencial.
           </p>
+          <div className="space-y-1 pt-1">
+            <div className="flex justify-between font-data-mono text-[11px] tabular-nums">
+              <span className="text-on-surface-variant">XP PRÁCTICAS → SIGUIENTE NIVEL SIMULADOR</span>
+              <span className="text-primary-fixed-dim font-bold">
+                {maxSim ? 'NIVEL MÁXIMO' : `${story.simulatorXpPct ?? 0}%`}
+              </span>
+            </div>
+            <div className="h-1.5 bg-white/10">
+              <div
+                className="h-full bg-primary-fixed-dim transition-all"
+                style={{ width: `${maxSim ? 100 : story.simulatorXpPct ?? 0}%` }}
+              />
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-col sm:flex-row w-full lg:w-auto gap-2.5 shrink-0">
@@ -101,16 +116,36 @@ export function TrainingAppView() {
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="flex justify-between font-label-caps text-[10px]">
-                    <span className="text-on-surface-variant">DESARROLLO HACIA POTENCIAL</span>
-                    <span className="font-data-mono text-primary-fixed-dim">{pctToCap}%</span>
+                <div className="space-y-2.5">
+                  <div className="space-y-1">
+                    <div className="flex justify-between font-label-caps text-[10px]">
+                      <span className="text-on-surface-variant">DESARROLLO HACIA POTENCIAL</span>
+                      <span className="font-data-mono text-primary-fixed-dim tabular-nums">
+                        {pctToCap}%
+                      </span>
+                    </div>
+                    <div className="h-2 bg-white/10">
+                      <div
+                        className="h-full bg-primary-fixed-dim transition-all"
+                        style={{ width: `${pctToCap}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-2 bg-white/10">
-                    <div
-                      className="h-full bg-primary-fixed-dim transition-all"
-                      style={{ width: `${pctToCap}%` }}
-                    />
+                  <div className="space-y-1">
+                    <div className="flex justify-between font-label-caps text-[10px]">
+                      <span className="text-on-surface-variant">XP PRÁCTICAS → +1 POTENCIAL</span>
+                      <span className="font-data-mono text-amber-300 tabular-nums">
+                        {drv.potential >= 99 ? 'MÁX (99)' : `${drv.practiceXpPct ?? 0}%`}
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-white/10">
+                      <div
+                        className="h-full bg-amber-300 transition-all"
+                        style={{
+                          width: `${drv.potential >= 99 ? 100 : drv.practiceXpPct ?? 0}%`,
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
 

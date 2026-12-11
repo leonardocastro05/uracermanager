@@ -14,6 +14,7 @@ export function SettingsModal() {
     logoutAccount,
     replayIntro,
     unlockOnlineTestLevel10,
+    restoreAlphaAccount,
     showToast,
   } = useGame();
 
@@ -294,6 +295,16 @@ export function SettingsModal() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
+                {(account.username !== 'Mánager Alfa' || account.level < 77) && (
+                  <button
+                    type="button"
+                    onClick={restoreAlphaAccount}
+                    className="px-4 py-2.5 bg-emerald-500/15 border border-emerald-400 text-emerald-300 hover:bg-emerald-500 hover:text-black font-label-caps text-[10px] cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-sm">restore</span>
+                    RECUPERAR MÁNG. ALFA (NVL 77)
+                  </button>
+                )}
                 {account.level < 10 && (
                   <button
                     type="button"

@@ -71,71 +71,100 @@ interface DisciplineSoundProfile {
   drive: number;
   mainWave: OscillatorType;
   subWave: OscillatorType;
+  h3Wave: OscillatorType;
+  bassBoostDb: number;
+  bassBoostHz: number;
+  midGrowlDb: number;
+  midGrowlHz: number;
   aeroLevel: number;
+  aeroFreqHz: number;
+  dcBlockHz: number;
 }
 
 const PROFILES: Record<DisciplineId, DisciplineSoundProfile> = {
-  // F1 V6 Turbo-Híbrido: más grave y con cuerpo, sin estridencias agudas
+  // F1 / Monoplazas V6 Turbo-Híbrido: agudo controlado, limpio, sin sonar estridente
   monoplazas: {
-    minHz: 114,
-    maxHz: 258,
+    minHz: 118,
+    maxHz: 268,
     h2Ratio: 2.0,
     h3Ratio: 0.5,
     h2Gain: 0.36,
-    h3Gain: 0.44,
-    whineMinHz: 680,
-    whineMaxHz: 1480,
-    whineGain: 0.02,
-    filterMinHz: 620,
-    filterMaxHz: 1720,
+    h3Gain: 0.38,
+    whineMinHz: 700,
+    whineMaxHz: 1520,
+    whineGain: 0.022,
+    filterMinHz: 580,
+    filterMaxHz: 1620,
     filterQ: 1.25,
-    drive: 2.25,
+    drive: 2.15,
     mainWave: 'sawtooth',
     subWave: 'triangle',
-    aeroLevel: 0.055,
+    h3Wave: 'triangle',
+    bassBoostDb: 0,
+    bassBoostHz: 110,
+    midGrowlDb: 0,
+    midGrowlHz: 240,
+    aeroLevel: 0.058,
+    aeroFreqHz: 720,
+    dcBlockHz: 35,
   },
-  // GT & Turismos: V8 / Flat-6 profundo, ronco, grueso
+  // GT & Turismos: V8 / Turismo grave, ronco y con mucho rugido de escape en graves
   gt: {
-    minHz: 78,
-    maxHz: 174,
-    h2Ratio: 1.5,
-    h3Ratio: 2.0,
-    h2Gain: 0.56,
-    h3Gain: 0.34,
-    whineMinHz: 420,
-    whineMaxHz: 760,
-    whineGain: 0.012,
-    filterMinHz: 440,
-    filterMaxHz: 1650,
-    filterQ: 1.4,
-    drive: 2.8,
+    minHz: 42,
+    maxHz: 94,
+    h2Ratio: 0.5,
+    h3Ratio: 1.5,
+    h2Gain: 0.72,
+    h3Gain: 0.48,
+    whineMinHz: 180,
+    whineMaxHz: 320,
+    whineGain: 0,
+    filterMinHz: 195,
+    filterMaxHz: 660,
+    filterQ: 2.1,
+    drive: 3.65,
     mainWave: 'sawtooth',
     subWave: 'sawtooth',
-    aeroLevel: 0.045,
+    h3Wave: 'sawtooth',
+    bassBoostDb: 7.5,
+    bassBoostHz: 130,
+    midGrowlDb: 4.5,
+    midGrowlHz: 220,
+    aeroLevel: 0.032,
+    aeroFreqHz: 410,
+    dcBlockHz: 22,
   },
-  // Prototipos & Resistencia: Hypercar potente + transmisión híbrida eléctrica MGU-K
+  // Prototipos & Resistencia: Hypercar LMP medio-grave + zumbido eléctrico MGU-K distintivo
   resistencia: {
-    minHz: 108,
-    maxHz: 238,
-    h2Ratio: 2.0,
-    h3Ratio: 0.5,
-    h2Gain: 0.45,
-    h3Gain: 0.38,
+    minHz: 88,
+    maxHz: 198,
+    h2Ratio: 0.5,
+    h3Ratio: 2.0,
+    h2Gain: 0.5,
+    h3Gain: 0.34,
     whineMinHz: 680,
-    whineMaxHz: 1750,
-    whineGain: 0.078,
-    filterMinHz: 620,
-    filterMaxHz: 2350,
-    filterQ: 1.8,
-    drive: 2.35,
+    whineMaxHz: 1780,
+    whineGain: 0.075,
+    filterMinHz: 510,
+    filterMaxHz: 1860,
+    filterQ: 1.75,
+    drive: 2.45,
     mainWave: 'sawtooth',
     subWave: 'triangle',
-    aeroLevel: 0.055,
+    h3Wave: 'triangle',
+    bassBoostDb: 3.0,
+    bassBoostHz: 120,
+    midGrowlDb: 2.0,
+    midGrowlHz: 230,
+    aeroLevel: 0.052,
+    aeroFreqHz: 600,
+    dcBlockHz: 28,
   },
 };
 
 export interface RaceEngineAudioParams {
   discipline: DisciplineId;
+  seriesTierIndex?: number;
   isRacing: boolean;
   muted: boolean;
   volumePct: number;
@@ -225,22 +254,35 @@ class RaceAudioEngine {
 
     const dcBlock = ctx.createBiquadFilter();
     dcBlock.type = 'highpass';
-    dcBlock.frequency.value = 35;
+    dcBlock.frequency.value = prof.dcBlockHz;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = prof.filterMinHz;
     filter.Q.value = prof.filterQ;
 
+    const bassShelf = ctx.createBiquadFilter();
+    bassShelf.type = 'lowshelf';
+    bassShelf.frequency.value = prof.bassBoostHz;
+    bassShelf.gain.value = prof.bassBoostDb;
+
+    const midGrowl = ctx.createBiquadFilter();
+    midGrowl.type = 'peaking';
+    midGrowl.frequency.value = prof.midGrowlHz;
+    midGrowl.Q.value = 1.1;
+    midGrowl.gain.value = prof.midGrowlDb;
+
     shaper.connect(dcBlock);
     dcBlock.connect(filter);
-    filter.connect(comp);
+    filter.connect(bassShelf);
+    bassShelf.connect(midGrowl);
+    midGrowl.connect(comp);
 
     const oscMain = ctx.createOscillator();
     oscMain.type = prof.mainWave;
     oscMain.frequency.value = prof.minHz;
     const gMain = ctx.createGain();
-    gMain.gain.value = 0.52;
+    gMain.gain.value = discipline === 'gt' ? 0.58 : 0.52;
     oscMain.connect(gMain);
     gMain.connect(shaper);
 
@@ -253,14 +295,14 @@ class RaceAudioEngine {
     gH2.connect(shaper);
 
     const oscH3 = ctx.createOscillator();
-    oscH3.type = 'triangle';
+    oscH3.type = prof.h3Wave;
     oscH3.frequency.value = prof.minHz * prof.h3Ratio;
     const gH3 = ctx.createGain();
     gH3.gain.value = prof.h3Gain;
     oscH3.connect(gH3);
     gH3.connect(shaper);
 
-    // Silbido turbo (F1) o eléctrico MGU-K (Resistencia)
+    // Silbido turbo (F1) o eléctrico MGU-K (Resistencia); apagado en GT/Turismos
     const oscWhine = ctx.createOscillator();
     oscWhine.type = 'sine';
     oscWhine.frequency.value = prof.whineMinHz;
@@ -275,7 +317,7 @@ class RaceAudioEngine {
     aeroSource.loop = true;
     const aeroBp = ctx.createBiquadFilter();
     aeroBp.type = 'bandpass';
-    aeroBp.frequency.value = 650;
+    aeroBp.frequency.value = prof.aeroFreqHz;
     aeroBp.Q.value = 0.7;
     const aeroGain = ctx.createGain();
     aeroGain.gain.value = prof.aeroLevel;
@@ -409,13 +451,16 @@ class RaceAudioEngine {
 
     const prof = PROFILES[params.discipline];
     const now = ctx.currentTime;
+    const isTurismoDiv1 = params.discipline === 'gt' && (params.seriesTierIndex ?? 0) === 0;
 
     // Simular escalonamiento de marchas realista cuando acelera por recta
     const rawLoad = params.inPit ? 0.24 : Math.max(0.32, Math.min(1, params.throttleLoad));
     const speedFactor = params.speedMult === 4 ? 1.07 : params.speedMult === 2 ? 1.03 : 1.0;
     const gearSaw = params.inPit
       ? 0.28
-      : 0.72 + ((now * (params.speedMult === 4 ? 1.45 : 0.75)) % 1) * 0.28;
+      : params.discipline === 'gt'
+        ? 0.68 + ((now * (params.speedMult === 4 ? 1.15 : 0.62)) % 1) * 0.32
+        : 0.72 + ((now * (params.speedMult === 4 ? 1.45 : 0.75)) % 1) * 0.28;
     this.virtualGearRatio = this.virtualGearRatio * 0.72 + (rawLoad * 0.78 + gearSaw * 0.22) * 0.28;
 
     const rpmNorm = Math.max(
@@ -423,9 +468,11 @@ class RaceAudioEngine {
       Math.min(1.12, this.virtualGearRatio * (params.boostActive ? 1.08 : 1.0) * speedFactor)
     );
 
-    const freq = prof.minHz + (prof.maxHz - prof.minHz) * rpmNorm;
+    const tierFreqScale = isTurismoDiv1 ? 0.91 : params.discipline === 'gt' ? 1 + (params.seriesTierIndex ?? 0) * 0.04 : 1;
+    const freq = (prof.minHz + (prof.maxHz - prof.minHz) * rpmNorm) * tierFreqScale;
     const filterFreq =
-      prof.filterMinHz + (prof.filterMaxHz - prof.filterMinHz) * Math.min(1, rpmNorm * 0.95);
+      (prof.filterMinHz + (prof.filterMaxHz - prof.filterMinHz) * Math.min(1, rpmNorm * 0.95)) *
+      (isTurismoDiv1 ? 0.88 : 1);
     const whineFreq =
       prof.whineMinHz + (prof.whineMaxHz - prof.whineMinHz) * (params.boostActive ? 1.08 : rpmNorm);
 
@@ -466,8 +513,13 @@ class RaceAudioEngine {
     // Nivel maestro con mayor protagonismo para el motor, velocidad y gotas
     const volScale = Math.max(0, Math.min(1, params.volumePct / 100));
     const speedMasterBoost = params.speedMult === 4 ? 1.16 : params.speedMult === 2 ? 1.08 : 1.0;
+    const disciplineGain = params.discipline === 'gt' ? 1.18 : 1.0;
     const targetMaster =
-      volScale * (params.inPit ? 0.18 : 0.34) * (params.battling ? 1.12 : 1.0) * speedMasterBoost;
+      volScale *
+      (params.inPit ? 0.18 : 0.34) *
+      (params.battling ? 1.12 : 1.0) *
+      speedMasterBoost *
+      disciplineGain;
     this.masterGain.gain.setTargetAtTime(targetMaster, now, 0.08);
   }
 

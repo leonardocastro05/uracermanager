@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildProceduralF1Car, detectSoftwareGl, disposeObject3D } from '../three/f1Builder';
+import { detectSoftwareGl, disposeObject3D } from '../three/f1Builder';
+import { buildVehicleByDiscipline } from '../three/vehicleBuilders';
+import { DisciplineId } from '../types';
 
 interface ParticleState {
   x: number;
@@ -16,7 +18,11 @@ interface ParticleState {
   isFlame: boolean;
 }
 
-export function PrologueCrash3D() {
+export function PrologueCrash3D({
+  discipline = 'monoplazas',
+}: {
+  discipline?: DisciplineId;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -27,6 +33,9 @@ export function PrologueCrash3D() {
     const width = container.clientWidth || 960;
     const height = container.clientHeight || 520;
 
+    const isGT = discipline === 'gt';
+    const isEndurance = discipline === 'resistencia';
+
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSw,
       powerPreference: isSw ? 'low-power' : 'high-performance',
@@ -35,31 +44,75 @@ export function PrologueCrash3D() {
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = isGT ? 1.05 : 1.15;
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x07080d);
-    scene.fog = new THREE.FogExp2(0x090a10, 0.032);
+    scene.background = new THREE.Color(isGT ? 0x16202e : isEndurance ? 0x03050b : 0x07080d);
+    scene.fog = new THREE.FogExp2(
+      isGT ? 0x1b2636 : isEndurance ? 0x040710 : 0x090a10,
+      isGT ? 0.042 : 0.032
+    );
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.65;
+    scene.environmentIntensity = isGT ? 0.72 : isEndurance ? 0.45 : 0.65;
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 160);
     camera.position.set(8.5, 4.2, 9.5);
     camera.lookAt(0, 0.7, 0);
 
-    // Luces nocturnas + luz pulsante de incendio y sirenas de rescate
-    scene.add(new THREE.AmbientLight(0x283044, 0.85));
-    const moonDir = new THREE.DirectionalLight(0x9fb8ff, 1.1);
-    moonDir.position.set(-10, 14, 8);
-    scene.add(moonDir);
+    // Iluminación ambiental diferenciada por prólogo
+    scene.add(
+      new THREE.AmbientLight(
+        isGT ? 0x52657d : isEndurance ? 0x1e2c48 : 0x283044,
+        isGT ? 1.1 : isEndurance ? 0.65 : 0.85
+      )
+    );
+    const keyDir = new THREE.DirectionalLight(
+      isGT ? 0xcbd5e1 : isEndurance ? 0x7dd3fc : 0x9fb8ff,
+      isGT ? 1.25 : isEndurance ? 0.9 : 1.1
+    );
+    keyDir.position.set(-10, 14, 8);
+    scene.add(keyDir);
 
-    const fireLight = new THREE.PointLight(0xff5a1f, 7.5, 22, 1.4);
-    fireLight.position.set(0.4, 1.2, 0.2);
-    scene.add(fireLight);
+    // Luz principal del incidente (llamas en F1, chispas + foco amarillo en GT, reflector + humo eléctrico en 24H)
+    const incidentLight = new THREE.PointLight(
+      isGT ? 0xfbbf24 : isEndurance ? 0x38bdf8 : 0xff5a1f,
+      isGT ? 4.8 : isEndurance ? 5.5 : 7.5,
+      22,
+      1.4
+    );
+    incidentLight.position.set(0.4, 1.2, 0.2);
+    scene.add(incidentLight);
+
+    // Focos nocturnos de pista para el prólogo 24H
+    if (isEndurance) {
+      [-6, 4].forEach((fx) => {
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.1, 0.14, 7.5, 8),
+          new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 })
+        );
+        pole.position.set(fx, 3.75, -5.2);
+        scene.add(pole);
+
+        const lampHead = new THREE.Mesh(
+          new THREE.BoxGeometry(1.4, 0.35, 0.4),
+          new THREE.MeshStandardMaterial({
+            color: 0xe0f2fe,
+            emissive: 0xbae6fd,
+            emissiveIntensity: 2.2,
+          })
+        );
+        lampHead.position.set(fx, 7.4, -4.9);
+        scene.add(lampHead);
+
+        const flood = new THREE.PointLight(0xe0f2fe, 5.2, 26, 1.4);
+        flood.position.set(fx, 6.8, -3.5);
+        scene.add(flood);
+      });
+    }
 
     const rescueRedLight = new THREE.PointLight(0xff1e2d, 3.0, 18, 1.6);
     rescueRedLight.position.set(-4.5, 2.6, 3.5);
@@ -69,8 +122,12 @@ export function PrologueCrash3D() {
     rescueBlueLight.position.set(-4.5, 2.6, 2.5);
     scene.add(rescueBlueLight);
 
-    // Asfalto, grava y muro con neumáticos
-    const groundMat = new THREE.MeshStandardMaterial({ color: 0x181a22, roughness: 0.9, metalness: 0.05 });
+    // Asfalto (mojado/brillante en GT lluvia), grava y muro de protección
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: isGT ? 0x161b24 : 0x181a22,
+      roughness: isGT ? 0.28 : 0.88,
+      metalness: isGT ? 0.35 : 0.05,
+    });
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), groundMat);
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
@@ -86,64 +143,144 @@ export function PrologueCrash3D() {
     wall.position.set(0, 0.675, -2.5);
     scene.add(wall);
 
-    // Fila de pilas de neumáticos contra el muro
+    // Pianos rojos/blancos o azul/amarillo según disciplina
     const tyreGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.42, 16);
-    const tyreMatRed = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.85 });
-    const tyreMatWhite = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.85 });
+    const tyreMatA = new THREE.MeshStandardMaterial({
+      color: isEndurance ? 0x1d4ed8 : 0xb91c1c,
+      roughness: 0.85,
+    });
+    const tyreMatB = new THREE.MeshStandardMaterial({
+      color: isEndurance ? 0xfacc15 : 0xd1d5db,
+      roughness: 0.85,
+    });
     for (let i = -8; i <= 8; i++) {
       for (let stack = 0; stack < 2; stack++) {
-        const t = new THREE.Mesh(tyreGeo, i % 2 === 0 ? tyreMatRed : tyreMatWhite);
+        const t = new THREE.Mesh(tyreGeo, i % 2 === 0 ? tyreMatA : tyreMatB);
         t.position.set(i * 0.95, 0.22 + stack * 0.44, -1.75);
         scene.add(t);
       }
     }
 
-    // Marcas de derrape oscuras hacia el muro
-    const skidMat = new THREE.MeshBasicMaterial({ color: 0x070709, transparent: true, opacity: 0.72 });
-    const skid1 = new THREE.Mesh(new THREE.PlaneGeometry(14, 0.25), skidMat);
+    // Marcas de derrape / aquaplaning
+    const skidMat = new THREE.MeshBasicMaterial({
+      color: isGT ? 0x0b1220 : 0x070709,
+      transparent: true,
+      opacity: isGT ? 0.55 : 0.72,
+    });
+    const skid1 = new THREE.Mesh(new THREE.PlaneGeometry(14, 0.28), skidMat);
     skid1.rotation.x = -Math.PI / 2;
     skid1.rotation.z = -0.35;
     skid1.position.set(-4.5, 0.02, 0.8);
     scene.add(skid1);
 
-    const skid2 = new THREE.Mesh(new THREE.PlaneGeometry(14, 0.25), skidMat);
+    const skid2 = new THREE.Mesh(new THREE.PlaneGeometry(14, 0.28), skidMat);
     skid2.rotation.x = -Math.PI / 2;
     skid2.rotation.z = -0.35;
     skid2.position.set(-4.1, 0.02, 1.65);
     scene.add(skid2);
 
-    // Monoplaza 1986 (#27 rojo clásico)
-    const carHandle = buildProceduralF1Car({
-      primaryColor: '#d90400',
-      secondaryColor: '#14141c',
-      accentColor: '#ffdd50',
-      number: '27',
-      finish: 'brillo',
-    });
+    // Vehículo protagonista del prólogo según disciplina (Turismo en GT, LMP en Resistencia, F1 en Monoplazas)
+    const carHandle = buildVehicleByDiscipline(
+      discipline,
+      isGT
+        ? {
+            primaryColor: '#1d4ed8',
+            secondaryColor: '#f8fafc',
+            accentColor: '#facc15',
+            number: '94',
+            finish: 'brillo',
+          }
+        : isEndurance
+          ? {
+              primaryColor: '#e2e8f0',
+              secondaryColor: '#0f172a',
+              accentColor: '#00f7ff',
+              number: '99',
+              finish: 'brillo',
+            }
+          : {
+              primaryColor: '#d90400',
+              secondaryColor: '#14141c',
+              accentColor: '#ffdd50',
+              number: '27',
+              finish: 'brillo',
+            },
+      0 // Turismo clásico en GT, irrelevante en otros
+    );
     const carGroup = carHandle.group;
     carGroup.position.set(-10.5, 0, 3.2);
     carGroup.rotation.y = Math.PI * 0.68;
     scene.add(carGroup);
 
-    // Vehículo médico / rescate y 2 rescatadores
+    // Haces frontales de faros en GT lluvia y Resistencia nocturna
+    let headlampSpot: THREE.SpotLight | null = null;
+    if (isGT || isEndurance) {
+      headlampSpot = new THREE.SpotLight(
+        isGT ? 0xfef08a : 0xbae6fd,
+        isEndurance ? 24 : 14,
+        24,
+        Math.PI * 0.22,
+        0.55,
+        1.2
+      );
+      headlampSpot.position.set(0, 0.65, 2.1);
+      headlampSpot.target.position.set(0, 0.2, 10);
+      carGroup.add(headlampSpot);
+      carGroup.add(headlampSpot.target);
+    }
+
+    // Rain streaks 3D para prólogo GT bajo tormenta
+    let rainLines: THREE.LineSegments | null = null;
+    let rainPositions: Float32Array | null = null;
+    let rainSeeds: Float32Array | null = null;
+    const RAIN_COUNT = 260;
+    if (isGT) {
+      rainPositions = new Float32Array(RAIN_COUNT * 6);
+      rainSeeds = new Float32Array(RAIN_COUNT * 4);
+      for (let i = 0; i < RAIN_COUNT; i++) {
+        rainSeeds[i * 4] = (((i * 83) % 1000) / 1000 - 0.5) * 26;
+        rainSeeds[i * 4 + 1] = ((i * 197) % 1000) / 1000 * 14;
+        rainSeeds[i * 4 + 2] = (((i * 311) % 1000) / 1000 - 0.5) * 26;
+        rainSeeds[i * 4 + 3] = 22 + (i % 6) * 2.5;
+      }
+      const rainGeo = new THREE.BufferGeometry();
+      const attr = new THREE.BufferAttribute(rainPositions, 3);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      rainGeo.setAttribute('position', attr);
+      rainLines = new THREE.LineSegments(
+        rainGeo,
+        new THREE.LineBasicMaterial({ color: 0xcbe7ff, transparent: true, opacity: 0.62 })
+      );
+      rainLines.frustumCulled = false;
+      scene.add(rainLines);
+    }
+
+    // Vehículo médico / asistencia en pista y comisarios
     const rescueGroup = new THREE.Group();
     const ambulanceBody = new THREE.Mesh(
       new THREE.BoxGeometry(3.4, 1.25, 1.65),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.2 })
+      new THREE.MeshStandardMaterial({
+        color: isGT ? 0xfacc15 : 0xe2e8f0,
+        roughness: 0.35,
+        metalness: 0.2,
+      })
     );
     ambulanceBody.position.y = 0.78;
     rescueGroup.add(ambulanceBody);
     const stripe = new THREE.Mesh(
       new THREE.BoxGeometry(3.44, 0.28, 1.68),
-      new THREE.MeshStandardMaterial({ color: 0xe00600, roughness: 0.4 })
+      new THREE.MeshStandardMaterial({
+        color: isGT ? 0x111827 : isEndurance ? 0x0284c7 : 0xe00600,
+        roughness: 0.4,
+      })
     );
     stripe.position.y = 0.75;
     rescueGroup.add(stripe);
     const beacon = new THREE.Mesh(
       new THREE.BoxGeometry(0.4, 0.16, 0.9),
       new THREE.MeshStandardMaterial({
-        color: 0xff3b30,
-        emissive: 0xff3b30,
+        color: isGT ? 0xf59e0b : 0xff3b30,
+        emissive: isGT ? 0xf59e0b : 0xff3b30,
         emissiveIntensity: 2.2,
       })
     );
@@ -153,7 +290,6 @@ export function PrologueCrash3D() {
     rescueGroup.rotation.y = 0.45;
     scene.add(rescueGroup);
 
-    // Crear 2 figuras de rescate + piloto rescatado
     const makePerson = (suitColor: number, helmetColor: number) => {
       const g = new THREE.Group();
       const torso = new THREE.Mesh(
@@ -171,31 +307,39 @@ export function PrologueCrash3D() {
       return g;
     };
 
-    const marshal1 = makePerson(0xf97316, 0xffffff);
-    const marshal2 = makePerson(0xf97316, 0xffffff);
-    const pilotFigure = makePerson(0xdc2626, 0xfacc15);
+    const marshal1 = makePerson(isGT ? 0xeab308 : 0xf97316, 0xffffff);
+    const marshal2 = makePerson(isGT ? 0xeab308 : 0xf97316, 0xffffff);
+    const pilotFigure = makePerson(isGT ? 0x1d4ed8 : isEndurance ? 0x0284c7 : 0xdc2626, 0xfacc15);
     marshal1.position.set(-3.2, 0, 2.2);
     marshal2.position.set(-3.6, 0, 2.8);
     pilotFigure.position.set(0.2, 0.45, -0.3);
     pilotFigure.visible = false;
     scene.add(marshal1, marshal2, pilotFigure);
 
-    // Pool de partículas de fuego (interior cockpit + motor) y humo negro
+    // Partículas de impacto (llamas en Monoplazas, vapor/chispas/humo denso en GT y 24H)
     const maxParticles = isSw ? 70 : 120;
     const flameGeo = new THREE.DodecahedronGeometry(0.22, 0);
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.9 });
-    const emberMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.85 });
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: isGT ? 0xfacc15 : isEndurance ? 0x38bdf8 : 0xff6b1a,
+      transparent: true,
+      opacity: isGT ? 0.72 : 0.9,
+    });
+    const emberMat = new THREE.MeshBasicMaterial({
+      color: isEndurance ? 0xe0f2fe : 0xfacc15,
+      transparent: true,
+      opacity: 0.85,
+    });
     const smokeMat = new THREE.MeshStandardMaterial({
-      color: 0x1f2229,
+      color: isGT ? 0x64748b : 0x1f2229,
       roughness: 1,
       transparent: true,
-      opacity: 0.68,
+      opacity: isGT ? 0.52 : 0.68,
     });
 
     const particleMeshes: THREE.Mesh[] = [];
     const particleStates: ParticleState[] = [];
     for (let i = 0; i < maxParticles; i++) {
-      const isFlame = i < maxParticles * 0.58;
+      const isFlame = i < maxParticles * (isGT ? 0.28 : 0.58);
       const mat = isFlame ? (i % 3 === 0 ? emberMat : flameMat) : smokeMat;
       const mesh = new THREE.Mesh(flameGeo, mat);
       mesh.visible = false;
@@ -227,14 +371,14 @@ export function PrologueCrash3D() {
         spawnCursor++;
         const st = particleStates[idx];
         st.life = 0.01;
-        st.maxLife = st.isFlame ? 0.55 + Math.random() * 0.5 : 1.3 + Math.random() * 1.1;
+        st.maxLife = st.isFlame ? 0.45 + Math.random() * 0.45 : 1.3 + Math.random() * 1.1;
         st.x = originX + (Math.random() - 0.5) * 0.9;
         st.y = originY + Math.random() * 0.35;
         st.z = originZ + (Math.random() - 0.5) * 0.7;
-        st.vx = (Math.random() - 0.5) * (st.isFlame ? 0.9 : 1.3);
-        st.vy = st.isFlame ? 1.8 + Math.random() * 2.2 : 1.4 + Math.random() * 1.6;
+        st.vx = (Math.random() - 0.5) * (st.isFlame ? 1.4 : 1.3);
+        st.vy = st.isFlame ? 1.6 + Math.random() * 2.0 : 1.3 + Math.random() * 1.4;
         st.vz = (Math.random() - 0.5) * 0.8 + (st.isFlame ? 0 : -0.4);
-        st.scale = st.isFlame ? 0.8 + Math.random() * 1.1 : 1.2 + Math.random() * 1.6;
+        st.scale = st.isFlame ? 0.7 + Math.random() * 0.9 : 1.2 + Math.random() * 1.5;
       }
     };
 
@@ -244,7 +388,6 @@ export function PrologueCrash3D() {
       lastTime = now;
       elapsed += dt;
 
-      // 0..1.35s: coche derrapa e impacta contra el muro de neumáticos
       if (elapsed < 1.35) {
         const p = elapsed / 1.35;
         const ease = 1 - Math.pow(1 - p, 2);
@@ -255,21 +398,22 @@ export function PrologueCrash3D() {
         carGroup.position.x = 0.35 + (elapsed < 1.6 ? Math.sin(elapsed * 65) * 0.07 : 0);
         carGroup.position.z = -0.85;
         carGroup.rotation.y = Math.PI * 0.14;
-        carGroup.rotation.z = 0.08; // chasis inclinado tras impacto
+        carGroup.rotation.z = isGT ? 0.11 : 0.08;
       }
 
-      // Fuegos internos del cockpit + cubierta motor ardiendo desde el impacto
       if (elapsed >= 1.1) {
-        const cockpitFireX = carGroup.position.x + 0.15;
-        const cockpitFireZ = carGroup.position.z + 0.15;
-        spawnBurst(cockpitFireX, 0.55, cockpitFireZ, isSw ? 3 : 5);
-        fireLight.intensity = 6.5 + Math.sin(elapsed * 22) * 2.6 + Math.cos(elapsed * 37) * 1.4;
-        fireLight.position.set(cockpitFireX, 1.4, cockpitFireZ);
+        const fx = carGroup.position.x + 0.15;
+        const fz = carGroup.position.z + 0.15;
+        spawnBurst(fx, 0.55, fz, isSw ? 3 : 5);
+        incidentLight.intensity =
+          (isGT ? 3.5 : isEndurance ? 4.2 : 6.5) +
+          Math.sin(elapsed * 22) * 2.1 +
+          Math.cos(elapsed * 37) * 1.1;
+        incidentLight.position.set(fx, 1.4, fz);
       } else {
-        fireLight.intensity = 0;
+        incidentLight.intensity = 0;
       }
 
-      // Equipo de rescate acercándose y evacuando al piloto
       if (elapsed >= 1.6 && elapsed < 3.4) {
         const rp = (elapsed - 1.6) / 1.8;
         marshal1.position.x = THREE.MathUtils.lerp(-3.2, -0.35, rp);
@@ -288,12 +432,29 @@ export function PrologueCrash3D() {
         marshal2.position.z = THREE.MathUtils.lerp(0.2, 2.9, ep);
       }
 
-      // Sirenas de rescate alternando
       const sirenFlash = Math.sin(elapsed * 14) > 0;
       rescueRedLight.intensity = sirenFlash ? 4.5 : 0.4;
       rescueBlueLight.intensity = sirenFlash ? 0.4 : 4.5;
 
-      // Actualizar partículas
+      if (rainLines && rainPositions && rainSeeds) {
+        for (let i = 0; i < RAIN_COUNT; i++) {
+          const base = i * 4;
+          let ry = rainSeeds[base + 1] - rainSeeds[base + 3] * dt;
+          if (ry < 0) ry += 14;
+          rainSeeds[base + 1] = ry;
+          const rx = rainSeeds[base];
+          const rz = rainSeeds[base + 2];
+          const vb = i * 6;
+          rainPositions[vb] = rx;
+          rainPositions[vb + 1] = ry + 0.7;
+          rainPositions[vb + 2] = rz + 0.1;
+          rainPositions[vb + 3] = rx - 0.08;
+          rainPositions[vb + 4] = Math.max(0.02, ry);
+          rainPositions[vb + 5] = rz;
+        }
+        (rainLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      }
+
       for (let i = 0; i < maxParticles; i++) {
         const st = particleStates[i];
         const m = particleMeshes[i];
@@ -319,7 +480,6 @@ export function PrologueCrash3D() {
         m.scale.setScalar(Math.max(0.05, s));
       }
 
-      // Paneo cinematográfico suave de cámara alrededor del rescate
       const camX = THREE.MathUtils.damp(camera.position.x, elapsed < 2 ? 6.2 : 4.8, 2.4, dt);
       const camY = THREE.MathUtils.damp(camera.position.y, elapsed < 2 ? 3.2 : 4.4, 2.4, dt);
       const camZ = THREE.MathUtils.damp(camera.position.z, elapsed < 2 ? 7.8 : 9.4, 2.4, dt);
@@ -354,7 +514,7 @@ export function PrologueCrash3D() {
         container.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [discipline]);
 
   return <div ref={containerRef} className="w-full h-[380px] sm:h-[460px] bg-[#07080d]" />;
 }

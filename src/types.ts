@@ -63,6 +63,7 @@ export interface HiredDriver extends MarketDriver {
   contractTotalRaces: number;
   seasonGoalBonusM: number;
   importance: DriverImportance;
+  practiceXpPct?: number; // 0-99 hacia +1 POT
 }
 
 export type StaffRole = 'race_engineer' | 'tech_engineer' | 'strategist';
@@ -228,6 +229,12 @@ export interface PracticeSessionReport {
   params: PracticeParamFeedback[];
   engineerNote: string;
   timesheet?: SessionTimesheetRow[];
+  testedDriverIds?: string[];
+  testedDriverLabel?: string;
+  simulatorXpGainPct?: number;
+  simulatorLeveledUp?: boolean;
+  driverXpGainPct?: number;
+  potentialLeveledNames?: string[];
 }
 
 export interface WeekendState {
@@ -314,6 +321,7 @@ export interface StoryState {
   hqModules: HQModuleState[];
   carParts: CarPartState[];
   simulatorLevel: number;
+  simulatorXpPct?: number;
   tyreBrandName: string | null;
   tyreBrandPriceM: number;
   drivers: HiredDriver[];
@@ -333,6 +341,7 @@ export interface StoryState {
   racesCompleted: number;
   seasonsCompleted: number;
   seasonEndPendingChoice: boolean;
+  completedCategories?: string[];
   objectiveFailStreak?: number;
   badResultStreak?: number;
   driverStandings: StandingsDriverEntry[];

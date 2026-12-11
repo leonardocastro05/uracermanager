@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ASSETS, CIRCUITS_CALENDAR, DISCIPLINES_CONFIG } from '../data/gameData';
 import { useGame } from '../context/GameContext';
-import { CarLivery } from '../types';
+import { CarLivery, DisciplineId } from '../types';
 import { CircuitTrack2D, TrackCarMarker } from './CircuitTrack2D';
 import { PrologueCrash3D } from './PrologueCrash3D';
 import type { CameraMode3D, RaceCar3DInput } from './RaceTrack3D';
@@ -11,16 +11,8 @@ const RaceTrack3D = lazy(() =>
 );
 
 type PrologueStage = 'race_80s' | 'safety_car_black' | 'crash_animation' | 'jump_2026';
-type CompoundId = 'S' | 'M' | 'H';
+type CompoundId = 'S' | 'M' | 'H' | 'W';
 type PaceMode = 'conservar' | 'normal' | 'empujar';
-
-const PROLOGUE_1986_LIVERY: CarLivery = {
-  primaryColor: '#d90400',
-  secondaryColor: '#14141c',
-  accentColor: '#ffdd50',
-  number: '27',
-  finish: 'brillo',
-};
 
 const COMPOUND_META: Record<
   CompoundId,
@@ -29,6 +21,168 @@ const COMPOUND_META: Record<
   S: { label: 'BLANDO', color: '#ef4444', textColor: '#ffffff', paceBonus: 0.02, wearPerLap: 9.0 },
   M: { label: 'MEDIO', color: '#f59e0b', textColor: '#0f172a', paceBonus: 0.008, wearPerLap: 6.0 },
   H: { label: 'DURO', color: '#e2e8f0', textColor: '#0f172a', paceBonus: -0.005, wearPerLap: 4.0 },
+  W: { label: 'LLUVIA', color: '#0ea5e9', textColor: '#ffffff', paceBonus: 0.015, wearPerLap: 3.6 },
+};
+
+interface PrologueProfile {
+  circuitId: string;
+  eraTag: string;
+  shortTag: string;
+  yearLabel: string;
+  trackLabel: string;
+  weather: 'soleado' | 'nublado' | 'lluvia';
+  nightFactor: number;
+  livery: CarLivery;
+  blackHeader: string;
+  blackTitle: string;
+  blackSub: string;
+  redFlagBadge: string;
+  redFlagTitle: string;
+  camStatusActive: string;
+  camStatusDone: string;
+  subStage1: string;
+  subStage2: string;
+  subStage3: string;
+  jumpLabel: string;
+  jumpBody: string;
+  rivals: { name: string; num: string; color: string; skill: number; dist: number }[];
+  defaultCompound: CompoundId;
+  allowedCompounds: CompoundId[];
+}
+
+const PROLOGUE_PROFILES: Record<DisciplineId, PrologueProfile> = {
+  monoplazas: {
+    circuitId: 'italia',
+    eraTag: 'PRÓLOGO · ITALIA 1986',
+    shortTag: 'ITALIA 86',
+    yearLabel: '1986',
+    trackLabel: 'Trazado Clásico de Velocidad',
+    weather: 'soleado',
+    nightFactor: 0,
+    livery: {
+      primaryColor: '#d90400',
+      secondaryColor: '#14141c',
+      accentColor: '#ffdd50',
+      number: '27',
+      finish: 'brillo',
+    },
+    blackHeader: 'ITALIA 1986 · BANDERA AMARILLA TOTAL',
+    blackTitle: 'SAFETY CAR',
+    blackSub: 'FALLO CRÍTICO REPORTADO EN CURVA PARABÓLICA...',
+    redFlagBadge: 'BANDERA ROJA · ITALIA 1986',
+    redFlagTitle: 'INCIDENTE E INCENDIO EN PARABÓLICA',
+    camStatusActive: 'FUEGO ACTIVO EN COCKPIT',
+    camStatusDone: 'PILOTO EVACUADO',
+    subStage1:
+      '¡Fallo súbito de suspensión trasera al entrar en la Parabólica! El coche pierde el control hacia el muro...',
+    subStage2:
+      '¡IMPACTO BRUTAL CONTRA LAS PROTECCIONES! El interior del cockpit y el motor estallan en llamas.',
+    subStage3:
+      'El fuego devora el monoplaza #27 mientras el equipo de rescate interviene entre las llamas y extrae al piloto con vida.',
+    jumpLabel: 'ITALIA 1986 → PADDOCK 2026',
+    jumpBody:
+      'Aquel incendio puso fin a tu etapa al volante, pero 40 años después una nueva notificación acaba de iluminar tu tablet oficial en Monoplazas...',
+    rivals: [
+      { name: 'Prost', num: '1', color: '#f8fafc', skill: 90, dist: 1.18 },
+      { name: 'Senna', num: '12', color: '#111827', skill: 92, dist: 1.15 },
+      { name: 'Piquet', num: '6', color: '#facc15', skill: 89, dist: 1.11 },
+      { name: 'Mansell', num: '5', color: '#2563eb', skill: 88, dist: 1.07 },
+      { name: 'Alboreto', num: '28', color: '#b91c1c', skill: 85, dist: 1.01 },
+      { name: 'Berger', num: '20', color: '#10b981', skill: 84, dist: 0.96 },
+      { name: 'Rosberg', num: '2', color: '#cbd5e1', skill: 83, dist: 0.92 },
+      { name: 'Patrese', num: '7', color: '#0284c7', skill: 81, dist: 0.88 },
+    ],
+    defaultCompound: 'S',
+    allowedCompounds: ['S', 'M', 'H'],
+  },
+  gt: {
+    circuitId: 'alemania_estadio',
+    eraTag: 'PRÓLOGO · ALEMANIA 1994',
+    shortTag: 'ALEMANIA 94',
+    yearLabel: '1994',
+    trackLabel: 'Copa Clásica Turismos · Lluvia',
+    weather: 'lluvia',
+    nightFactor: 0,
+    livery: {
+      primaryColor: '#1d4ed8',
+      secondaryColor: '#f8fafc',
+      accentColor: '#facc15',
+      number: '94',
+      finish: 'brillo',
+    },
+    blackHeader: 'ALEMANIA 1994 · DILUVIO EN PISTA',
+    blackTitle: 'BANDERA ROJA GT',
+    blackSub: 'AQUAPLANING MÚLTIPLE EN EL ARCO DEL ESTADIO...',
+    redFlagBadge: 'BANDERA ROJA GT · ALEMANIA 1994',
+    redFlagTitle: 'AQUAPLANING BAJO TORMENTA · TURISMO #94',
+    camStatusActive: 'ASISTENCIA GT EN CAMINO',
+    camStatusDone: 'PILOTO RESCATADO DEL TURISMO',
+    subStage1:
+      '¡La tormenta inunda la trazada! El Turismo #94 pierde adherencia total sobre un charco en plena frenada...',
+    subStage2:
+      '¡IMPACTO LATERAL CONTRA LAS BARRERAS! Las asistencias y el coche de rescate salen bajo la lluvia.',
+    subStage3:
+      'Los comisarios abren la puerta del turismo accidentado y ponen a salvo al piloto entre la densa cortina de agua.',
+    jumpLabel: 'ALEMANIA 1994 → BOXES GT 2026',
+    jumpBody:
+      'Aquel golpe bajo el diluvio cerró tu ciclo al volante, pero en 2026 recibes una oferta urgente para dirigir tu propio equipo de GT & Turismos.',
+    rivals: [
+      { name: 'Larini', num: '8', color: '#dc2626', skill: 90, dist: 1.18 },
+      { name: 'Ludwig', num: '1', color: '#111827', skill: 91, dist: 1.15 },
+      { name: 'Schneider', num: '14', color: '#cbd5e1', skill: 89, dist: 1.11 },
+      { name: 'Nannini', num: '7', color: '#b91c1c', skill: 88, dist: 1.07 },
+      { name: 'Cecotto', num: '4', color: '#f8fafc', skill: 86, dist: 1.01 },
+      { name: 'Winkelhock', num: '9', color: '#2563eb', skill: 84, dist: 0.96 },
+      { name: 'Soper', num: '15', color: '#0284c7', skill: 83, dist: 0.92 },
+      { name: 'Asch', num: '18', color: '#facc15', skill: 81, dist: 0.88 },
+    ],
+    defaultCompound: 'W',
+    allowedCompounds: ['H', 'W'],
+  },
+  resistencia: {
+    circuitId: 'francia_24h',
+    eraTag: 'PRÓLOGO · 24H 1999',
+    shortTag: '24H · 1999',
+    yearLabel: '1999',
+    trackLabel: 'Clásico Nocturno de Resistencia',
+    weather: 'nublado',
+    nightFactor: 1,
+    livery: {
+      primaryColor: '#e2e8f0',
+      secondaryColor: '#0f172a',
+      accentColor: '#00f7ff',
+      number: '99',
+      finish: 'brillo',
+    },
+    blackHeader: '24H DE FRANCIA 1999 · SESIÓN NOCTURNA',
+    blackTitle: 'INCIDENTE 24H',
+    blackSub: 'PÉRDIDA DE CARGA AERODINÁMICA EN RECTA DE MADRUGADA...',
+    redFlagBadge: 'SAFETY CAR NOCTURNO · 24H 1999',
+    redFlagTitle: 'SALIDA DE PISTA A ALTA VELOCIDAD · PROTOTIPO #99',
+    camStatusActive: 'RESCATE NOCTURNO EN SECTOR 2',
+    camStatusDone: 'PILOTO EXTRAÍDO DEL PROTOTIPO',
+    subStage1:
+      '03:40 de la madrugada: el prototipo #99 despega levemente en el rasante de la recta larga bajo los focos...',
+    subStage2:
+      '¡COLISIÓN CONTRA LAS PROTECCIONES EN LA CHICANE! El equipo médico acude de inmediato en la oscuridad.',
+    subStage3:
+      'Los comisarios iluminan la cabina cerrada del prototipo y extraen ileso al piloto tras el impacto.',
+    jumpLabel: 'FRANCIA 1999 → MURO 24H 2026',
+    jumpBody:
+      'La noche de 1999 te apartó del cockpit, pero hoy en 2026 una escudería histórica de Resistencia reclama tu liderazgo desde el muro.',
+    rivals: [
+      { name: 'Kristensen', num: '17', color: '#111827', skill: 92, dist: 1.18 },
+      { name: 'Brundle', num: '2', color: '#dc2626', skill: 90, dist: 1.15 },
+      { name: 'Pirro', num: '8', color: '#cbd5e1', skill: 89, dist: 1.11 },
+      { name: 'Alboreto', num: '7', color: '#94a3b8', skill: 88, dist: 1.07 },
+      { name: 'Dalmas', num: '15', color: '#2563eb', skill: 86, dist: 1.01 },
+      { name: 'Soper', num: '16', color: '#f8fafc', skill: 84, dist: 0.96 },
+      { name: 'Martini', num: '10', color: '#10b981', skill: 83, dist: 0.92 },
+      { name: 'Katayama', num: '3', color: '#b91c1c', skill: 81, dist: 0.88 },
+    ],
+    defaultCompound: 'M',
+    allowedCompounds: ['S', 'M', 'H'],
+  },
 };
 
 interface RetroCar {
@@ -55,19 +209,8 @@ interface RetroCar {
   position: number;
 }
 
-function buildRetro1986Grid(): RetroCar[] {
-  const rivals = [
-    { name: 'Prost', num: '1', color: '#f8fafc', skill: 90, dist: 1.18 },
-    { name: 'Senna', num: '12', color: '#111827', skill: 92, dist: 1.15 },
-    { name: 'Piquet', num: '6', color: '#facc15', skill: 89, dist: 1.11 },
-    { name: 'Mansell', num: '5', color: '#2563eb', skill: 88, dist: 1.07 },
-    { name: 'Alboreto', num: '28', color: '#b91c1c', skill: 85, dist: 1.01 },
-    { name: 'Berger', num: '20', color: '#10b981', skill: 84, dist: 0.96 },
-    { name: 'Rosberg', num: '2', color: '#cbd5e1', skill: 83, dist: 0.92 },
-    { name: 'Patrese', num: '7', color: '#0284c7', skill: 81, dist: 0.88 },
-  ];
-
-  const list: RetroCar[] = rivals.map((r, i) => ({
+function buildRetroGrid(profile: PrologueProfile): RetroCar[] {
+  const list: RetroCar[] = profile.rivals.map((r, i) => ({
     id: `r86-${i}`,
     shortName: r.name,
     color: r.color,
@@ -76,8 +219,13 @@ function buildRetro1986Grid(): RetroCar[] {
     number: r.num,
     totalDist: r.dist,
     baseSkill: r.skill,
-    compound: i % 2 === 0 ? 'S' : 'M',
-    nextCompound: 'M',
+    compound:
+      profile.weather === 'lluvia'
+        ? 'W'
+        : i % 2 === 0
+          ? profile.allowedCompounds[0]
+          : profile.allowedCompounds[Math.min(1, profile.allowedCompounds.length - 1)],
+    nextCompound: profile.defaultCompound,
     tyreWear: 88 - i * 2,
     condition: 96,
     paceMode: 'normal',
@@ -93,15 +241,15 @@ function buildRetro1986Grid(): RetroCar[] {
   list.push({
     id: 'p1',
     isPlayer: true,
-    shortName: 'TÚ (1986)',
-    color: PROLOGUE_1986_LIVERY.primaryColor,
-    secondary: PROLOGUE_1986_LIVERY.secondaryColor,
-    accent: PROLOGUE_1986_LIVERY.accentColor,
-    number: '27',
+    shortName: `TÚ (${profile.yearLabel})`,
+    color: profile.livery.primaryColor,
+    secondary: profile.livery.secondaryColor,
+    accent: profile.livery.accentColor,
+    number: profile.livery.number,
     totalDist: 1.09,
     baseSkill: 88,
-    compound: 'S',
-    nextCompound: 'M',
+    compound: profile.defaultCompound,
+    nextCompound: profile.defaultCompound,
     tyreWear: 90,
     condition: 96,
     paceMode: 'normal',
@@ -123,8 +271,10 @@ function buildRetro1986Grid(): RetroCar[] {
 
 export function Prologue1986Screen() {
   const { open2026TabletOffer, setView, selectedDiscipline, account } = useGame();
+  const profile = PROLOGUE_PROFILES[selectedDiscipline] ?? PROLOGUE_PROFILES.monoplazas;
+
   const [stage, setStage] = useState<PrologueStage>('race_80s');
-  const [cars, setCars] = useState<RetroCar[]>(() => buildRetro1986Grid());
+  const [cars, setCars] = useState<RetroCar[]>(() => buildRetroGrid(profile));
   const [speedMult, setSpeedMult] = useState<1 | 2 | 4>(1);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [camMode, setCamMode] = useState<CameraMode3D>('satelite');
@@ -134,10 +284,13 @@ export function Prologue1986Screen() {
   const speedRef = useRef(speedMult);
   speedRef.current = speedMult;
 
-  const monzaCircuit = CIRCUITS_CALENDAR[0];
+  const prologueCircuit = useMemo(
+    () => CIRCUITS_CALENDAR.find((c) => c.id === profile.circuitId) ?? CIRCUITS_CALENDAR[0],
+    [profile.circuitId]
+  );
   const disciplineInfo = DISCIPLINES_CONFIG[selectedDiscipline];
 
-  // Bucle de carrera real de 1986 con interfaz moderna (hasta los ~36s -> Safety Car)
+  // Bucle de carrera prólogo (hasta los ~35s -> Incidente)
   useEffect(() => {
     if (stage !== 'race_80s') return;
     const baseLapRate = 0.145;
@@ -186,7 +339,8 @@ export function Prologue1986Screen() {
             car.paceMode === 'empujar' ? 0.016 : car.paceMode === 'conservar' ? -0.012 : 0;
           const boostBonus = car.isPlayer && car.batteryActive && car.batteryCharge > 3 ? 0.02 : 0;
 
-          const lapInc = baseLapRate * (1 + skillFactor + comp.paceBonus + paceBonus + boostBonus) * dtSim;
+          const lapInc =
+            baseLapRate * (1 + skillFactor + comp.paceBonus + paceBonus + boostBonus) * dtSim;
           car.totalDist += lapInc;
           car.tyreWear = Math.max(12, car.tyreWear - lapInc * comp.wearPerLap);
           car.condition = Math.max(40, car.condition - lapInc * 1.1);
@@ -203,14 +357,14 @@ export function Prologue1986Screen() {
     return () => clearInterval(timer);
   }, [stage]);
 
-  // Disparar Safety Car automático tras ~35s de prólogo
+  // Disparar Incidente automático tras ~35s de prólogo
   useEffect(() => {
     if (stage === 'race_80s' && elapsedSec >= 35) {
       setStage('safety_car_black');
     }
   }, [stage, elapsedSec]);
 
-  // Secuencia: Negro "SAFETY CAR" (2.0s) -> Animación 3D Accidente + Incendio + Rescate (6.4s) -> Salto a 2026 (2.2s) -> Tablet Lockscreen
+  // Secuencia: Negro -> Animación 3D Accidente & Rescate (6.5s) -> Salto a 2026 (2.2s) -> Tablet Lockscreen
   useEffect(() => {
     if (stage === 'safety_car_black') {
       const t = window.setTimeout(() => {
@@ -280,7 +434,7 @@ export function Prologue1986Screen() {
         isPlayer: Boolean(c.isPlayer),
         inPit: c.inPit,
         glow: Boolean(c.isPlayer),
-        label: c.isPlayer ? `${c.position}·TÚ #27` : undefined,
+        label: c.isPlayer ? `${c.position}·TÚ #${c.number}` : undefined,
       })),
     [cars]
   );
@@ -292,16 +446,38 @@ export function Prologue1986Screen() {
   if (stage === 'safety_car_black') {
     return (
       <div className="min-h-screen bg-black flex flex-col items-center justify-center p-6 text-center select-none">
-        <div className="border-2 border-amber-400 bg-amber-500/10 px-10 py-6 space-y-2 shadow-[0_0_50px_rgba(245,158,11,0.3)]">
-          <span className="font-label-caps text-xs tracking-[4px] text-amber-300 block">
-            MONZA 1986 · BANDERA AMARILLA TOTAL
+        <div
+          className={`border-2 px-10 py-6 space-y-2 ${
+            selectedDiscipline === 'gt'
+              ? 'border-red-500 bg-red-600/15 shadow-[0_0_50px_rgba(239,68,68,0.35)]'
+              : selectedDiscipline === 'resistencia'
+                ? 'border-cyan-400 bg-cyan-500/10 shadow-[0_0_50px_rgba(6,182,212,0.3)]'
+                : 'border-amber-400 bg-amber-500/10 shadow-[0_0_50px_rgba(245,158,11,0.3)]'
+          }`}
+        >
+          <span
+            className={`font-label-caps text-xs tracking-[4px] block ${
+              selectedDiscipline === 'gt'
+                ? 'text-red-300'
+                : selectedDiscipline === 'resistencia'
+                  ? 'text-cyan-300'
+                  : 'text-amber-300'
+            }`}
+          >
+            {profile.blackHeader}
           </span>
-          <h1 className="font-display-lg text-4xl sm:text-6xl text-amber-400 tracking-[6px]">
-            SAFETY CAR
+          <h1
+            className={`font-display-lg text-4xl sm:text-6xl tracking-[6px] ${
+              selectedDiscipline === 'gt'
+                ? 'text-red-400'
+                : selectedDiscipline === 'resistencia'
+                  ? 'text-cyan-300'
+                  : 'text-amber-400'
+            }`}
+          >
+            {profile.blackTitle}
           </h1>
-          <p className="font-data-mono text-xs text-white/70">
-            FALLO CRÍTICO REPORTADO EN CURVA PARABÓLICA...
-          </p>
+          <p className="font-data-mono text-xs text-white/70">{profile.blackSub}</p>
         </div>
       </div>
     );
@@ -310,21 +486,19 @@ export function Prologue1986Screen() {
   if (stage === 'crash_animation') {
     const rescueSubtitle =
       crashStageSec < 1.5
-        ? '¡Fallo súbito de suspensión trasera al entrar en la Parabólica! El coche pierde el control hacia el muro...'
+        ? profile.subStage1
         : crashStageSec < 3.6
-          ? '¡IMPACTO BRUTAL CONTRA LAS PROTECCIONES! El interior del cockpit y el motor estallan en llamas.'
-          : 'El fuego devora el monoplaza #27 mientras el equipo de rescate interviene entre las llamas y extrae al piloto con vida.';
+          ? profile.subStage2
+          : profile.subStage3;
 
     return (
       <div className="min-h-screen bg-[#05060a] text-white flex flex-col justify-between p-4 sm:p-8">
         <div className="max-w-[1200px] w-full mx-auto flex items-center justify-between border-b border-red-500/40 pb-3">
           <div className="flex items-center gap-3">
             <span className="px-3 py-1 bg-red-600 text-white font-label-caps text-[10px]">
-              BANDERA ROJA · MONZA 1986
+              {profile.redFlagBadge}
             </span>
-            <span className="font-headline-md text-sm text-red-300">
-              INCIDENTE E INCENDIO EN PARABÓLICA
-            </span>
+            <span className="font-headline-md text-sm text-red-300">{profile.redFlagTitle}</span>
           </div>
           <button
             type="button"
@@ -337,9 +511,10 @@ export function Prologue1986Screen() {
 
         <div className="max-w-[1200px] w-full mx-auto my-auto space-y-4 py-4">
           <div className="relative border border-red-500/50 overflow-hidden shadow-[0_0_50px_rgba(224,6,0,0.28)]">
-            <PrologueCrash3D />
+            <PrologueCrash3D discipline={selectedDiscipline} />
             <div className="absolute top-3 left-3 bg-black/80 border border-red-500/50 px-3 py-1.5 font-data-mono text-[11px] text-red-300">
-              CÁMARA DE RESCATE · SECTOR 3 · {crashStageSec < 3.5 ? 'FUEGO ACTIVO EN COCKPIT' : 'PILOTO EVACUADO'}
+              CÁMARA DE RESCATE · SECTOR 3 ·{' '}
+              {crashStageSec < 3.5 ? profile.camStatusActive : profile.camStatusDone}
             </div>
           </div>
 
@@ -363,12 +538,11 @@ export function Prologue1986Screen() {
     return (
       <div className="min-h-screen bg-black flex flex-col items-center justify-center p-8 text-center space-y-5">
         <span className="font-label-caps text-xs tracking-[5px] text-primary-fixed-dim">
-          MONZA 1986 → PADDOCK 2026
+          {profile.jumpLabel}
         </span>
         <h1 className="font-display-lg text-5xl sm:text-7xl text-white">AÑO 2026</h1>
         <p className="text-base text-on-surface-variant max-w-xl leading-relaxed">
-          Aquel incendio puso fin a tu etapa al volante, pero 40 años después una nueva notificación
-          acaba de iluminar tu tablet oficial en {disciplineInfo.title}...
+          {profile.jumpBody}
         </p>
         <button
           type="button"
@@ -381,7 +555,6 @@ export function Prologue1986Screen() {
     );
   }
 
-  // ETAPA 1: CARRERA DEL 86 CON LA INTERFAZ ACTUAL DE CARRERA (BOXES, BATERÍA/TURBO, RITMO, 3D SATÉLITE)
   const comp = COMPOUND_META[playerCar.compound];
   const paceIdx = playerCar.paceMode === 'conservar' ? 0 : playerCar.paceMode === 'normal' ? 1 : 2;
 
@@ -390,10 +563,11 @@ export function Prologue1986Screen() {
       <header className="h-14 border-b border-outline-variant/35 px-4 sm:px-6 flex items-center justify-between bg-[#0d1220]">
         <div className="flex items-center gap-3 min-w-0">
           <span className="bg-secondary-container text-on-secondary-container px-2.5 py-0.5 font-label-caps text-[10px] shrink-0">
-            PRÓLOGO · MONZA 1986
+            {profile.eraTag}
           </span>
           <span className="font-headline-md text-xs sm:text-sm text-primary truncate">
-            {account.teamName || 'Monoplaza #27'} · {disciplineInfo.title} · Trazado Histórico
+            {account.teamName || `Dorsal #${profile.livery.number}`} · {disciplineInfo.title} ·{' '}
+            {profile.trackLabel}
           </span>
         </div>
 
@@ -403,7 +577,7 @@ export function Prologue1986Screen() {
             onClick={() => setStage('safety_car_black')}
             className="px-3 py-1.5 bg-amber-500/20 border border-amber-400 text-amber-300 font-label-caps text-[10px] hover:bg-amber-500/30 cursor-pointer whitespace-nowrap"
           >
-            SALTAR AL SAFETY CAR →
+            SALTAR AL INCIDENTE →
           </button>
           <button
             type="button"
@@ -416,19 +590,22 @@ export function Prologue1986Screen() {
       </header>
 
       <div className="relative flex-1 w-full bg-[#070913] overflow-hidden">
-        {/* Vista 3D Satélite / 2D idéntica a LiveRaceView */}
         <div className="w-full h-[640px] lg:h-[calc(100vh-56px)] relative">
           {viewMode === '3d' ? (
             <Suspense
               fallback={
                 <div className="w-full h-full flex items-center justify-center font-label-caps text-xs text-primary-fixed-dim">
-                  CARGANDO MONZA 1986 EN 3D SATÉLITE...
+                  CARGANDO PRÓLOGO {profile.yearLabel} EN 3D SATÉLITE...
                 </div>
               }
             >
               <RaceTrack3D
-                circuit={monzaCircuit}
-                playerLivery={PROLOGUE_1986_LIVERY}
+                circuit={prologueCircuit}
+                discipline={selectedDiscipline}
+                seriesTierIndex={0}
+                weather={profile.weather}
+                enduranceNightFactor={profile.nightFactor}
+                playerLivery={profile.livery}
                 playerProgress={((playerCar.totalDist % 1) + 1) % 1}
                 rivalProgress={((cars[0].totalDist % 1) + 1) % 1}
                 drsActive={playerCar.batteryActive}
@@ -445,7 +622,7 @@ export function Prologue1986Screen() {
           ) : (
             <div className="w-full h-full bg-[#090d17] flex items-center justify-center p-4 lg:px-[280px]">
               <CircuitTrack2D
-                circuit={monzaCircuit}
+                circuit={prologueCircuit}
                 cars={cars2D}
                 showDetails
                 className="w-full max-w-4xl h-auto"
@@ -454,11 +631,13 @@ export function Prologue1986Screen() {
           )}
         </div>
 
-        {/* Torre de clasificación izquierda 1986 */}
+        {/* Torre de clasificación izquierda */}
         <aside className="absolute top-3 left-3 z-20 w-[238px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col">
           <div className="grid grid-cols-2 border-b border-outline-variant/40 text-center bg-[#141b2d]">
             <div className="py-2 px-2 border-r border-outline-variant/30">
-              <span className="font-headline-md text-[11px] text-white block">MONZA 86</span>
+              <span className="font-headline-md text-[11px] text-white block">
+                {profile.shortTag}
+              </span>
               <span className="font-data-mono text-[10px] text-primary-fixed-dim tabular-nums">
                 Vuelta {leaderLap}/8
               </span>
@@ -502,13 +681,13 @@ export function Prologue1986Screen() {
           </div>
         </aside>
 
-        {/* Tarjeta derecha de control de piloto (Boxes, Batería/Turbo, Compuestos, Ritmo) */}
+        {/* Tarjeta derecha de control */}
         <aside className="mt-3 md:mt-0 md:absolute md:top-3 md:right-3 z-20 w-full md:w-[272px] px-3 md:px-0 pb-20 md:pb-0">
           <div className="bg-[#101524]/95 border border-primary-fixed-dim p-3.5 space-y-3 shadow-2xl">
             <div className="flex items-center gap-2.5">
               <img
                 src={ASSETS.driverMarcus}
-                alt="Piloto 1986"
+                alt="Piloto Prólogo"
                 className="w-10 h-10 object-cover border border-outline-variant/60 shrink-0"
               />
               <div className="min-w-0 flex-1">
@@ -560,7 +739,6 @@ export function Prologue1986Screen() {
               </span>
             </div>
 
-            {/* Ritmo + Batería */}
             <div className="grid grid-cols-12 gap-1.5 items-center">
               <div className="col-span-7 bg-[#090d18] border border-outline-variant/30 p-1.5">
                 <div className="flex items-center justify-between text-[9px] mb-1">
@@ -620,15 +798,14 @@ export function Prologue1986Screen() {
               >
                 <span className="material-symbols-outlined text-lg leading-none">bolt</span>
                 <span className="font-data-mono text-[9px] font-bold mt-0.5 tabular-nums">
-                  BATERÍA {Math.round(playerCar.batteryCharge)}%
+                  {selectedDiscipline === 'monoplazas' ? 'TURBO' : 'PUSH'} {Math.round(playerCar.batteryCharge)}%
                 </span>
               </button>
             </div>
 
-            {/* Selector de goma + Botón BOXES */}
             <div className="flex items-center gap-1.5">
               <div className="flex border border-outline-variant/40 bg-[#090d18]">
-                {(['S', 'M', 'H'] as CompoundId[]).map((cmp) => (
+                {profile.allowedCompounds.map((cmp) => (
                   <button
                     key={cmp}
                     type="button"

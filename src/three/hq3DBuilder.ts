@@ -471,6 +471,7 @@ export function buildHQ3DCampus(options: {
   teamName?: string;
   livery?: CarLivery;
   discipline?: DisciplineId;
+  seriesTierIndex?: number;
   tyresUnlocked: boolean;
   avgPartHealth: number;
   maxAnisotropy?: number;
@@ -748,7 +749,11 @@ export function buildHQ3DCampus(options: {
   canopyRoof.position.y = 2.45;
   showPlinth.add(canopyRoof);
 
-  const showCar = buildVehicleByDiscipline(options.discipline ?? 'monoplazas', livery);
+  const showCar = buildVehicleByDiscipline(
+    options.discipline ?? 'monoplazas',
+    livery,
+    options.seriesTierIndex ?? 2
+  );
   showCar.group.scale.setScalar(0.76);
   showCar.group.position.set(0, 0.24, 0);
   showCar.group.rotation.y = Math.PI * 0.25;

@@ -45,6 +45,9 @@ export function CarCustomizer3D() {
   const [previewDiscipline, setPreviewDiscipline] = useState<DisciplineId>(
     customizerReturnTarget === 'story_pc' && story ? story.discipline : 'monoplazas'
   );
+  const [gtTierIndex, setGtTierIndex] = useState<number>(
+    customizerReturnTarget === 'story_pc' && story?.discipline === 'gt' ? story.seriesTierIndex : 2
+  );
   const [glbRecord, setGlbRecord] = useState<StoredGlbRecord | null>(null);
   const [glbLoading, setGlbLoading] = useState(false);
   const [webglError, setWebglError] = useState(false);
@@ -61,7 +64,8 @@ export function CarCustomizer3D() {
     syncCarModel: (
       livery: typeof activeLivery,
       rec: StoredGlbRecord | null,
-      discipline: DisciplineId
+      discipline: DisciplineId,
+      tierIdx: number
     ) => void;
   } | null>(null);
 
@@ -71,6 +75,8 @@ export function CarCustomizer3D() {
   glbRef.current = glbRecord;
   const discRef = useRef(previewDiscipline);
   discRef.current = previewDiscipline;
+  const gtTierRef = useRef(gtTierIndex);
+  gtTierRef.current = gtTierIndex;
 
   // Cargar modelo .glb guardado al entrar
   useEffect(() => {
@@ -78,17 +84,22 @@ export function CarCustomizer3D() {
     loadCustomCarGlb().then((rec) => {
       if (!active || !rec) return;
       setGlbRecord(rec);
-      sceneApiRef.current?.syncCarModel(liveryRef.current, rec, discRef.current);
+      sceneApiRef.current?.syncCarModel(
+        liveryRef.current,
+        rec,
+        discRef.current,
+        gtTierRef.current
+      );
     });
     return () => {
       active = false;
     };
   }, []);
 
-  // Sincronizar cambios de librea o disciplina en caliente sin reconstruir WebGL
+  // Sincronizar cambios de librea, disciplina o categoría GT sin reconstruir WebGL
   useEffect(() => {
-    sceneApiRef.current?.syncCarModel(activeLivery, glbRecord, previewDiscipline);
-  }, [activeLivery, glbRecord, previewDiscipline]);
+    sceneApiRef.current?.syncCarModel(activeLivery, glbRecord, previewDiscipline, gtTierIndex);
+  }, [activeLivery, glbRecord, previewDiscipline, gtTierIndex]);
 
   useEffect(() => {
     sceneApiRef.current?.setAutoSpin(autoRotate);
@@ -219,9 +230,11 @@ export function CarCustomizer3D() {
     scene.add(carSlot);
 
     let currentProcDiscipline: DisciplineId = discRef.current;
+    let currentProcTier = gtTierRef.current;
     let proceduralHandle: ProceduralF1Handle | null = buildVehicleByDiscipline(
       currentProcDiscipline,
-      liveryRef.current
+      liveryRef.current,
+      currentProcTier
     );
     carSlot.add(proceduralHandle.group);
 
@@ -323,7 +336,8 @@ export function CarCustomizer3D() {
     const syncCarModel = async (
       livery: typeof activeLivery,
       rec: StoredGlbRecord | null,
-      discipline: DisciplineId
+      discipline: DisciplineId,
+      tierIdx: number
     ) => {
       if (disposed) return;
       if (!rec || discipline !== 'monoplazas') {
@@ -334,13 +348,18 @@ export function CarCustomizer3D() {
           activeGlbGroup = null;
           lastGlbKey = '';
         }
-        if (!proceduralHandle || currentProcDiscipline !== discipline) {
+        if (
+          !proceduralHandle ||
+          currentProcDiscipline !== discipline ||
+          (discipline === 'gt' && currentProcTier !== tierIdx)
+        ) {
           if (proceduralHandle) {
             carSlot.remove(proceduralHandle.group);
             disposeObject3D(proceduralHandle.group);
           }
           currentProcDiscipline = discipline;
-          proceduralHandle = buildVehicleByDiscipline(discipline, livery);
+          currentProcTier = tierIdx;
+          proceduralHandle = buildVehicleByDiscipline(discipline, livery, tierIdx);
           carSlot.add(proceduralHandle.group);
         } else {
           proceduralHandle.updateLivery(livery);
@@ -401,7 +420,7 @@ export function CarCustomizer3D() {
     };
 
     if (glbRef.current) {
-      syncCarModel(liveryRef.current, glbRef.current, discRef.current);
+      syncCarModel(liveryRef.current, glbRef.current, discRef.current, gtTierRef.current);
     }
 
     if (!isSoftwareGl) {
@@ -643,6 +662,31 @@ export function CarCustomizer3D() {
                   </button>
                 ))}
               </div>
+              {previewDiscipline === 'gt' && (
+                <div className="grid grid-cols-4 gap-1.5 mt-2">
+                  {(
+                    [
+                      { idx: 0, label: 'TURISMO' },
+                      { idx: 1, label: 'GT4' },
+                      { idx: 2, label: 'GT3' },
+                      { idx: 3, label: 'GT2' },
+                    ] as const
+                  ).map((gt) => (
+                    <button
+                      key={gt.idx}
+                      type="button"
+                      onClick={() => setGtTierIndex(gt.idx)}
+                      className={`py-1.5 px-1 font-label-caps text-[9px] border cursor-pointer ${
+                        gtTierIndex === gt.idx
+                          ? 'border-secondary bg-secondary/20 text-secondary'
+                          : 'border-outline-variant/35 text-on-surface-variant hover:text-white'
+                      }`}
+                    >
+                      {gt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             {/* Bloque Importar GLB personal */}
             <div className="p-4 bg-surface-container-lowest border border-primary-fixed-dim/35 space-y-3">
