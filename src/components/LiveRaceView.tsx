@@ -2685,11 +2685,7 @@ export function LiveRaceView({
       <div className={fullscreen ? 'w-full h-[38vh] min-h-[220px] md:h-full relative shrink-0' : 'w-full h-[38vh] min-h-[220px] md:h-[640px] lg:h-[700px] relative shrink-0'}>
         {viewMode === '3d' ? (
           <Suspense
-            fallback={
-              <div className="w-full h-full bg-[#070913] flex items-center justify-center font-label-caps text-xs text-primary-fixed-dim">
-                INICIALIZANDO CÁMARA SATÉLITE 3D...
-              </div>
-            }
+
           >
             <RaceTrack3D
               circuit={circuit}

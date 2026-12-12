@@ -31,11 +31,7 @@ function AppRouter() {
 
       {view === 'auth' && (
         <Suspense
-          fallback={
-            <div className="min-h-screen bg-[#070809] flex items-center justify-center font-data-mono text-xs text-[#d9a441] tracking-widest">
-              INICIALIZANDO INTRO 3D...
-            </div>
-          }
+
         >
           <AuthIntroScreen />
         </Suspense>
