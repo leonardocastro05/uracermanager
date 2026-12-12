@@ -28,6 +28,7 @@ export interface DbUserRow {
   level: number;
   online_wins: number;
   online_races: number;
+  is_admin: number;
   password_salt: string;
   password_hash: string;
   created_at: number;
@@ -43,9 +44,9 @@ export interface DbGameSaveRow {
 }
 
 export const DEFAULT_ONLINE_LIVERY: CarLivery = {
-  primaryColor: '#e00600',
-  secondaryColor: '#12121d',
-  accentColor: '#00f7ff',
+  primaryColor: '#dc2626',
+  secondaryColor: '#12141c',
+  accentColor: '#fbbf24',
   number: '11',
   finish: 'brillo',
 };
@@ -166,6 +167,7 @@ db.exec(`
     level INTEGER NOT NULL DEFAULT 1,
     online_wins INTEGER NOT NULL DEFAULT 0,
     online_races INTEGER NOT NULL DEFAULT 0,
+    is_admin INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
@@ -208,6 +210,11 @@ db.exec(`
     payload_json TEXT NOT NULL
   );
 `);
+
+const userColumns = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+if (!userColumns.some((col) => col.name === 'is_admin')) {
+  db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
+}
 
 function seedInitialSharedWorld(): void {
   const leagueCount = db.prepare('SELECT COUNT(*) as cnt FROM public_leagues').get() as { cnt: number };
@@ -253,13 +260,14 @@ export function toPublicAccount(user: DbUserRow): AccountState {
     level: user.level,
     onlineWins: user.online_wins,
     onlineRaces: user.online_races,
+    isAdmin: Boolean(user.is_admin),
   };
 }
 
 export function getUserByUsernameKey(usernameKey: string): DbUserRow | null {
   const row = db
     .prepare(
-      `SELECT id, username, username_key, team_name, xp, level, online_wins, online_races,
+      `SELECT id, username, username_key, team_name, xp, level, online_wins, online_races, is_admin,
               password_salt, password_hash, created_at, updated_at
        FROM users WHERE username_key = ?`
     )
@@ -270,12 +278,32 @@ export function getUserByUsernameKey(usernameKey: string): DbUserRow | null {
 export function getUserById(userId: string): DbUserRow | null {
   const row = db
     .prepare(
-      `SELECT id, username, username_key, team_name, xp, level, online_wins, online_races,
+      `SELECT id, username, username_key, team_name, xp, level, online_wins, online_races, is_admin,
               password_salt, password_hash, created_at, updated_at
        FROM users WHERE id = ?`
     )
     .get(userId) as DbUserRow | undefined;
   return row ?? null;
+}
+
+export function hasAnyAdmin(): boolean {
+  const row = db.prepare('SELECT COUNT(*) as cnt FROM users WHERE is_admin = 1').get() as {
+    cnt: number;
+  };
+  return row.cnt > 0;
+}
+
+export function promoteUserToAdmin(userId: string): DbUserRow {
+  const now = Date.now();
+  db.prepare(
+    `UPDATE users
+     SET is_admin = 1,
+         level = CASE WHEN level < 15 THEN 15 ELSE level END,
+         xp = CASE WHEN xp < 1400 THEN 1400 ELSE xp END,
+         updated_at = ?
+     WHERE id = ?`
+  ).run(now, userId);
+  return getUserById(userId)!;
 }
 
 export function createUserWithSave(params: {
@@ -285,18 +313,24 @@ export function createUserWithSave(params: {
   emailEnc: string | null;
   passwordSalt: string;
   passwordHash: string;
+  isAdmin?: boolean;
+  initialLevel?: number;
+  initialXp?: number;
 }): DbUserRow {
   const now = Date.now();
   const id = `usr_${crypto.randomUUID()}`;
   const initialOnline = createInitialOnlineProfile(now);
+  const isAdminFlag = params.isAdmin ? 1 : 0;
+  const startLevel = params.initialLevel ?? (params.isAdmin ? 15 : 1);
+  const startXp = params.initialXp ?? (params.isAdmin ? 1400 : 0);
 
   db.exec('BEGIN');
   try {
     db.prepare(
       `INSERT INTO users (
         id, username, username_key, team_name, email_enc,
-        password_salt, password_hash, xp, level, online_wins, online_races, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 0, 0, ?, ?)`
+        password_salt, password_hash, xp, level, online_wins, online_races, is_admin, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
     ).run(
       id,
       params.username,
@@ -305,6 +339,9 @@ export function createUserWithSave(params: {
       params.emailEnc,
       params.passwordSalt,
       params.passwordHash,
+      startXp,
+      startLevel,
+      isAdminFlag,
       now,
       now
     );
@@ -328,6 +365,42 @@ export function createUserWithSave(params: {
   return getUserById(id)!;
 }
 
+export function upsertEnvAdminUser(params: {
+  username: string;
+  usernameKey: string;
+  passwordSalt: string;
+  passwordHash: string;
+}): DbUserRow {
+  const existing = getUserByUsernameKey(params.usernameKey);
+  if (!existing) {
+    return createUserWithSave({
+      username: params.username,
+      usernameKey: params.usernameKey,
+      teamName: 'uRacer Factory Team',
+      emailEnc: null,
+      passwordSalt: params.passwordSalt,
+      passwordHash: params.passwordHash,
+      isAdmin: true,
+      initialLevel: 15,
+      initialXp: 1400,
+    });
+  }
+
+  const now = Date.now();
+  db.prepare(
+    `UPDATE users
+     SET is_admin = 1,
+         password_salt = ?,
+         password_hash = ?,
+         level = CASE WHEN level < 15 THEN 15 ELSE level END,
+         xp = CASE WHEN xp < 1400 THEN 1400 ELSE xp END,
+         updated_at = ?
+     WHERE id = ?`
+  ).run(params.passwordSalt, params.passwordHash, now, existing.id);
+
+  return getUserById(existing.id)!;
+}
+
 export function insertSession(tokenHash: string, userId: string, ttlMs = 24 * 60 * 60 * 1000): void {
   const now = Date.now();
   db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
@@ -340,7 +413,7 @@ export function findUserBySessionHash(tokenHash: string): DbUserRow | null {
   const now = Date.now();
   const row = db
     .prepare(
-      `SELECT u.id, u.username, u.username_key, u.team_name, u.xp, u.level, u.online_wins, u.online_races,
+      `SELECT u.id, u.username, u.username_key, u.team_name, u.xp, u.level, u.online_wins, u.online_races, u.is_admin,
               u.password_salt, u.password_hash, u.created_at, u.updated_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id

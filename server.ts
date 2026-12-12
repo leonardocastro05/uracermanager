@@ -32,13 +32,16 @@ import {
   getUserById,
   getUserByUsernameKey,
   getUserSave,
+  hasAnyAdmin,
   insertSession,
   listPublicLeaguesForUser,
   listRankedBoardForUser,
+  promoteUserToAdmin,
   resetRankedBots,
   savePublicLeague,
   saveUserOnlineProfile,
   toPublicAccount,
+  upsertEnvAdminUser,
   type DbUserRow,
 } from './server/db';
 import {
@@ -82,8 +85,26 @@ const PTS_TABLE: Record<number, number> = {
 const VALID_DISCIPLINES = new Set<DisciplineId>(['monoplazas', 'gt', 'resistencia']);
 
 const authFailLimiter = new SlidingRateLimiter(15 * 60 * 1000, 8);
+const adminClaimLimiter = new SlidingRateLimiter(15 * 60 * 1000, 5);
 const registerLimiter = new SlidingRateLimiter(60 * 60 * 1000, 12);
 const apiLimiter = new SlidingRateLimiter(60 * 1000, 240);
+
+function timingSafeSecretMatch(provided: string, expected: string): boolean {
+  const a = crypto.createHash('sha256').update(provided, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function getEnvAdminConfig(): { username: string; usernameKey: string; passcode: string } | null {
+  const rawUser = process.env.ADMIN_USERNAME?.trim() ?? '';
+  const rawPass = process.env.ADMIN_PASSCODE ?? '';
+  if (!rawPass || rawPass.length < 8) return null;
+  return {
+    username: rawUser,
+    usernameKey: rawUser ? normalizeUserKey(rawUser) : '',
+    passcode: rawPass,
+  };
+}
 
 interface AuthedRequest extends Request {
   authUser?: DbUserRow;
@@ -116,13 +137,14 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): voi
 
 function buildAuthPayload(user: DbUserRow) {
   const save = getUserSave(user.id);
+  const canAccessOnline = Boolean(user.is_admin);
   return {
     account: toPublicAccount(user),
     story: save.story,
     onlineProfile: save.onlineProfile,
     onlineLivery: save.onlineLivery,
-    leagues: listPublicLeaguesForUser(user.id),
-    rankedPlayers: listRankedBoardForUser(user.id),
+    leagues: canAccessOnline ? listPublicLeaguesForUser(user.id) : [],
+    rankedPlayers: canAccessOnline ? listRankedBoardForUser(user.id) : [],
   };
 }
 
@@ -246,6 +268,11 @@ async function startServer() {
       }
 
       const usernameKey = normalizeUserKey(uCheck.value);
+      const envAdminCfg = getEnvAdminConfig();
+      if (envAdminCfg?.usernameKey && usernameKey === envAdminCfg.usernameKey) {
+        res.status(409).json({ error: 'Ese nombre de usuario está reservado.' });
+        return;
+      }
       if (getUserByUsernameKey(usernameKey)) {
         res.status(409).json({ error: 'Ese nombre de usuario ya está registrado.' });
         return;
@@ -260,6 +287,7 @@ async function startServer() {
         emailEnc,
         passwordSalt: saltHex,
         passwordHash: hashHex,
+        isAdmin: false,
       });
 
       const { token, tokenHash } = createSessionToken();
@@ -294,6 +322,31 @@ async function startServer() {
       if (!usernameKey || !passwordRaw || passwordRaw.length > 128) {
         authFailLimiter.hit(failKey);
         res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
+        return;
+      }
+
+      const envAdminCfg = getEnvAdminConfig();
+      if (envAdminCfg?.usernameKey && usernameKey === envAdminCfg.usernameKey) {
+        if (!timingSafeSecretMatch(passwordRaw, envAdminCfg.passcode)) {
+          authFailLimiter.hit(failKey);
+          res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
+          return;
+        }
+
+        const { saltHex, hashHex } = hashPassword(passwordRaw);
+        const adminUser = upsertEnvAdminUser({
+          username: envAdminCfg.username,
+          usernameKey: envAdminCfg.usernameKey,
+          passwordSalt: saltHex,
+          passwordHash: hashHex,
+        });
+        authFailLimiter.reset(failKey);
+        const { token, tokenHash } = createSessionToken();
+        insertSession(tokenHash, adminUser.id);
+        res.json({
+          token,
+          ...buildAuthPayload(adminUser),
+        });
         return;
       }
 
@@ -336,6 +389,104 @@ async function startServer() {
       return;
     }
     res.json(buildAuthPayload(freshUser));
+  });
+
+  // -------------------------------------------------------------------------
+  // ADMIN STATUS & FIRST-RUN / PASSCODE CLAIM FOR ONLINE DEVELOPMENT
+  // -------------------------------------------------------------------------
+  app.get('/api/admin/status', requireAuth, (req: AuthedRequest, res) => {
+    const freshUser = getUserById(req.authUser!.id);
+    if (!freshUser) {
+      res.status(404).json({ error: 'Cuenta no encontrada.' });
+      return;
+    }
+    const envAdminCfg = getEnvAdminConfig();
+    res.json({
+      hasAdmin: hasAnyAdmin(),
+      envPasscodeConfigured: Boolean(envAdminCfg),
+      envUsernameRequired: Boolean(envAdminCfg?.usernameKey),
+      isAdmin: Boolean(freshUser.is_admin),
+    });
+  });
+
+  app.post('/api/admin/claim', requireAuth, (req: AuthedRequest, res) => {
+    const freshUser = getUserById(req.authUser!.id);
+    if (!freshUser) {
+      res.status(404).json({ error: 'Cuenta no encontrada.' });
+      return;
+    }
+
+    if (freshUser.is_admin) {
+      res.json(buildAuthPayload(freshUser));
+      return;
+    }
+
+    const ip = getClientIp(req);
+    const claimKey = `${ip}:${freshUser.id}`;
+    const limCheck = adminClaimLimiter.check(claimKey);
+    if (!limCheck.allowed) {
+      res.setHeader('Retry-After', String(limCheck.retryAfterSec));
+      res.status(429).json({
+        error: `Demasiados intentos. Espera ${limCheck.retryAfterSec}s antes de reintentar.`,
+      });
+      return;
+    }
+
+    const envAdminCfg = getEnvAdminConfig();
+    if (envAdminCfg) {
+      if (envAdminCfg.usernameKey && freshUser.username_key !== envAdminCfg.usernameKey) {
+        adminClaimLimiter.hit(claimKey);
+        res.status(403).json({
+          error: 'Inicia sesión con el usuario Admin configurado en el servidor.',
+        });
+        return;
+      }
+      const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+      if (!passcode || passcode.length > 128 || !timingSafeSecretMatch(passcode, envAdminCfg.passcode)) {
+        adminClaimLimiter.hit(claimKey);
+        res.status(403).json({ error: 'Código de administrador incorrecto.' });
+        return;
+      }
+
+      const promoted = promoteUserToAdmin(freshUser.id);
+      adminClaimLimiter.reset(claimKey);
+      res.json(buildAuthPayload(promoted));
+      return;
+    }
+
+    const currentPassword =
+      typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    if (
+      !currentPassword ||
+      currentPassword.length > 128 ||
+      !verifyPassword(currentPassword, freshUser.password_salt, freshUser.password_hash)
+    ) {
+      adminClaimLimiter.hit(claimKey);
+      res.status(403).json({ error: 'Debes confirmar la contraseña actual de tu cuenta.' });
+      return;
+    }
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (hasAnyAdmin()) {
+        db.exec('ROLLBACK');
+        res.status(403).json({
+          error: 'El acceso Admin ya fue reclamado en este servidor. Modo Online bloqueado.',
+        });
+        return;
+      }
+      const promoted = promoteUserToAdmin(freshUser.id);
+      db.exec('COMMIT');
+      adminClaimLimiter.reset(claimKey);
+      res.json(buildAuthPayload(promoted));
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      res.status(500).json({ error: 'No se pudo activar el acceso Admin.' });
+    }
   });
 
   // -------------------------------------------------------------------------
@@ -409,12 +560,12 @@ async function startServer() {
   });
 
   // -------------------------------------------------------------------------
-  // ONLINE AUTHORITATIVE ENDPOINTS (LEVEL 10 GUARD ON COMPETITIVE ACTIONS)
+  // ONLINE AUTHORITATIVE ENDPOINTS (LOCKED TO ADMIN ACCOUNT WHILE IN DEV)
   // -------------------------------------------------------------------------
   function requireOnlineUnlocked(user: DbUserRow, res: Response): boolean {
-    if (user.level < 10) {
+    if (!user.is_admin) {
       res.status(403).json({
-        error: 'Acceso bloqueado: necesitas Nivel 10 global en Modo Historia para operar en Online.',
+        error: 'Modo Online bloqueado temporalmente en desarrollo. Solo disponible para Admin.',
       });
       return false;
     }
@@ -655,7 +806,9 @@ async function startServer() {
   });
 
   app.get('/api/online/leagues', requireAuth, (req: AuthedRequest, res) => {
-    res.json({ leagues: listPublicLeaguesForUser(req.authUser!.id) });
+    const user = getUserById(req.authUser!.id)!;
+    if (!requireOnlineUnlocked(user, res)) return;
+    res.json({ leagues: listPublicLeaguesForUser(user.id) });
   });
 
   app.post('/api/online/leagues', requireAuth, (req: AuthedRequest, res) => {
@@ -813,6 +966,7 @@ async function startServer() {
 
   app.post('/api/online/leagues/select', requireAuth, (req: AuthedRequest, res) => {
     const user = getUserById(req.authUser!.id)!;
+    if (!requireOnlineUnlocked(user, res)) return;
     const leagueId = req.body?.leagueId === null ? null : sanitizePlainText(req.body?.leagueId, 64);
     const save = getUserSave(user.id);
     if (leagueId !== null && !getPublicLeagueById(leagueId)) {
@@ -955,7 +1109,9 @@ async function startServer() {
   });
 
   app.get('/api/online/ranked', requireAuth, (req: AuthedRequest, res) => {
-    res.json({ rankedPlayers: listRankedBoardForUser(req.authUser!.id) });
+    const user = getUserById(req.authUser!.id)!;
+    if (!requireOnlineUnlocked(user, res)) return;
+    res.json({ rankedPlayers: listRankedBoardForUser(user.id) });
   });
 
   app.post('/api/online/ranked/claim-cycle', requireAuth, (req: AuthedRequest, res) => {

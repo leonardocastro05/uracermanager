@@ -97,32 +97,6 @@ const INTRO_CAR_SPECS: {
   },
 ];
 
-interface IntroCutHud {
-  tag: string;
-  headline: string;
-  speedKmh: number;
-  slowMo: boolean;
-}
-
-function getCutHud(sec: number): IntroCutHud {
-  if (sec < 1.8) {
-    return { tag: 'SECTOR 01 · ROCKPORT NIGHT', headline: 'MOTOR EN TEMPERATURA', speedKmh: 0, slowMo: false };
-  }
-  if (sec < 3.5) {
-    return { tag: 'PARRILLA DE SALIDA', headline: 'CONTROL DE LANZAMIENTO', speedKmh: 48, slowMo: false };
-  }
-  if (sec < 5.4) {
-    return { tag: 'LIGHTS OUT', headline: 'ACELERACIÓN MÁXIMA', speedKmh: 268, slowMo: false };
-  }
-  if (sec < 7.2) {
-    return { tag: 'TÚNEL EXPRESSWAY', headline: 'DUELO RUEDA A RUEDA', speedKmh: 318, slowMo: false };
-  }
-  if (sec < 9.0) {
-    return { tag: 'BLACKLIST OVERDRIVE', headline: 'ADELANTAMIENTO CRÍTICO', speedKmh: 334, slowMo: sec > 7.35 && sec < 8.6 };
-  }
-  return { tag: 'LIVE BROADCAST', headline: 'LISTOS PARA CORRER', speedKmh: 342, slowMo: false };
-}
-
 export function AuthIntroScreen() {
   const {
     account,
@@ -132,7 +106,6 @@ export function AuthIntroScreen() {
     updateSettings,
     setSettingsOpen,
     setMusicEnergyMode,
-    replayIntro,
     loginAccount,
     registerAccount,
     setView,
@@ -142,12 +115,9 @@ export function AuthIntroScreen() {
   const flashRef = useRef<HTMLDivElement | null>(null);
 
   const [phase, setPhase] = useState<'intro' | 'auth'>('intro');
-  const [lightsLit, setLightsLit] = useState(0);
   const [lightsOut, setLightsOut] = useState(false);
-  const [showRadio, setShowRadio] = useState(false);
   const [showTitle, setShowTitle] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [cutHud, setCutHud] = useState<IntroCutHud>(() => getCutHud(0));
   const [audioUnlocked, setAudioUnlocked] = useState(false);
 
   // Auth form states
@@ -189,12 +159,9 @@ export function AuthIntroScreen() {
   const handleRestartIntro = () => {
     loopModeRef.current = false;
     setPhase('intro');
-    setLightsLit(0);
     setLightsOut(false);
-    setShowRadio(false);
     setShowTitle(false);
     setProgress(0);
-    setCutHud(getCutHud(0));
   };
 
   // Reiniciar secuencia cuando se pulsa Repetir Intro desde Ajustes/Logout
@@ -202,7 +169,7 @@ export function AuthIntroScreen() {
     handleRestartIntro();
   }, [introReplayNonce]);
 
-  // Temporización de audio rock, semáforo, flashes, radio y transición al Login (11.4s)
+  // Temporización de audio rock, flashes y transición al Login (11.4s)
   useEffect(() => {
     if (phase !== 'intro') return;
     setMusicEnergyMode('tension');
@@ -210,24 +177,15 @@ export function AuthIntroScreen() {
     const timers: number[] = [];
     const sfxOn = () => audioEnabledRef.current;
 
-    timers.push(window.setTimeout(() => setShowRadio(true), 450));
-    timers.push(window.setTimeout(() => { setLightsLit(1); audioEngine.playStartLightBeep(sfxOn(), false); }, 700));
-    timers.push(window.setTimeout(() => { setLightsLit(2); audioEngine.playStartLightBeep(sfxOn(), false); }, 1250));
     timers.push(window.setTimeout(() => {
-      setLightsLit(3);
       audioEngine.playShutterFlash(sfxOn());
-      audioEngine.playStartLightBeep(sfxOn(), false);
     }, 1800));
-    timers.push(window.setTimeout(() => { setLightsLit(4); audioEngine.playStartLightBeep(sfxOn(), false); }, 2350));
-    timers.push(window.setTimeout(() => { setLightsLit(5); audioEngine.playStartLightBeep(sfxOn(), false); }, 2900));
 
-    // LIGHTS OUT + DROP DE ROCK INTENSO + RUGIDO DE MOTOR
+    // DROP DE ROCK INTENSO + RUGIDO DE MOTOR
     timers.push(
       window.setTimeout(() => {
         setLightsOut(true);
-        setShowRadio(false);
         setMusicEnergyMode('drop');
-        audioEngine.playStartLightBeep(sfxOn(), true);
         audioEngine.playShutterFlash(sfxOn());
         audioEngine.playEngineLaunch(sfxOn());
       }, 3500)
@@ -263,7 +221,6 @@ export function AuthIntroScreen() {
       const sec = (performance.now() - startMs) / 1000;
       const pct = Math.min(100, (sec / 11.2) * 100);
       setProgress(pct);
-      setCutHud(getCutHud(sec));
       if (pct >= 100) window.clearInterval(progId);
     }, 55);
 
@@ -697,6 +654,9 @@ export function AuthIntroScreen() {
             audioEngine.startRock();
           }
         }
+        if (phase === 'intro') {
+          enterAuthMode();
+        }
       }}
     >
       {/* Lienzo 3D continuo (Intro Most Wanted -> Bucle nocturno detrás del Login) */}
@@ -739,80 +699,38 @@ export function AuthIntroScreen() {
 
           {/* HUD superior de la Intro */}
           <div className="relative z-20 flex items-center justify-between px-6 sm:px-14 pt-6 pointer-events-auto">
-            <div className="flex items-center gap-4">
-              <div className="font-display-lg text-lg sm:text-xl tracking-[0.14em]">
-                uRacer <span className="text-[#f59e0b]">Manager</span>
-              </div>
-              <span className="hidden sm:inline font-data-mono text-[10px] tracking-[0.22em] text-[#f59e0b]/85 uppercase">
-                {cutHud.tag}
-              </span>
+            <div className="font-display-lg text-lg sm:text-xl tracking-[0.14em]">
+              uRacer <span className="text-[#f59e0b]">Manager</span>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!settings.audioEnabled || !audioUnlocked) {
-                    handleUnlockAudioClick();
-                  } else {
-                    updateSettings({ audioEnabled: false });
-                  }
-                }}
-                className="px-3.5 py-2 border border-white/25 bg-[#0b0d12]/92 font-data-mono text-[11px] uppercase tracking-wider text-[#e2e8f0] hover:border-[#f59e0b] cursor-pointer flex items-center gap-1.5"
-              >
-                <span className="material-symbols-outlined text-sm text-[#f59e0b]">
-                  {settings.audioEnabled && audioUnlocked ? 'graphic_eq' : 'volume_up'}
-                </span>
-                {!settings.audioEnabled
-                  ? 'Audio / OFF'
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!settings.audioEnabled || !audioUnlocked) {
+                  handleUnlockAudioClick();
+                } else {
+                  updateSettings({ audioEnabled: false });
+                }
+              }}
+              aria-label={
+                !settings.audioEnabled
+                  ? 'Activar audio'
                   : audioUnlocked
-                    ? 'Rock OST / ON'
-                    : 'Activar Rock OST'}
-              </button>
-              <button
-                type="button"
-                onClick={enterAuthMode}
-                className="px-4 py-2 border border-[#f59e0b]/70 bg-[#0b0d12]/92 font-data-mono text-[11px] uppercase tracking-wider text-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#120d04] cursor-pointer transition-colors"
-              >
-                Saltar →
-              </button>
-            </div>
-          </div>
-
-          {/* Semáforo de salida + Aviso de Slow-Mo */}
-          <div className="relative z-20 flex flex-col items-center gap-3">
-            <div
-              className={`flex gap-2.5 sm:gap-4 transition-all duration-700 ${
-                lightsOut ? '-translate-y-24 opacity-0' : 'opacity-100'
-              }`}
+                    ? 'Silenciar audio'
+                    : 'Activar música'
+              }
+              className="p-2.5 border border-white/25 bg-[#0b0d12]/92 text-[#f59e0b] hover:border-[#f59e0b] cursor-pointer flex items-center justify-center"
             >
-              {[1, 2, 3, 4, 5].map((pod) => {
-                const isOn = lightsLit >= pod && !lightsOut;
-                return (
-                  <div
-                    key={pod}
-                    className="w-9 sm:w-14 grid gap-2 p-2 bg-[#0b0c0e] border border-[#2c313a] rounded-md"
-                  >
-                    {[0, 1].map((lamp) => (
-                      <span
-                        key={lamp}
-                        className={`aspect-square rounded-full transition-all duration-75 ${
-                          isOn
-                            ? 'bg-[#ff3b2a] shadow-[0_0_24px_6px_rgba(255,59,42,0.75)]'
-                            : 'bg-[#2a1411]'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
-
-            {cutHud.slowMo && (
-              <div className="px-4 py-1 bg-[#f59e0b]/95 text-[#0d0a04] font-display-lg text-xs tracking-[0.28em] uppercase">
-                SPEEDBREAKER · 0.22× SLOW-MO
-              </div>
-            )}
+              <span className="material-symbols-outlined text-lg leading-none">
+                {!settings.audioEnabled
+                  ? 'volume_off'
+                  : audioUnlocked
+                    ? 'graphic_eq'
+                    : 'volume_up'}
+              </span>
+            </button>
           </div>
 
           {/* Impacto de Título Final estilo Blacklist */}
@@ -829,33 +747,8 @@ export function AuthIntroScreen() {
             </div>
           )}
 
-          {/* Radio, Telemetría de Velocidad y Barra inferior */}
-          <div className="relative z-20 px-6 sm:px-14 pb-9 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div
-                className={`max-w-lg pl-3.5 py-1 border-l-2 border-[#f59e0b] transition-opacity duration-400 ${
-                  showRadio ? 'opacity-100' : 'opacity-0'
-                }`}
-              >
-                <span className="font-data-mono text-[10px] tracking-widest text-[#f59e0b] block">
-                  RUTHERFORD / RADIO DEL MURO
-                </span>
-                <p className="font-data-mono text-xs sm:text-sm text-[#e2e8f0] mt-0.5">
-                  «Sin frenos. Sin límites. Haz que toda la parrilla recuerde tu nombre.»
-                </p>
-              </div>
-
-              <div className="text-left sm:text-right">
-                <span className="font-data-mono text-[10px] tracking-[0.2em] text-[#f59e0b] uppercase block">
-                  {cutHud.headline}
-                </span>
-                <span className="font-display-lg text-2xl sm:text-3xl text-white tabular-nums">
-                  {cutHud.speedKmh}{' '}
-                  <span className="text-xs font-data-mono text-[#94a3b8]">KM/H</span>
-                </span>
-              </div>
-            </div>
-
+          {/* Barra inferior */}
+          <div className="relative z-20 px-6 sm:px-14 pb-9">
             <div className="max-w-md mx-auto space-y-1.5">
               <div className="h-[3px] bg-white/15 overflow-hidden">
                 <div
@@ -864,7 +757,7 @@ export function AuthIntroScreen() {
                 />
               </div>
               <p className="text-center font-data-mono text-[10px] uppercase tracking-[0.24em] text-[#9aa5b4]">
-                PULSA ESPACIO O HAZ CLIC PARA ACTIVAR AUDIO / SALTAR
+                PULSA ESPACIO O HAZ CLIC EN LA PANTALLA PARA SALTAR
               </p>
             </div>
           </div>
@@ -944,7 +837,7 @@ export function AuthIntroScreen() {
                   disabled={submitting}
                   className="w-full py-3 border border-[#f59e0b] text-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#140e04] disabled:opacity-50 font-data-mono text-xs uppercase tracking-widest cursor-pointer transition-colors"
                 >
-                  {submitting ? 'Verificando...' : 'Entrar al Paddock'}
+                  {submitting ? 'Verificando...' : 'Juguemos'}
                 </button>
               </form>
             ) : (
@@ -1033,14 +926,7 @@ export function AuthIntroScreen() {
                 <span className="material-symbols-outlined text-sm">settings</span>
                 AJUSTES / AUDIO
               </button>
-              <button
-                type="button"
-                onClick={replayIntro}
-                className="flex items-center gap-1 hover:text-primary-fixed-dim cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-sm">replay</span>
-                VER INTRO 3D
-              </button>
+              
               {isAuthenticated && (
                 <button
                   type="button"

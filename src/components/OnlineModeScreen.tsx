@@ -175,22 +175,21 @@ export function OnlineModeScreen() {
   };
 
   // =========================================================================
-  // BLOQUEO POR NIVEL 10 GLOBAL
+  // BLOQUEO TEMPORAL EN DESARROLLO (SOLO ADMIN)
   // =========================================================================
-  if (account.level < 10) {
-    const pct = Math.min(100, Math.round((account.level / 10) * 100));
+  if (!account.isAdmin) {
     return (
       <div className="min-h-screen flex flex-col bg-surface telemetry-grid">
         <MainHeader onBack={() => setView('main_menu')} />
         <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
-          <div className="max-w-2xl w-full glass-panel border border-secondary/50 p-6 sm:p-10 space-y-6">
+          <div className="max-w-2xl w-full glass-panel border border-secondary-container/60 p-6 sm:p-10 space-y-6">
             <div className="flex items-start gap-4">
-              <div className="w-14 h-14 bg-secondary/15 border border-secondary/50 flex items-center justify-center shrink-0">
+              <div className="w-14 h-14 bg-secondary-container/15 border border-secondary-container/60 flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-3xl text-secondary">lock</span>
               </div>
               <div>
                 <span className="font-label-caps text-[10px] text-secondary">
-                  ACCESO RESTRINGIDO · REQUISITO DE CARRERA
+                  MODO EN DESARROLLO · ACCESO RESTRINGIDO
                 </span>
                 <h1 className="font-display-lg text-2xl sm:text-4xl text-primary uppercase mt-1">
                   Modo Online Bloqueado
@@ -199,28 +198,10 @@ export function OnlineModeScreen() {
             </div>
 
             <p className="text-sm sm:text-base text-on-surface-variant leading-relaxed">
-              Para acceder al ecosistema multijugador Online, Ligas Públicas, Tienda de Coins y
-              Ranked Internacional, necesitas alcanzar como mínimo el{' '}
-              <strong className="text-primary">Nivel 10 de cuenta global</strong> compitiendo en el
-              Modo Historia.
+              El ecosistema multijugador Online, Ligas Públicas, Tienda y Ranked Internacional está
+              temporalmente cerrado mientras terminamos de preparar la experiencia web. Solo la cuenta
+              Administradora tiene acceso durante esta fase.
             </p>
-
-            <div className="bg-[#0d111b] border border-outline-variant/40 p-4 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-label-caps text-on-surface-variant">
-                  PROGRESO DE DESBLOQUEO
-                </span>
-                <span className="font-data-mono font-bold text-primary-fixed-dim">
-                  NIVEL {account.level} / 10
-                </span>
-              </div>
-              <div className="h-2.5 w-full bg-white/10 overflow-hidden">
-                <div
-                  className="h-full bg-primary-fixed-dim transition-all duration-300"
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </div>
 
             <div className="flex flex-wrap gap-3">
               <button

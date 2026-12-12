@@ -266,14 +266,14 @@ export interface AccountState {
   level: number;
   onlineWins: number;
   onlineRaces: number;
+  isAdmin?: boolean;
 }
 
 export interface GameSettings {
   audioEnabled: boolean;
   musicVolume: number;
   sfxVolume: number;
-  musicSource: 'rock_synth' | 'synth' | 'custom_file';
-  musicTrackUrl: string;
+  musicSource: 'rock_synth' | 'synth';
   quality3D: 'auto' | 'alta' | 'rendimiento';
   defaultRaceCamera: 'satelite' | 'seguir';
 }

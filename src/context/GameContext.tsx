@@ -85,23 +85,22 @@ const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 55,
   sfxVolume: 75,
   musicSource: 'rock_synth',
-  musicTrackUrl: '/audio/opening.mp3',
   quality3D: 'auto',
   defaultRaceCamera: 'satelite',
 };
 
 const DEFAULT_LIVERY: CarLivery = {
-  primaryColor: '#00dce3',
-  secondaryColor: '#12121d',
-  accentColor: '#e00600',
+  primaryColor: '#f59e0b',
+  secondaryColor: '#12141c',
+  accentColor: '#dc2626',
   number: '27',
   finish: 'carbono',
 };
 
 const DEFAULT_ONLINE_LIVERY: CarLivery = {
-  primaryColor: '#e00600',
-  secondaryColor: '#12121d',
-  accentColor: '#00f7ff',
+  primaryColor: '#dc2626',
+  secondaryColor: '#12141c',
+  accentColor: '#fbbf24',
   number: '11',
   finish: 'brillo',
 };
@@ -548,7 +547,16 @@ interface GameContextValue {
     password: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   logoutAccount: () => void;
-  replayIntro: () => void;
+  getAdminStatus: () => Promise<{
+    hasAdmin: boolean;
+    envPasscodeConfigured: boolean;
+    envUsernameRequired: boolean;
+    isAdmin: boolean;
+  } | null>;
+  claimAdminAccess: (payload: {
+    passcode?: string;
+    currentPassword?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   story: StoryState | null;
   onlineLivery: CarLivery;
   customizerReturnTarget: 'story_pc' | 'online_mode' | 'main_menu';
@@ -672,13 +680,6 @@ interface GameContextValue {
 
 const GameContext = createContext<GameContextValue | null>(null);
 
-function isSafeAudioUrl(url: string): boolean {
-  if (!url) return true;
-  if (url.startsWith('/audio/') && !url.includes('..')) return true;
-  if (url.startsWith('blob:')) return true;
-  return false;
-}
-
 export function GameProvider({ children }: { children: React.ReactNode }) {
   const authTokenRef = useRef<string | null>(null);
   const skipNextSyncRef = useRef(false);
@@ -696,12 +697,26 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     try {
       const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as Partial<GameSettings>;
-        const safeUrl =
-          parsed.musicTrackUrl && !parsed.musicTrackUrl.startsWith('blob:') && isSafeAudioUrl(parsed.musicTrackUrl)
-            ? parsed.musicTrackUrl
-            : DEFAULT_SETTINGS.musicTrackUrl;
-        return { ...DEFAULT_SETTINGS, ...parsed, musicTrackUrl: safeUrl };
+        const parsed = JSON.parse(raw) as Partial<GameSettings> & { musicSource?: string };
+        const safeSource: GameSettings['musicSource'] =
+          parsed.musicSource === 'synth' ? 'synth' : 'rock_synth';
+        return {
+          ...DEFAULT_SETTINGS,
+          audioEnabled:
+            typeof parsed.audioEnabled === 'boolean'
+              ? parsed.audioEnabled
+              : DEFAULT_SETTINGS.audioEnabled,
+          musicVolume:
+            typeof parsed.musicVolume === 'number' ? parsed.musicVolume : DEFAULT_SETTINGS.musicVolume,
+          sfxVolume:
+            typeof parsed.sfxVolume === 'number' ? parsed.sfxVolume : DEFAULT_SETTINGS.sfxVolume,
+          musicSource: safeSource,
+          quality3D:
+            parsed.quality3D === 'alta' || parsed.quality3D === 'rendimiento'
+              ? parsed.quality3D
+              : 'auto',
+          defaultRaceCamera: parsed.defaultRaceCamera === 'seguir' ? 'seguir' : 'satelite',
+        };
       }
     } catch {
       // ignore
@@ -733,15 +748,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      const toStore = {
-        ...settings,
-        musicTrackUrl: settings.musicTrackUrl.startsWith('blob:')
-          ? DEFAULT_SETTINGS.musicTrackUrl
-          : isSafeAudioUrl(settings.musicTrackUrl)
-            ? settings.musicTrackUrl
-            : DEFAULT_SETTINGS.musicTrackUrl,
-      };
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(toStore));
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     } catch {
       // ignore
     }
@@ -855,15 +862,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const showToast = (msg: string) => setToast(msg);
 
   const updateSettings = (patch: Partial<GameSettings>) => {
-    setSettings((prev) => {
-      const nextUrl =
-        patch.musicTrackUrl !== undefined
-          ? isSafeAudioUrl(patch.musicTrackUrl)
-            ? patch.musicTrackUrl
-            : prev.musicTrackUrl
-          : prev.musicTrackUrl;
-      return { ...prev, ...patch, musicTrackUrl: nextUrl };
-    });
+    setSettings((prev) => ({
+      ...prev,
+      ...patch,
+      musicSource:
+        patch.musicSource === 'synth' || patch.musicSource === 'rock_synth'
+          ? patch.musicSource
+          : prev.musicSource,
+    }));
   };
 
   interface AuthSuccessPayload {
@@ -959,10 +965,37 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     showToast('Sesión cerrada correctamente.');
   };
 
-  const replayIntro = () => {
-    setSettingsOpen(false);
-    setIntroReplayNonce((n) => n + 1);
-    setView('auth');
+  const getAdminStatus = async () => {
+    if (!isAuthenticated || !authTokenRef.current) return null;
+    const res = await apiRequest<{
+      hasAdmin: boolean;
+      envPasscodeConfigured: boolean;
+      envUsernameRequired: boolean;
+      isAdmin: boolean;
+    }>('/api/admin/status');
+    return res.ok ? res.data : null;
+  };
+
+  const claimAdminAccess = async (payload: {
+    passcode?: string;
+    currentPassword?: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    const res = await apiRequest<Omit<AuthSuccessPayload, 'token'>>('/api/admin/claim', {
+      method: 'POST',
+      body: payload,
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    skipNextSyncRef.current = true;
+    setAccount(res.data.account);
+    setStory(res.data.story);
+    setOnlineProfile(res.data.onlineProfile);
+    setOnlineLivery(res.data.onlineLivery ?? { ...DEFAULT_ONLINE_LIVERY });
+    setOnlineLeagues(res.data.leagues?.length ? res.data.leagues : INITIAL_PUBLIC_LEAGUES);
+    setRankedServerPlayers(res.data.rankedPlayers ?? []);
+    showToast('Acceso Admin activado. Modo Online desbloqueado.');
+    return { ok: true };
   };
 
   const addAccountXp = (amount: number) => {
@@ -2857,7 +2890,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         loginAccount,
         registerAccount,
         logoutAccount,
-        replayIntro,
+        getAdminStatus,
+        claimAdminAccess,
         story,
         onlineLivery,
         customizerReturnTarget,

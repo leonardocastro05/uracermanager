@@ -1,10 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { audioEngine } from '../audio/rockAudioEngine';
 import { useGame } from '../context/GameContext';
 
 export function AudioController() {
-  const { view, settings, musicEnergyMode, showToast } = useGame();
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const { view, settings, musicEnergyMode } = useGame();
   const interactedRef = useRef(false);
 
   // Silenciar la música inicial en Modo Historia y Modo Online para priorizar motor, velocidad y lluvia
@@ -19,32 +18,17 @@ export function AudioController() {
     audioEngine.setVolumes(settings.musicVolume, settings.sfxVolume);
     audioEngine.setEnergyMode(musicEnergyMode);
 
-    const el = audioRef.current;
     if (!settings.audioEnabled || suppressBackgroundMusic) {
       audioEngine.stopAllMusic();
-      if (el) el.pause();
       return;
     }
 
     if (!interactedRef.current) return;
 
-    if (settings.musicSource === 'custom_file' && settings.musicTrackUrl) {
-      audioEngine.stopAllMusic();
-      if (el) {
-        el.volume = Math.max(0, Math.min(1, settings.musicVolume / 100));
-        if (el.getAttribute('src') !== settings.musicTrackUrl) {
-          el.src = settings.musicTrackUrl;
-        }
-        el.play().catch(() => {});
-      }
-      return;
-    }
-
-    if (el) el.pause();
-    if (settings.musicSource === 'rock_synth') {
-      audioEngine.startRock();
-    } else {
+    if (settings.musicSource === 'synth') {
       audioEngine.startAmbient();
+    } else {
+      audioEngine.startRock();
     }
   };
 
@@ -57,7 +41,6 @@ export function AudioController() {
     settings.musicVolume,
     settings.sfxVolume,
     settings.musicSource,
-    settings.musicTrackUrl,
     musicEnergyMode,
   ]);
 
@@ -88,7 +71,6 @@ export function AudioController() {
     settings.musicVolume,
     settings.sfxVolume,
     settings.musicSource,
-    settings.musicTrackUrl,
     musicEnergyMode,
   ]);
 
@@ -98,18 +80,5 @@ export function AudioController() {
     };
   }, []);
 
-  if (settings.musicSource !== 'custom_file') return null;
-
-  return (
-    <audio
-      ref={audioRef}
-      loop
-      preload="none"
-      onError={() => {
-        showToast(
-          'No se encontró el archivo de audio indicado. Coloca opening.mp3 en public/audio/ o carga uno local.'
-        );
-      }}
-    />
-  );
+  return null;
 }

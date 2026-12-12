@@ -24,7 +24,7 @@ export function LoadingScreen() {
       <div className="absolute inset-0 z-0">
         <ImageWithFallback
           src={ASSETS.loadingBg}
-          alt="Circuito nocturno de Mónaco - uRacer Manager"
+          alt="Pista al atardecer con bandera roja - uRacer Manager"
           className="w-full h-full object-cover scale-105"
           fallbackIcon="sports_motorsports"
         />
@@ -53,12 +53,12 @@ export function LoadingScreen() {
           <svg viewBox="0 0 48 48" className="w-14 h-14" fill="none" aria-hidden="true">
             <polygon
               points="24,3 44,14 44,34 24,45 4,34 4,14"
-              stroke="#00dce3"
+              stroke="#f59e0b"
               strokeWidth="2"
-              fill="#0d0d17"
+              fill="#0f1016"
             />
-            <path d="M13 31 L24 12 L35 31 L29 31 L24 21 L19 31 Z" fill="#00f7ff" />
-            <rect x="17" y="33" width="14" height="3" fill="#e00600" />
+            <path d="M13 31 L24 12 L35 31 L29 31 L24 21 L19 31 Z" fill="#fbbf24" />
+            <rect x="17" y="33" width="14" height="3" fill="#dc2626" />
           </svg>
         </div>
 

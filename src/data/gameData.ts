@@ -10,9 +10,9 @@ import {
 } from '../types';
 
 export const ASSETS = {
-  loadingBg: '/src/assets/images/monaco_gp_hero_1796639519693.jpg',
-  storyCardBg: '/src/assets/images/monaco_gp_hero_1796639519693.jpg',
-  onlineCardBg: '/src/assets/images/monza_track_map_1796639521011.jpg',
+  loadingBg: '/assets/aistudio/WhatsApp_Image_2026-12-12_at_21.55.28_da6b74e5.jpeg',
+  storyCardBg: '/assets/aistudio/WhatsApp_Image_2026-12-12_at_21.55.28_da6b74e5.jpeg',
+  onlineCardBg: '/assets/aistudio/WhatsApp_Image_2026-12-12_at_21.55.40_29d22168.jpeg',
   carBlueprint: '/src/assets/images/f1_car_schematic_1796639520780.jpg',
   driverMarcus: '/src/assets/images/driver_marcus_vance_1796639520757.jpg',
   driverElara: '/src/assets/images/driver_elara_kostas_1796639521519.jpg',

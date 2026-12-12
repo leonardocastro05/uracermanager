@@ -16,7 +16,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
   const xpInLevel = account.xp % 100;
 
   return (
-    <header className="sticky top-0 z-40 w-full h-14 sm:h-16 bg-[#12121d]/95 border-b border-outline-variant/35 px-2.5 sm:px-8 flex items-center justify-between gap-2 sm:gap-4 shadow-[0_0_20px_rgba(0,247,255,0.08)]">
+    <header className="sticky top-0 z-40 w-full h-14 sm:h-16 bg-[#0f1016]/95 border-b border-outline-variant/40 px-2.5 sm:px-8 flex items-center justify-between gap-2 sm:gap-4 shadow-[0_0_24px_rgba(245,158,11,0.08)]">
       {/* Izquierda: Logo + Nombre */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         {onBack && (
@@ -37,12 +37,12 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
           <svg viewBox="0 0 36 36" className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" fill="none" aria-hidden="true">
             <polygon
               points="18,2 33,10 33,26 18,34 3,26 3,10"
-              stroke="#00dce3"
+              stroke="#f59e0b"
               strokeWidth="1.75"
-              fill="#0d0d17"
+              fill="#090a0f"
             />
-            <path d="M10 23 L18 10 L26 23 L21.5 23 L18 16.5 L14.5 23 Z" fill="#00f7ff" />
-            <rect x="13" y="24.5" width="10" height="2.2" fill="#e00600" />
+            <path d="M10 23 L18 10 L26 23 L21.5 23 L18 16.5 L14.5 23 Z" fill="#fbbf24" />
+            <rect x="13" y="24.5" width="10" height="2.2" fill="#dc2626" />
           </svg>
           <div className="text-left">
             <span className="font-display-lg text-sm sm:text-lg text-primary group-hover:text-primary-fixed-dim transition-colors whitespace-nowrap block leading-none">
@@ -55,15 +55,15 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
         </button>
       </div>
 
-      {/* Derecha: Cuenta, Bonus HQ, Audio, Ajustes y Cerrar Sesión */}
+      {/* Derecha: Cuenta, Bonus HQ (Admin), Audio, Ajustes y Cerrar Sesión */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-        {story && (
-          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-primary-fixed-dim/10 border border-primary-fixed-dim/30">
+        {account.isAdmin && (
+          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-primary-fixed-dim/12 border border-primary-fixed-dim/40">
             <span className="material-symbols-outlined text-sm text-primary-fixed-dim">
-              apartment
+              verified_user
             </span>
             <span className="font-label-caps text-[9px] text-primary-fixed-dim whitespace-nowrap">
-              BONUS HQ ONLINE: +{Math.floor(story.hqModules.reduce((s, z) => s + z.level, 0) / 2)}%
+              ADMIN{story ? ` · HQ +${Math.floor(story.hqModules.reduce((s, z) => s + z.level, 0) / 2)}%` : ''}
             </span>
           </div>
         )}

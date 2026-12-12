@@ -63,7 +63,7 @@ function AppRouter() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 glass-panel border border-primary-fixed-dim/55 px-5 py-3 flex items-center gap-3 shadow-[0_0_24px_rgba(0,247,255,0.2)] max-w-md"
+          className="fixed bottom-5 right-5 z-50 glass-panel border border-primary-fixed-dim/55 px-5 py-3 flex items-center gap-3 shadow-[0_0_24px_rgba(245,158,11,0.22)] max-w-md"
         >
           <span className="material-symbols-outlined text-primary-fixed-dim text-lg">
             info
