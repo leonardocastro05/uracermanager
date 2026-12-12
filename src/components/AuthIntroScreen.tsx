@@ -135,8 +135,6 @@ export function AuthIntroScreen() {
     replayIntro,
     loginAccount,
     registerAccount,
-    quickDemoLogin,
-    restoreAlphaAccount,
     setView,
   } = useGame();
 
@@ -154,9 +152,10 @@ export function AuthIntroScreen() {
 
   // Auth form states
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
-  const [loginUser, setLoginUser] = useState(account.username || '');
+  const [loginUser, setLoginUser] = useState(isAuthenticated ? account.username : '');
   const [loginPass, setLoginPass] = useState('');
   const [loginErr, setLoginErr] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const [regUser, setRegUser] = useState('');
   const [regTeam, setRegTeam] = useState('');
@@ -644,16 +643,27 @@ export function AuthIntroScreen() {
     }
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setLoginErr('');
-    const res = loginAccount(loginUser, loginPass);
-    if (!res.ok) setLoginErr(res.error ?? 'Error al iniciar sesión.');
+    setSubmitting(true);
+    try {
+      const res = await loginAccount(loginUser, loginPass);
+      if (!res.ok) setLoginErr(res.error ?? 'Error al iniciar sesión.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setRegErr('');
+    if (regPass.length < 8 || !/[A-Za-z]/.test(regPass) || !/\d/.test(regPass)) {
+      setRegErr('La contraseña debe tener al menos 8 caracteres combinando letras y números.');
+      return;
+    }
     if (regPass !== regPass2) {
       setRegErr('Las contraseñas no coinciden.');
       return;
@@ -662,13 +672,18 @@ export function AuthIntroScreen() {
       setRegErr('Debes aceptar los términos y condiciones.');
       return;
     }
-    const res = registerAccount({
-      username: regUser,
-      teamName: regTeam,
-      email: regEmail,
-      password: regPass,
-    });
-    if (!res.ok) setRegErr(res.error ?? 'No se pudo completar el registro.');
+    setSubmitting(true);
+    try {
+      const res = await registerAccount({
+        username: regUser,
+        teamName: regTeam,
+        email: regEmail,
+        password: regPass,
+      });
+      if (!res.ok) setRegErr(res.error ?? 'No se pudo completar el registro.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -926,23 +941,10 @@ export function AuthIntroScreen() {
                 )}
                 <button
                   type="submit"
-                  className="w-full py-3 border border-[#f59e0b] text-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#140e04] font-data-mono text-xs uppercase tracking-widest cursor-pointer transition-colors"
+                  disabled={submitting}
+                  className="w-full py-3 border border-[#f59e0b] text-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#140e04] disabled:opacity-50 font-data-mono text-xs uppercase tracking-widest cursor-pointer transition-colors"
                 >
-                  Entrar al Paddock
-                </button>
-                <button
-                  type="button"
-                  onClick={quickDemoLogin}
-                  className="w-full py-2.5 border border-primary-fixed-dim/40 text-primary-fixed-dim hover:bg-primary-fixed-dim/15 font-data-mono text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
-                >
-                  Acceso rápido · {account.username}
-                </button>
-                <button
-                  type="button"
-                  onClick={restoreAlphaAccount}
-                  className="w-full py-2 border border-emerald-400/45 text-emerald-300 hover:bg-emerald-400/15 font-data-mono text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
-                >
-                  Recuperar cuenta · Mánager Alfa (Nvl 77)
+                  {submitting ? 'Verificando...' : 'Entrar al Paddock'}
                 </button>
               </form>
             ) : (
@@ -951,8 +953,10 @@ export function AuthIntroScreen() {
                   type="text"
                   value={regUser}
                   onChange={(e) => setRegUser(e.target.value)}
-                  placeholder="Nombre de usuario"
+                  placeholder="Nombre de usuario (mín. 3 caracteres)"
                   autoComplete="username"
+                  minLength={3}
+                  maxLength={28}
                   required
                   className="w-full bg-[#14161a] border border-[#3a4048] focus:border-[#f59e0b] px-3.5 py-2.5 text-sm text-white outline-none"
                 />
@@ -961,6 +965,8 @@ export function AuthIntroScreen() {
                   value={regTeam}
                   onChange={(e) => setRegTeam(e.target.value)}
                   placeholder="Nombre del equipo"
+                  minLength={2}
+                  maxLength={40}
                   required
                   className="w-full bg-[#14161a] border border-[#3a4048] focus:border-[#f59e0b] px-3.5 py-2.5 text-sm text-white outline-none"
                 />
@@ -968,16 +974,19 @@ export function AuthIntroScreen() {
                   type="email"
                   value={regEmail}
                   onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="Email (opcional)"
+                  placeholder="Email (opcional, protegido)"
                   autoComplete="email"
+                  maxLength={120}
                   className="w-full bg-[#14161a] border border-[#3a4048] focus:border-[#f59e0b] px-3.5 py-2.5 text-sm text-white outline-none"
                 />
                 <input
                   type="password"
                   value={regPass}
                   onChange={(e) => setRegPass(e.target.value)}
-                  placeholder="Contraseña (mín. 6 caracteres)"
+                  placeholder="Contraseña (mín. 8 caracteres, letras y números)"
                   autoComplete="new-password"
+                  minLength={8}
+                  maxLength={128}
                   required
                   className="w-full bg-[#14161a] border border-[#3a4048] focus:border-[#f59e0b] px-3.5 py-2.5 text-sm text-white outline-none"
                 />
@@ -987,6 +996,8 @@ export function AuthIntroScreen() {
                   onChange={(e) => setRegPass2(e.target.value)}
                   placeholder="Confirmar contraseña"
                   autoComplete="new-password"
+                  minLength={8}
+                  maxLength={128}
                   required
                   className="w-full bg-[#14161a] border border-[#3a4048] focus:border-[#f59e0b] px-3.5 py-2.5 text-sm text-white outline-none"
                 />
@@ -1004,9 +1015,10 @@ export function AuthIntroScreen() {
                 )}
                 <button
                   type="submit"
-                  className="w-full py-3 border border-[#f59e0b] text-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#140e04] font-data-mono text-xs uppercase tracking-widest cursor-pointer transition-colors"
+                  disabled={submitting}
+                  className="w-full py-3 border border-[#f59e0b] text-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#140e04] disabled:opacity-50 font-data-mono text-xs uppercase tracking-widest cursor-pointer transition-colors"
                 >
-                  Crear cuenta
+                  {submitting ? 'Registrando...' : 'Crear cuenta'}
                 </button>
               </form>
             )}

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   DIFFICULTIES,
   DISCIPLINES_CONFIG,
@@ -18,14 +18,9 @@ import {
   makeCategoryKey,
 } from '../data/progressionTree';
 import {
-  computeFairnessScore,
-  computeOnlineLevelProgress,
-  generateInitialRankedPlayers,
-  generateOnlineMarketPool,
-  getOnlineHqUpgradeCostM,
-  getWeeklyRankedPrizeM,
   INITIAL_ONLINE_HQ_MODULES,
   INITIAL_PUBLIC_LEAGUES,
+  MONEY_PACKS,
   ONLINE_SPONSORS,
   TRACK_SKINS,
 } from '../data/onlineData';
@@ -65,30 +60,24 @@ import {
   TyreCompoundId,
 } from '../types';
 
-const ACCOUNT_STORAGE_KEY = 'ms_manager_account_v2';
-const STORY_STORAGE_KEY = 'ms_manager_story_v3';
-const AUTH_SESSION_KEY = 'ms_manager_auth_session_v1';
-const AUTH_USERS_KEY = 'ms_manager_users_v1';
 const SETTINGS_STORAGE_KEY = 'ms_manager_settings_v2';
-const ONLINE_PROFILE_STORAGE_KEY = 'ms_manager_online_profile_v1';
-const ONLINE_LEAGUES_STORAGE_KEY = 'ms_manager_online_leagues_v1';
-const RANKED_SERVER_STORAGE_KEY = 'ms_manager_ranked_server_v1';
-
-interface StoredUserRecord {
-  username: string;
-  teamName: string;
-  email?: string;
-  password: string;
-  account: AccountState;
-}
+const LEGACY_SENSITIVE_STORAGE_KEYS = [
+  'ms_manager_account_v2',
+  'ms_manager_story_v3',
+  'ms_manager_auth_session_v1',
+  'ms_manager_users_v1',
+  'ms_manager_online_profile_v1',
+  'ms_manager_online_leagues_v1',
+  'ms_manager_ranked_server_v1',
+];
 
 const DEFAULT_ACCOUNT: AccountState = {
-  username: 'Mánager Alfa',
-  teamName: 'Scuderia Apex',
-  xp: 120,
-  level: 2,
-  onlineWins: 1,
-  onlineRaces: 4,
+  username: 'Invitado',
+  teamName: 'Nueva Escudería',
+  xp: 0,
+  level: 1,
+  onlineWins: 0,
+  onlineRaces: 0,
 };
 
 const DEFAULT_SETTINGS: GameSettings = {
@@ -108,6 +97,42 @@ const DEFAULT_LIVERY: CarLivery = {
   number: '27',
   finish: 'carbono',
 };
+
+const DEFAULT_ONLINE_LIVERY: CarLivery = {
+  primaryColor: '#e00600',
+  secondaryColor: '#12121d',
+  accentColor: '#00f7ff',
+  number: '11',
+  finish: 'brillo',
+};
+
+function createFreshOnlineProfile(): OnlineProfileState {
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  return {
+    onlineLevel: 1,
+    onlineXp: 0,
+    coins: 4,
+    onlineBudgetM: 8.5,
+    onlineFama: 25,
+    leaguesCreatedCount: 0,
+    activeLeagueId: null,
+    joinedLeagueIds: [],
+    ownedTrackSkins: ['default'],
+    equippedTrackSkin: 'default',
+    hqModules: INITIAL_ONLINE_HQ_MODULES.map((m) => ({ ...m })),
+    drivers: [],
+    marketPool: [],
+    activeSponsorId: ONLINE_SPONSORS[0].id,
+    sponsorProgressRaces: 0,
+    rankedTier: 'Learner',
+    weeklyWins: 0,
+    weeklyPoints: 0,
+    weeklyRaces: 0,
+    lastCycleClaimAt: Date.now(),
+    cycleDurationDays: 7,
+    rankedCycleEndsAt: Date.now() + sevenDaysMs,
+  };
+}
 
 const PTS_TABLE: Record<number, number> = {
   1: 25,
@@ -515,15 +540,13 @@ interface GameContextValue {
   updateSettings: (patch: Partial<GameSettings>) => void;
   musicEnergyMode: 'tension' | 'drop' | 'paddock';
   setMusicEnergyMode: (mode: 'tension' | 'drop' | 'paddock') => void;
-  loginAccount: (username: string, password: string) => { ok: boolean; error?: string };
+  loginAccount: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   registerAccount: (payload: {
     username: string;
     teamName: string;
     email?: string;
     password: string;
-  }) => { ok: boolean; error?: string };
-  quickDemoLogin: () => void;
-  restoreAlphaAccount: () => void;
+  }) => Promise<{ ok: boolean; error?: string }>;
   logoutAccount: () => void;
   replayIntro: () => void;
   story: StoryState | null;
@@ -612,16 +635,14 @@ interface GameContextValue {
   onlineProfile: OnlineProfileState;
   onlineLeagues: OnlineLeague[];
   rankedServerPlayers: RankedServerPlayer[];
-  unlockOnlineTestLevel10: () => void;
-  buyCoinPack: (coins: number, priceEur: number) => void;
-  buyMoneyWithCoins: (moneyM: number, coinsCost: number) => boolean;
-  buyTrackSkin: (skinId: TrackSkinId, priceEur: number, famaBonus: number) => void;
-  equipTrackSkin: (skinId: TrackSkinId) => void;
-  selectOnlineSponsor: (sponsorId: string) => void;
-  upgradeOnlineHQ: (moduleId: OnlineHQModuleId) => void;
-  refreshOnlineMarket: (useCoins?: boolean) => void;
-  buyOnlineDriver: (driver: OnlineMarketDriver) => boolean;
-  sellOnlineDriver: (driverId: string) => void;
+  buyMoneyWithCoins: (packId: string) => Promise<boolean>;
+  unlockTrackSkin: (skinId: TrackSkinId) => Promise<boolean>;
+  equipTrackSkin: (skinId: TrackSkinId) => Promise<void>;
+  selectOnlineSponsor: (sponsorId: string) => Promise<void>;
+  upgradeOnlineHQ: (moduleId: OnlineHQModuleId) => Promise<void>;
+  refreshOnlineMarket: (useCoins?: boolean) => Promise<void>;
+  buyOnlineDriver: (driver: OnlineMarketDriver) => Promise<boolean>;
+  sellOnlineDriver: (driverId: string) => Promise<void>;
   createOnlineLeague: (payload: {
     name: string;
     description: string;
@@ -629,87 +650,41 @@ interface GameContextValue {
     scheduleTime: string;
     discipline: DisciplineId;
     logoUrl: string;
-  }) => boolean;
-  joinOnlineLeague: (leagueId: string) => void;
-  selectActiveLeague: (leagueId: string | null) => void;
+  }) => Promise<boolean>;
+  joinOnlineLeague: (leagueId: string) => Promise<void>;
+  selectActiveLeague: (leagueId: string | null) => Promise<void>;
   completeOnlineLeagueRace: (
     leagueId: string,
     p1Pos: number,
     p2Pos: number,
     raceClassification?: { id: string; name: string; teamName: string; position: number; dnf?: boolean }[]
-  ) => { xpEarned: number; newOnlineLevel: number; coinsEarned: number; prizeM: number };
-  closeOrClaimRankedCycle: () => {
-    oldTier: OnlineRankedTier;
-    newTier: OnlineRankedTier;
-    rankPos: number;
-    prizeM: number;
-    outcomeLabel: string;
-  };
-  completeOnlineRace: (pos: number) => { xpEarned: number };
+  ) => Promise<{ xpEarned: number; newOnlineLevel: number; coinsEarned: number; prizeM: number }>;
+  closeOrClaimRankedCycle: () => Promise<{
+    ok: boolean;
+    error?: string;
+    oldTier?: OnlineRankedTier;
+    newTier?: OnlineRankedTier;
+    rankPos?: number;
+    prizeM?: number;
+    outcomeLabel?: string;
+  }>;
 }
 
 const GameContext = createContext<GameContextValue | null>(null);
 
-function hasValidAuthSession(): boolean {
-  try {
-    return localStorage.getItem(AUTH_SESSION_KEY) === 'active';
-  } catch {
-    return false;
-  }
-}
-
-function normalizeUserKey(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-}
-
-function readStoredUsers(): StoredUserRecord[] {
-  try {
-    const raw = localStorage.getItem(AUTH_USERS_KEY);
-    if (raw) return JSON.parse(raw) as StoredUserRecord[];
-  } catch {
-    // ignore
-  }
-  return [];
-}
-
-function upsertStoredUser(acc: AccountState, password = ''): void {
-  try {
-    const users = readStoredUsers();
-    const key = normalizeUserKey(acc.username);
-    const idx = users.findIndex((u) => normalizeUserKey(u.username) === key);
-    if (idx >= 0) {
-      users[idx] = {
-        ...users[idx],
-        username: acc.username,
-        teamName: acc.teamName ?? users[idx].teamName,
-        email: acc.email ?? users[idx].email,
-        password: password || users[idx].password,
-        account: acc,
-      };
-    } else {
-      users.push({
-        username: acc.username,
-        teamName: acc.teamName ?? 'Scuderia Apex',
-        email: acc.email,
-        password,
-        account: acc,
-      });
-    }
-    localStorage.setItem(AUTH_USERS_KEY, JSON.stringify(users));
-  } catch {
-    // ignore
-  }
+function isSafeAudioUrl(url: string): boolean {
+  if (!url) return true;
+  if (url.startsWith('/audio/') && !url.includes('..')) return true;
+  if (url.startsWith('blob:')) return true;
+  return false;
 }
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => hasValidAuthSession());
-  const [view, setView] = useState<AppView>(() =>
-    hasValidAuthSession() ? 'main_menu' : 'auth'
-  );
+  const authTokenRef = useRef<string | null>(null);
+  const skipNextSyncRef = useRef(false);
+
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [view, setView] = useState<AppView>('auth');
   const [storyTab, setStoryTab] = useState<StoryTab>('home');
   const [selectedDiscipline, setSelectedDiscipline] = useState<DisciplineId>('monoplazas');
   const [toast, setToast] = useState<string | null>(null);
@@ -723,9 +698,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<GameSettings>;
         const safeUrl =
-          parsed.musicTrackUrl && parsed.musicTrackUrl.startsWith('blob:')
-            ? DEFAULT_SETTINGS.musicTrackUrl
-            : parsed.musicTrackUrl ?? DEFAULT_SETTINGS.musicTrackUrl;
+          parsed.musicTrackUrl && !parsed.musicTrackUrl.startsWith('blob:') && isSafeAudioUrl(parsed.musicTrackUrl)
+            ? parsed.musicTrackUrl
+            : DEFAULT_SETTINGS.musicTrackUrl;
         return { ...DEFAULT_SETTINGS, ...parsed, musicTrackUrl: safeUrl };
       }
     } catch {
@@ -734,137 +709,27 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return DEFAULT_SETTINGS;
   });
 
-  const [account, setAccount] = useState<AccountState>(() => {
-    try {
-      const raw = localStorage.getItem(ACCOUNT_STORAGE_KEY);
-      if (raw) return { ...DEFAULT_ACCOUNT, ...JSON.parse(raw) };
-    } catch {
-      // ignore
-    }
-    return DEFAULT_ACCOUNT;
-  });
-
-  const [story, setStory] = useState<StoryState | null>(() => {
-    try {
-      const raw = localStorage.getItem(STORY_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as StoryState;
-        if (parsed && Array.isArray(parsed.hqModules) && Array.isArray(parsed.carParts)) {
-          return parsed;
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return null;
-  });
-
-  const [onlineLivery, setOnlineLivery] = useState<CarLivery>({
-    primaryColor: '#e00600',
-    secondaryColor: '#12121d',
-    accentColor: '#00f7ff',
-    number: '11',
-    finish: 'brillo',
-  });
-
-  const [onlineProfile, setOnlineProfile] = useState<OnlineProfileState>(() => {
-    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-    const starterPool = generateOnlineMarketPool(1, 12);
-    const defaultProfile: OnlineProfileState = {
-      onlineLevel: 1,
-      onlineXp: 0,
-      coins: 4,
-      onlineBudgetM: 8.5,
-      onlineFama: 25,
-      leaguesCreatedCount: 0,
-      activeLeagueId: null,
-      joinedLeagueIds: [],
-      ownedTrackSkins: ['default'],
-      equippedTrackSkin: 'default',
-      hqModules: INITIAL_ONLINE_HQ_MODULES.map((m) => ({ ...m })),
-      drivers: starterPool.slice(0, 2),
-      marketPool: starterPool.slice(2),
-      activeSponsorId: ONLINE_SPONSORS[0].id,
-      sponsorProgressRaces: 0,
-      rankedTier: 'Learner',
-      weeklyWins: 0,
-      weeklyPoints: 0,
-      weeklyRaces: 0,
-      lastCycleClaimAt: Date.now(),
-      cycleDurationDays: 7,
-      rankedCycleEndsAt: Date.now() + sevenDaysMs,
-    };
-    try {
-      const raw = localStorage.getItem(ONLINE_PROFILE_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<OnlineProfileState>;
-        return {
-          ...defaultProfile,
-          ...parsed,
-          hqModules: Array.isArray(parsed.hqModules)
-            ? parsed.hqModules
-            : defaultProfile.hqModules,
-          ownedTrackSkins: Array.isArray(parsed.ownedTrackSkins)
-            ? parsed.ownedTrackSkins
-            : ['default'],
-        };
-      }
-    } catch {
-      // ignore
-    }
-    return defaultProfile;
-  });
-
-  const [onlineLeagues, setOnlineLeagues] = useState<OnlineLeague[]>(() => {
-    try {
-      const raw = localStorage.getItem(ONLINE_LEAGUES_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as OnlineLeague[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return INITIAL_PUBLIC_LEAGUES;
-  });
-
-  const [rankedServerPlayers, setRankedServerPlayers] = useState<RankedServerPlayer[]>(() => {
-    try {
-      const raw = localStorage.getItem(RANKED_SERVER_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as RankedServerPlayer[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return generateInitialRankedPlayers();
-  });
+  const [account, setAccount] = useState<AccountState>(DEFAULT_ACCOUNT);
+  const [story, setStory] = useState<StoryState | null>(null);
+  const [onlineLivery, setOnlineLivery] = useState<CarLivery>({ ...DEFAULT_ONLINE_LIVERY });
+  const [onlineProfile, setOnlineProfile] = useState<OnlineProfileState>(() =>
+    createFreshOnlineProfile()
+  );
+  const [onlineLeagues, setOnlineLeagues] = useState<OnlineLeague[]>(INITIAL_PUBLIC_LEAGUES);
+  const [rankedServerPlayers, setRankedServerPlayers] = useState<RankedServerPlayer[]>([]);
 
   const [customizerReturnTarget, setCustomizerReturnTarget] = useState<
     'story_pc' | 'online_mode' | 'main_menu'
   >('main_menu');
 
+  // Scrub legacy plaintext credential/save keys from localStorage on boot
   useEffect(() => {
     try {
-      localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
-      upsertStoredUser(account);
+      LEGACY_SENSITIVE_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
     } catch {
       // ignore
     }
-  }, [account]);
-
-  useEffect(() => {
-    try {
-      if (story) {
-        localStorage.setItem(STORY_STORAGE_KEY, JSON.stringify(story));
-      } else {
-        localStorage.removeItem(STORY_STORAGE_KEY);
-      }
-    } catch {
-      // ignore
-    }
-  }, [story]);
+  }, []);
 
   useEffect(() => {
     try {
@@ -872,7 +737,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         ...settings,
         musicTrackUrl: settings.musicTrackUrl.startsWith('blob:')
           ? DEFAULT_SETTINGS.musicTrackUrl
-          : settings.musicTrackUrl,
+          : isSafeAudioUrl(settings.musicTrackUrl)
+            ? settings.musicTrackUrl
+            : DEFAULT_SETTINGS.musicTrackUrl,
       };
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(toStore));
     } catch {
@@ -880,29 +747,74 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
   }, [settings]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(ONLINE_PROFILE_STORAGE_KEY, JSON.stringify(onlineProfile));
-    } catch {
-      // ignore
+  const apiRequest = async <T,>(
+    url: string,
+    init: { method?: string; body?: unknown } = {}
+  ): Promise<{ ok: true; data: T } | { ok: false; error: string; status: number }> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (authTokenRef.current) {
+      headers.Authorization = `Bearer ${authTokenRef.current}`;
     }
-  }, [onlineProfile]);
 
-  useEffect(() => {
     try {
-      localStorage.setItem(ONLINE_LEAGUES_STORAGE_KEY, JSON.stringify(onlineLeagues));
+      const res = await fetch(url, {
+        method: init.method ?? 'GET',
+        headers,
+        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      });
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        if (res.status === 401 && authTokenRef.current) {
+          authTokenRef.current = null;
+          setIsAuthenticated(false);
+          setAccount(DEFAULT_ACCOUNT);
+          setStory(null);
+          setOnlineProfile(createFreshOnlineProfile());
+          setRankedServerPlayers([]);
+          setView('auth');
+        }
+        return {
+          ok: false,
+          status: res.status,
+          error:
+            typeof json.error === 'string'
+              ? json.error
+              : 'No se pudo completar la operación en el servidor.',
+        };
+      }
+      return { ok: true, data: json as T };
     } catch {
-      // ignore
+      return {
+        ok: false,
+        status: 0,
+        error: 'Error de conexión con el servidor. Comprueba tu red e inténtalo de nuevo.',
+      };
     }
-  }, [onlineLeagues]);
+  };
 
+  // Sync Story, OnlineLivery, and Account XP to external SQLite backend when authenticated
   useEffect(() => {
-    try {
-      localStorage.setItem(RANKED_SERVER_STORAGE_KEY, JSON.stringify(rankedServerPlayers));
-    } catch {
-      // ignore
+    if (!isAuthenticated || !authTokenRef.current) return;
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
     }
-  }, [rankedServerPlayers]);
+
+    const timer = window.setTimeout(() => {
+      void apiRequest('/api/game/state', {
+        method: 'PUT',
+        body: {
+          story,
+          onlineLivery,
+          account: { xp: account.xp },
+        },
+      });
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated, story, onlineLivery, account.xp]);
 
   // Desbloqueo automático de Neumáticos cuando se cumplen ambas condiciones
   useEffect(() => {
@@ -943,156 +855,103 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const showToast = (msg: string) => setToast(msg);
 
   const updateSettings = (patch: Partial<GameSettings>) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
+    setSettings((prev) => {
+      const nextUrl =
+        patch.musicTrackUrl !== undefined
+          ? isSafeAudioUrl(patch.musicTrackUrl)
+            ? patch.musicTrackUrl
+            : prev.musicTrackUrl
+          : prev.musicTrackUrl;
+      return { ...prev, ...patch, musicTrackUrl: nextUrl };
+    });
   };
 
-  const loginAccount = (username: string, password: string): { ok: boolean; error?: string } => {
+  interface AuthSuccessPayload {
+    token: string;
+    account: AccountState;
+    story: StoryState | null;
+    onlineProfile: OnlineProfileState;
+    onlineLivery: CarLivery;
+    leagues: OnlineLeague[];
+    rankedPlayers: RankedServerPlayer[];
+  }
+
+  const hydrateAuthenticatedSession = (payload: AuthSuccessPayload) => {
+    authTokenRef.current = payload.token;
+    skipNextSyncRef.current = true;
+    setAccount(payload.account);
+    setStory(payload.story);
+    setOnlineProfile(payload.onlineProfile);
+    setOnlineLivery(payload.onlineLivery ?? { ...DEFAULT_ONLINE_LIVERY });
+    setOnlineLeagues(payload.leagues?.length ? payload.leagues : INITIAL_PUBLIC_LEAGUES);
+    setRankedServerPlayers(payload.rankedPlayers ?? []);
+    setIsAuthenticated(true);
+    setView('main_menu');
+  };
+
+  const loginAccount = async (
+    username: string,
+    password: string
+  ): Promise<{ ok: boolean; error?: string }> => {
     const cleanUser = username.trim();
     if (!cleanUser || !password) {
       return { ok: false, error: 'Introduce tu usuario y contraseña.' };
     }
-    const cleanKey = normalizeUserKey(cleanUser);
-    const users = readStoredUsers();
-    const matched = users.find((u) => normalizeUserKey(u.username) === cleanKey);
-    if (matched) {
-      if (matched.password && matched.password !== password) {
-        return { ok: false, error: 'Contraseña incorrecta.' };
-      }
-      upsertStoredUser(account);
-      setAccount(matched.account);
-      localStorage.setItem(AUTH_SESSION_KEY, 'active');
-      setIsAuthenticated(true);
-      setView('main_menu');
-      showToast(`Bienvenido de nuevo al paddock, ${matched.account.username}.`);
-      return { ok: true };
+    const res = await apiRequest<AuthSuccessPayload>('/api/auth/login', {
+      method: 'POST',
+      body: { username: cleanUser, password },
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error };
     }
-
-    if (
-      users.length === 0 ||
-      normalizeUserKey(account.username) === cleanKey ||
-      cleanKey === 'manager alfa'
-    ) {
-      if (password.length < 4) {
-        return { ok: false, error: 'La contraseña debe tener al menos 4 caracteres.' };
-      }
-      upsertStoredUser(account);
-      const nextAcc: AccountState =
-        normalizeUserKey(account.username) === cleanKey
-          ? account
-          : cleanKey === 'manager alfa'
-            ? { ...DEFAULT_ACCOUNT, username: 'Mánager Alfa', level: 77, xp: 7600 }
-            : { ...DEFAULT_ACCOUNT, username: cleanUser };
-      upsertStoredUser(nextAcc, password);
-      setAccount(nextAcc);
-      localStorage.setItem(AUTH_SESSION_KEY, 'active');
-      setIsAuthenticated(true);
-      setView('main_menu');
-      showToast(`Sesión iniciada como ${nextAcc.username}.`);
-      return { ok: true };
-    }
-
-    return { ok: false, error: 'Usuario no encontrado. Regístrate en la pestaña contigua.' };
+    hydrateAuthenticatedSession(res.data);
+    showToast(`Bienvenido de nuevo al paddock, ${res.data.account.username}.`);
+    return { ok: true };
   };
 
-  const registerAccount = (payload: {
+  const registerAccount = async (payload: {
     username: string;
     teamName: string;
     email?: string;
     password: string;
-  }): { ok: boolean; error?: string } => {
-    const cleanUser = payload.username.trim();
-    const cleanTeam = payload.teamName.trim();
-    if (cleanUser.length < 2) {
-      return { ok: false, error: 'El nombre de usuario necesita al menos 2 caracteres.' };
-    }
-    if (cleanTeam.length < 2) {
-      return { ok: false, error: 'Indica el nombre de tu escudería.' };
-    }
-    if (payload.password.length < 6) {
-      return { ok: false, error: 'La contraseña debe tener al menos 6 caracteres.' };
-    }
-
-    upsertStoredUser(account);
-    const users = readStoredUsers();
-    if (users.some((u) => normalizeUserKey(u.username) === normalizeUserKey(cleanUser))) {
-      return { ok: false, error: 'Ese nombre de usuario ya está registrado.' };
-    }
-
-    const newAcc: AccountState = {
-      username: cleanUser,
-      teamName: cleanTeam,
-      email: payload.email?.trim() || undefined,
-      xp: 0,
-      level: 1,
-      onlineWins: 0,
-      onlineRaces: 0,
-    };
-
-    const nextUsers: StoredUserRecord[] = [
-      ...users,
-      {
-        username: cleanUser,
-        teamName: cleanTeam,
-        email: newAcc.email,
+  }): Promise<{ ok: boolean; error?: string }> => {
+    const res = await apiRequest<AuthSuccessPayload>('/api/auth/register', {
+      method: 'POST',
+      body: {
+        username: payload.username.trim(),
+        teamName: payload.teamName.trim(),
+        email: payload.email?.trim() || undefined,
         password: payload.password,
-        account: newAcc,
       },
-    ];
-    try {
-      localStorage.setItem(AUTH_USERS_KEY, JSON.stringify(nextUsers));
-      localStorage.setItem(AUTH_SESSION_KEY, 'active');
-    } catch {
-      // ignore
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error };
     }
-
-    setAccount(newAcc);
-    setIsAuthenticated(true);
-    setView('main_menu');
-    showToast(`Escudería ${cleanTeam} registrada. ¡Bienvenido, ${cleanUser}!`);
+    hydrateAuthenticatedSession(res.data);
+    showToast(
+      `Escudería ${res.data.account.teamName ?? ''} registrada con éxito. ¡Bienvenido, ${res.data.account.username}!`
+    );
     return { ok: true };
   };
 
-  const quickDemoLogin = () => {
-    localStorage.setItem(AUTH_SESSION_KEY, 'active');
-    setIsAuthenticated(true);
-    setView('main_menu');
-    showToast(`Acceso directo al paddock (${account.username}).`);
-  };
-
-  const restoreAlphaAccount = () => {
-    upsertStoredUser(account);
-    const users = readStoredUsers();
-    const existingAlpha = users.find((u) => normalizeUserKey(u.username) === 'manager alfa');
-    const baseAcc = existingAlpha?.account ?? DEFAULT_ACCOUNT;
-    const restoredAcc: AccountState = {
-      ...baseAcc,
-      username: 'Mánager Alfa',
-      teamName: baseAcc.teamName || story?.teamName || 'Scuderia Apex',
-      level: Math.max(baseAcc.level || 1, 77),
-      xp: Math.max(baseAcc.xp || 0, 7600),
-      onlineWins: Math.max(baseAcc.onlineWins || 0, 1),
-      onlineRaces: Math.max(baseAcc.onlineRaces || 0, 4),
-    };
-    upsertStoredUser(restoredAcc, existingAlpha?.password ?? '');
-    try {
-      localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(restoredAcc));
-      localStorage.setItem(AUTH_SESSION_KEY, 'active');
-    } catch {
-      // ignore
-    }
-    setAccount(restoredAcc);
-    setSettingsOpen(false);
-    setIsAuthenticated(true);
-    setView('main_menu');
-    showToast('Cuenta Mánager Alfa recuperada al Nivel 77.');
-  };
-
   const logoutAccount = () => {
-    try {
-      localStorage.removeItem(AUTH_SESSION_KEY);
-    } catch {
-      // ignore
+    const tokenToRevoke = authTokenRef.current;
+    if (tokenToRevoke) {
+      void fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenToRevoke}`,
+        },
+      }).catch(() => {});
     }
+    authTokenRef.current = null;
+    setAccount(DEFAULT_ACCOUNT);
+    setStory(null);
+    setOnlineLivery({ ...DEFAULT_ONLINE_LIVERY });
+    setOnlineProfile(createFreshOnlineProfile());
+    setOnlineLeagues(INITIAL_PUBLIC_LEAGUES);
+    setRankedServerPlayers([]);
     setSettingsOpen(false);
     setIsAuthenticated(false);
     setIntroReplayNonce((n) => n + 1);
@@ -1178,16 +1037,24 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   };
 
   const saveAndExitStory = () => {
-    if (story) {
-      localStorage.setItem(STORY_STORAGE_KEY, JSON.stringify(story));
-      showToast('Tablet OS, progreso y telemetría guardados automáticamente.');
+    if (story && authTokenRef.current) {
+      void apiRequest('/api/game/state', {
+        method: 'PUT',
+        body: { story, onlineLivery, account: { xp: account.xp } },
+      });
+      showToast('Tablet OS, progreso y telemetría guardados en servidor.');
     }
     setView('main_menu');
   };
 
   const deleteStoryAndRestart = () => {
-    localStorage.removeItem(STORY_STORAGE_KEY);
     setStory(null);
+    if (authTokenRef.current) {
+      void apiRequest('/api/game/state', {
+        method: 'PUT',
+        body: { story: null, onlineLivery, account: { xp: account.xp } },
+      });
+    }
     setView('category_select');
     showToast('Partida eliminada. Elige disciplina para iniciar de nuevo.');
   };
@@ -2693,464 +2560,280 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const unlockOnlineTestLevel10 = () => {
-    setAccount((prev) => {
-      if (prev.level >= 10) return prev;
-      return {
-        ...prev,
-        level: 10,
-        xp: Math.max(prev.xp, 900),
-      };
-    });
-    showToast('Modo Pruebas activado: cuenta global subida a Nivel 10 (Modo Online desbloqueado).');
-  };
-
-  const buyCoinPack = (coins: number, priceEur: number) => {
-    setOnlineProfile((prev) => ({
-      ...prev,
-      coins: prev.coins + coins,
-    }));
-    showToast(`Compra simulada (${priceEur.toFixed(2).replace('.', ',')}€): +${coins} Coins acreditadas.`);
-  };
-
-  const buyMoneyWithCoins = (moneyM: number, coinsCost: number): boolean => {
-    if (onlineProfile.coins < coinsCost) {
-      showToast(`No tienes suficientes Coins (${coinsCost} requeridas).`);
+  const buyMoneyWithCoins = async (packId: string): Promise<boolean> => {
+    const pack = MONEY_PACKS.find((p) => p.id === packId);
+    if (!pack) return false;
+    const res = await apiRequest<{ onlineProfile: OnlineProfileState }>(
+      '/api/online/store/redeem-money',
+      {
+        method: 'POST',
+        body: { packId },
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error);
       return false;
     }
-    setOnlineProfile((prev) => ({
-      ...prev,
-      coins: prev.coins - coinsCost,
-      onlineBudgetM: Number((prev.onlineBudgetM + moneyM).toFixed(2)),
-    }));
-    showToast(`Canje completado: +${moneyM}M en tu presupuesto Online (-${coinsCost} Coins).`);
+    setOnlineProfile(res.data.onlineProfile);
+    showToast(
+      `Canje completado: +${pack.moneyM}M en tu presupuesto Online (-${pack.coinsCost} Coins).`
+    );
     return true;
   };
 
-  const buyTrackSkin = (skinId: TrackSkinId, priceEur: number, famaBonus: number) => {
-    if (onlineProfile.ownedTrackSkins.includes(skinId)) {
-      equipTrackSkin(skinId);
-      return;
+  const unlockTrackSkin = async (skinId: TrackSkinId): Promise<boolean> => {
+    const res = await apiRequest<{ onlineProfile: OnlineProfileState; alreadyOwned: boolean }>(
+      '/api/online/store/unlock-skin',
+      { method: 'POST', body: { skinId } }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return false;
     }
-    setOnlineProfile((prev) => ({
-      ...prev,
-      ownedTrackSkins: [...prev.ownedTrackSkins, skinId],
-      equippedTrackSkin: skinId,
-      onlineFama: prev.onlineFama + famaBonus,
-    }));
+    setOnlineProfile(res.data.onlineProfile);
     const meta = TRACK_SKINS.find((s) => s.id === skinId);
     showToast(
-      `Skin "${meta?.name ?? skinId}" desbloqueada (${priceEur.toFixed(2).replace('.', ',')}€) y equipada (+${famaBonus} Fama).`
+      res.data.alreadyOwned
+        ? `Aspecto visual "${meta?.name ?? skinId}" equipado en tus pistas 3D.`
+        : `Skin "${meta?.name ?? skinId}" desbloqueada con Coins y equipada (+${meta?.famaBonus ?? 0} Fama).`
     );
+    return true;
   };
 
-  const equipTrackSkin = (skinId: TrackSkinId) => {
-    if (!onlineProfile.ownedTrackSkins.includes(skinId)) return;
-    setOnlineProfile((prev) => ({ ...prev, equippedTrackSkin: skinId }));
+  const equipTrackSkin = async (skinId: TrackSkinId) => {
+    const res = await apiRequest<{ onlineProfile: OnlineProfileState }>(
+      '/api/online/store/equip-skin',
+      {
+        method: 'POST',
+        body: { skinId },
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return;
+    }
+    setOnlineProfile(res.data.onlineProfile);
     const meta = TRACK_SKINS.find((s) => s.id === skinId);
     showToast(`Aspecto visual "${meta?.name ?? skinId}" equipado en tus pistas 3D.`);
   };
 
-  const selectOnlineSponsor = (sponsorId: string) => {
+  const selectOnlineSponsor = async (sponsorId: string) => {
+    const res = await apiRequest<{ onlineProfile: OnlineProfileState }>('/api/online/sponsor', {
+      method: 'POST',
+      body: { sponsorId },
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return;
+    }
+    setOnlineProfile(res.data.onlineProfile);
     const sp = ONLINE_SPONSORS.find((s) => s.id === sponsorId);
-    if (!sp) return;
-    if (onlineProfile.onlineLevel < sp.minOnlineLevel) {
-      showToast(`${sp.brandName} exige Nivel Online ${sp.minOnlineLevel}.`);
-      return;
+    if (sp) {
+      showToast(`Patrocinador Online activado: ${sp.brandName} (+${sp.rewardCoins} Coins/meta).`);
     }
-    setOnlineProfile((prev) => ({ ...prev, activeSponsorId: sp.id }));
-    showToast(`Patrocinador Online activado: ${sp.brandName} (+${sp.rewardCoins} Coins/meta).`);
   };
 
-  const upgradeOnlineHQ = (moduleId: OnlineHQModuleId) => {
-    const mod = onlineProfile.hqModules.find((m) => m.id === moduleId);
-    if (!mod) return;
-    if (mod.level >= mod.maxLevel) {
-      showToast(`${mod.name} ya alcanzó el nivel máximo (50).`);
+  const upgradeOnlineHQ = async (moduleId: OnlineHQModuleId) => {
+    const res = await apiRequest<{
+      onlineProfile: OnlineProfileState;
+      upgradedModule: string;
+      nextLevel: number;
+    }>('/api/online/hq/upgrade', {
+      method: 'POST',
+      body: { moduleId },
+    });
+    if (!res.ok) {
+      showToast(res.error);
       return;
     }
-    if (mod.level >= onlineProfile.onlineLevel) {
-      showToast(
-        `Tope alcanzado: necesitas Nivel Online ${mod.level + 1} para mejorar ${mod.name}.`
-      );
-      return;
-    }
-    if (onlineProfile.onlineBudgetM < mod.upgradeCostM) {
-      showToast(`Presupuesto insuficiente (€${mod.upgradeCostM.toFixed(2)}M requeridos).`);
-      return;
-    }
-
-    const nextLvl = mod.level + 1;
-    setOnlineProfile((prev) => ({
-      ...prev,
-      onlineBudgetM: Number((prev.onlineBudgetM - mod.upgradeCostM).toFixed(2)),
-      hqModules: prev.hqModules.map((m) =>
-        m.id === moduleId
-          ? {
-              ...m,
-              level: nextLvl,
-              upgradeCostM: getOnlineHqUpgradeCostM(nextLvl, moduleId),
-            }
-          : m
-      ),
-    }));
-    showToast(`${mod.name} mejorado a Nivel ${nextLvl}.`);
+    setOnlineProfile(res.data.onlineProfile);
+    showToast(`${res.data.upgradedModule} mejorado a Nivel ${res.data.nextLevel}.`);
   };
 
-  const refreshOnlineMarket = (useCoins = false) => {
-    const marketLvl =
-      onlineProfile.hqModules.find((m) => m.id === 'market')?.level ?? 1;
-    if (useCoins) {
-      if (onlineProfile.coins < 1) {
-        showToast('Necesitas 1 Coin para ojeo inmediato del mercado.');
-        return;
+  const refreshOnlineMarket = async (useCoins = false) => {
+    const res = await apiRequest<{ onlineProfile: OnlineProfileState }>(
+      '/api/online/market/refresh',
+      {
+        method: 'POST',
+        body: { useCoins },
       }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return;
     }
-    const freshPool = generateOnlineMarketPool(marketLvl, 12);
-    setOnlineProfile((prev) => ({
-      ...prev,
-      coins: useCoins ? prev.coins - 1 : prev.coins,
-      marketPool: freshPool,
-    }));
+    setOnlineProfile(res.data.onlineProfile);
     showToast('Mercado Online actualizado con nuevos pilotos aleatorios (Nvl 1–50).');
   };
 
-  const buyOnlineDriver = (driver: OnlineMarketDriver): boolean => {
-    if (onlineProfile.drivers.length >= 2) {
-      showToast('Ya tienes 2 pilotos en tu alineación de liga. Vende uno primero.');
+  const buyOnlineDriver = async (driver: OnlineMarketDriver): Promise<boolean> => {
+    const res = await apiRequest<{ onlineProfile: OnlineProfileState; driver: OnlineMarketDriver }>(
+      '/api/online/market/buy',
+      { method: 'POST', body: { driverId: driver.id } }
+    );
+    if (!res.ok) {
+      showToast(res.error);
       return false;
     }
-    if (onlineProfile.onlineBudgetM < driver.priceM) {
-      showToast(`Presupuesto insuficiente (€${driver.priceM.toFixed(2)}M requeridos).`);
-      return false;
-    }
-    setOnlineProfile((prev) => ({
-      ...prev,
-      onlineBudgetM: Number((prev.onlineBudgetM - driver.priceM).toFixed(2)),
-      drivers: [...prev.drivers, driver],
-      marketPool: prev.marketPool.filter((d) => d.id !== driver.id),
-    }));
-    showToast(`Fichaje directo completado: ${driver.name} (Nvl ${driver.level}) se une al equipo.`);
+    setOnlineProfile(res.data.onlineProfile);
+    showToast(
+      `Fichaje directo completado: ${res.data.driver.name} (Nvl ${res.data.driver.level}) se une al equipo.`
+    );
     return true;
   };
 
-  const sellOnlineDriver = (driverId: string) => {
-    const target = onlineProfile.drivers.find((d) => d.id === driverId);
-    if (!target) return;
-    const refund = Number((target.priceM * 0.72).toFixed(2));
-    setOnlineProfile((prev) => ({
-      ...prev,
-      onlineBudgetM: Number((prev.onlineBudgetM + refund).toFixed(2)),
-      drivers: prev.drivers.filter((d) => d.id !== driverId),
-    }));
-    showToast(`${target.name} traspasado (+€${refund.toFixed(2)}M recuperados).`);
+  const sellOnlineDriver = async (driverId: string) => {
+    const res = await apiRequest<{
+      onlineProfile: OnlineProfileState;
+      soldDriver: OnlineMarketDriver;
+      refund: number;
+    }>('/api/online/market/sell', {
+      method: 'POST',
+      body: { driverId },
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return;
+    }
+    setOnlineProfile(res.data.onlineProfile);
+    showToast(
+      `${res.data.soldDriver.name} traspasado (+€${res.data.refund.toFixed(2)}M recuperados).`
+    );
   };
 
-  const createOnlineLeague = (payload: {
+  const createOnlineLeague = async (payload: {
     name: string;
     description: string;
     country: string;
     scheduleTime: string;
     discipline: DisciplineId;
     logoUrl: string;
-  }): boolean => {
-    const feeM = onlineProfile.leaguesCreatedCount === 0 ? 5 : 15;
-    if (onlineProfile.onlineBudgetM < feeM) {
-      showToast(
-        `Saldo insuficiente para fundar la liga (requiere €${feeM}M en tu presupuesto Online).`
-      );
+  }): Promise<boolean> => {
+    const res = await apiRequest<{
+      onlineProfile: OnlineProfileState;
+      leagues: OnlineLeague[];
+      createdLeague: OnlineLeague;
+      feeM: number;
+    }>('/api/online/leagues', {
+      method: 'POST',
+      body: payload,
+    });
+    if (!res.ok) {
+      showToast(res.error);
       return false;
     }
-    const cleanName = payload.name.trim();
-    if (cleanName.length < 3) {
-      showToast('Indica un nombre de al menos 3 caracteres para la liga.');
-      return false;
-    }
-
-    const newId = `lg-user-${Date.now()}`;
-    const code = `${cleanName.slice(0, 4).toUpperCase().replace(/[^A-Z0-9]/g, 'MS')}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const newLeague: OnlineLeague = {
-      id: newId,
-      name: cleanName,
-      description:
-        payload.description.trim() ||
-        'Liga abierta multijugador creada para competir con amigos y comunidad.',
-      country: payload.country || 'España',
-      scheduleTime: payload.scheduleTime || '21:00',
-      discipline: payload.discipline,
-      logoUrl: payload.logoUrl,
-      creatorName: account.username,
-      inviteCode: code,
-      isPublic: true,
-      roundNumber: 1,
-      totalRounds: getDisciplineCircuits(payload.discipline).length,
-      nextCircuitId: getDisciplineCircuits(payload.discipline)[0]?.id ?? 'espana',
-      members: [
-        {
-          id: 'player-self',
-          managerName: account.username,
-          teamName: account.teamName || 'Scuderia Apex',
-          country: payload.country || 'España',
-          isPlayer: true,
-          points: 0,
-          wins: 0,
-          podiums: 0,
-          fastestLaps: 0,
-          racesCompleted: 0,
-          teamColor: onlineLivery.primaryColor,
-        },
-      ],
-    };
-
-    setOnlineLeagues((prev) => [newLeague, ...prev]);
-    setOnlineProfile((prev) => ({
-      ...prev,
-      onlineBudgetM: Number((prev.onlineBudgetM - feeM).toFixed(2)),
-      leaguesCreatedCount: prev.leaguesCreatedCount + 1,
-      activeLeagueId: newId,
-      joinedLeagueIds: [...prev.joinedLeagueIds, newId],
-    }));
-    showToast(`¡Liga "${cleanName}" fundada (-€${feeM}M)! Código de invitación: ${code}`);
+    setOnlineProfile(res.data.onlineProfile);
+    setOnlineLeagues(res.data.leagues);
+    showToast(
+      `¡Liga "${res.data.createdLeague.name}" fundada (-€${res.data.feeM}M)! Código: ${res.data.createdLeague.inviteCode}`
+    );
     return true;
   };
 
-  const joinOnlineLeague = (leagueId: string) => {
-    const target = onlineLeagues.find((l) => l.id === leagueId);
-    if (!target) return;
+  const joinOnlineLeague = async (leagueId: string) => {
+    const res = await apiRequest<{
+      onlineProfile: OnlineProfileState;
+      leagues: OnlineLeague[];
+    }>(`/api/online/leagues/${encodeURIComponent(leagueId)}/join`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return;
+    }
+    setOnlineProfile(res.data.onlineProfile);
+    setOnlineLeagues(res.data.leagues);
+    const joined = res.data.leagues.find((l) => l.id === leagueId);
+    if (joined) {
+      showToast(`Te has unido a "${joined.name}" (${joined.scheduleTime} · ${joined.country}).`);
+    }
+  };
 
-    setOnlineLeagues((prev) =>
-      prev.map((lg) => {
-        if (lg.id !== leagueId) return lg;
-        const alreadyIn = lg.members.some((m) => m.id === 'player-self');
-        if (alreadyIn) return lg;
-        return {
-          ...lg,
-          members: [
-            ...lg.members,
-            {
-              id: 'player-self',
-              managerName: account.username,
-              teamName: account.teamName || 'Scuderia Apex',
-              country: 'España',
-              isPlayer: true,
-              points: 0,
-              wins: 0,
-              podiums: 0,
-              fastestLaps: 0,
-              racesCompleted: 0,
-              teamColor: onlineLivery.primaryColor,
-            },
-          ],
-        };
-      })
+  const selectActiveLeague = async (leagueId: string | null) => {
+    const res = await apiRequest<{ onlineProfile: OnlineProfileState }>(
+      '/api/online/leagues/select',
+      {
+        method: 'POST',
+        body: { leagueId },
+      }
     );
-
-    setOnlineProfile((prev) => ({
-      ...prev,
-      activeLeagueId: leagueId,
-      joinedLeagueIds: prev.joinedLeagueIds.includes(leagueId)
-        ? prev.joinedLeagueIds
-        : [...prev.joinedLeagueIds, leagueId],
-    }));
-    showToast(`Te has unido a "${target.name}" (${target.scheduleTime} · ${target.country}).`);
+    if (!res.ok) {
+      showToast(res.error);
+      return;
+    }
+    setOnlineProfile(res.data.onlineProfile);
   };
 
-  const selectActiveLeague = (leagueId: string | null) => {
-    setOnlineProfile((prev) => ({ ...prev, activeLeagueId: leagueId }));
-  };
-
-  const completeOnlineLeagueRace = (
+  const completeOnlineLeagueRace = async (
     leagueId: string,
     p1Pos: number,
     p2Pos: number,
-    raceClassification?: { id: string; name: string; teamName: string; position: number; dnf?: boolean }[]
+    raceClassification?: {
+      id: string;
+      name: string;
+      teamName: string;
+      position: number;
+      dnf?: boolean;
+    }[]
   ) => {
-    const bestPos = Math.min(p1Pos, p2Pos);
-    const ptsEarned = (PTS_TABLE[p1Pos] ?? 0) + (PTS_TABLE[p2Pos] ?? 0);
-    const wonRace = bestPos === 1;
-    const podiumCount = (p1Pos <= 3 ? 1 : 0) + (p2Pos <= 3 ? 1 : 0);
-
-    const activeSp = ONLINE_SPONSORS.find((s) => s.id === onlineProfile.activeSponsorId);
-    const sponsorMet = activeSp ? bestPos <= activeSp.targetPos : false;
-    const coinsEarned = sponsorMet && activeSp ? activeSp.rewardCoins : 0;
-    const sponsorMoneyM = sponsorMet && activeSp ? activeSp.rewardMoneyM : 0;
-    const racePrizeM = Number((Math.max(0.5, (21 - bestPos) * 0.22)).toFixed(2));
-    const totalPrizeM = Number((racePrizeM + sponsorMoneyM).toFixed(2));
-
-    const xpEarned = Math.round(68 + (21 - bestPos) * 7 + (wonRace ? 45 : 0));
-    const newTotalXp = onlineProfile.onlineXp + xpEarned;
-    const levelState = computeOnlineLevelProgress(newTotalXp);
-
-    setOnlineLeagues((prev) =>
-      prev.map((lg) => {
-        if (lg.id !== leagueId) return lg;
-        const leagueCircuitIds = getDisciplineCircuits(lg.discipline).map((c) => c.id);
-        const nextRound = lg.roundNumber >= lg.totalRounds ? 1 : lg.roundNumber + 1;
-        const nextCircuitId = leagueCircuitIds[lg.roundNumber % leagueCircuitIds.length] ?? 'espana';
-        const updatedMembers = lg.members
-          .map((m, idx) => {
-            if (m.id === 'player-self') {
-              return {
-                ...m,
-                points: m.points + ptsEarned,
-                wins: m.wins + (wonRace ? 1 : 0),
-                podiums: m.podiums + podiumCount,
-                fastestLaps: m.fastestLaps + (bestPos <= 2 ? 1 : 0),
-                racesCompleted: m.racesCompleted + 1,
-              };
-            }
-            const rivalMatch = raceClassification?.find((rc) => rc.teamName === m.teamName);
-            const rivalPos = rivalMatch?.position ?? Math.min(18, 3 + idx * 2);
-            const rPts = PTS_TABLE[rivalPos] ?? 2;
-            return {
-              ...m,
-              points: m.points + rPts,
-              wins: m.wins + (rivalPos === 1 ? 1 : 0),
-              podiums: m.podiums + (rivalPos <= 3 ? 1 : 0),
-              racesCompleted: m.racesCompleted + 1,
-            };
-          })
-          .sort((a, b) => b.points - a.points || b.wins - a.wins);
-
-        return {
-          ...lg,
-          roundNumber: nextRound,
-          nextCircuitId,
-          members: updatedMembers,
-        };
-      })
-    );
-
-    const nextWeeklyWins = onlineProfile.weeklyWins + (wonRace ? 1 : 0);
-    const nextWeeklyPoints = onlineProfile.weeklyPoints + ptsEarned;
-    const nextWeeklyRaces = onlineProfile.weeklyRaces + 1;
-
-    setOnlineProfile((prev) => ({
-      ...prev,
-      onlineXp: newTotalXp,
-      onlineLevel: levelState.level,
-      coins: prev.coins + coinsEarned,
-      onlineBudgetM: Number((prev.onlineBudgetM + totalPrizeM).toFixed(2)),
-      onlineFama: Math.min(200, prev.onlineFama + (wonRace ? 4 : 1)),
-      weeklyWins: nextWeeklyWins,
-      weeklyPoints: nextWeeklyPoints,
-      weeklyRaces: nextWeeklyRaces,
-      sponsorProgressRaces: prev.sponsorProgressRaces + 1,
-    }));
-
-    setAccount((prev) => ({
-      ...prev,
-      xp: prev.xp + 28,
-      level: Math.floor((prev.xp + 28) / 100) + 1,
-      onlineRaces: prev.onlineRaces + 1,
-      onlineWins: prev.onlineWins + (wonRace ? 1 : 0),
-    }));
-
-    showToast(
-      `Carrera de Liga cerrada (P${p1Pos} / P${p2Pos}): +${xpEarned} XP Online, +€${totalPrizeM}M${coinsEarned > 0 ? ` y +${coinsEarned} Coins` : ''}.`
-    );
-
-    return {
-      xpEarned,
-      newOnlineLevel: levelState.level,
-      coinsEarned,
-      prizeM: totalPrizeM,
-    };
-  };
-
-  const closeOrClaimRankedCycle = () => {
-    const tierOrder: OnlineRankedTier[] = [
-      'Learner',
-      'Amateur',
-      'Professional',
-      'King',
-      'GOAT',
-    ];
-    const currentTier = onlineProfile.rankedTier;
-    const tierPlayers = [
-      ...rankedServerPlayers.filter((p) => p.tier === currentTier),
-      {
-        id: 'player-self',
-        managerName: account.username,
-        teamName: account.teamName || 'Scuderia Apex',
-        country: 'España',
-        tier: currentTier,
-        weeklyWins: onlineProfile.weeklyWins,
-        weeklyPoints: onlineProfile.weeklyPoints,
-        weeklyRaces: onlineProfile.weeklyRaces,
-        fairnessScore: computeFairnessScore(
-          onlineProfile.weeklyWins,
-          onlineProfile.weeklyPoints,
-          onlineProfile.weeklyRaces
-        ),
-        isPlayer: true,
-      },
-    ].sort(
-      (a, b) =>
-        b.weeklyWins - a.weeklyWins ||
-        b.fairnessScore - a.fairnessScore ||
-        b.weeklyPoints - a.weeklyPoints
-    );
-
-    const rankPos = tierPlayers.findIndex((p) => p.isPlayer) + 1;
-    const totalInTier = tierPlayers.length;
-    const prizeM = getWeeklyRankedPrizeM(currentTier, rankPos);
-    const tierIdx = tierOrder.indexOf(currentTier);
-
-    let newTier: OnlineRankedTier = currentTier;
-    let outcomeLabel = `Mantienes división ${currentTier.toUpperCase()} (P${rankPos}/${totalInTier})`;
-
-    if (rankPos <= 10 && tierIdx < tierOrder.length - 1) {
-      newTier = tierOrder[tierIdx + 1];
-      outcomeLabel = `¡ASCENSO! Top ${rankPos} -> Subes a ${newTier.toUpperCase()}`;
-    } else if (rankPos > totalInTier - 3 && tierIdx > 0) {
-      newTier = tierOrder[tierIdx - 1];
-      outcomeLabel = `Descenso de ciclo (P${rankPos}/${totalInTier}) -> Bajas a ${newTier.toUpperCase()}`;
+    const res = await apiRequest<{
+      account: AccountState;
+      onlineProfile: OnlineProfileState;
+      leagues: OnlineLeague[];
+      rankedPlayers: RankedServerPlayer[];
+      reward: { xpEarned: number; newOnlineLevel: number; coinsEarned: number; prizeM: number };
+    }>(`/api/online/leagues/${encodeURIComponent(leagueId)}/race`, {
+      method: 'POST',
+      body: { p1Pos, p2Pos, raceClassification },
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return {
+        xpEarned: 0,
+        newOnlineLevel: onlineProfile.onlineLevel,
+        coinsEarned: 0,
+        prizeM: 0,
+      };
     }
 
-    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-    setOnlineProfile((prev) => ({
-      ...prev,
-      rankedTier: newTier,
-      onlineBudgetM: Number((prev.onlineBudgetM + prizeM).toFixed(2)),
-      weeklyWins: 0,
-      weeklyPoints: 0,
-      weeklyRaces: 0,
-      lastCycleClaimAt: Date.now(),
-      rankedCycleEndsAt: Date.now() + sevenDaysMs,
-    }));
+    skipNextSyncRef.current = true;
+    setAccount(res.data.account);
+    setOnlineProfile(res.data.onlineProfile);
+    setOnlineLeagues(res.data.leagues);
+    setRankedServerPlayers(res.data.rankedPlayers);
 
-    setRankedServerPlayers(generateInitialRankedPlayers());
+    const { xpEarned, coinsEarned, prizeM } = res.data.reward;
+    showToast(
+      `Carrera de Liga cerrada (P${p1Pos} / P${p2Pos}): +${xpEarned} XP Online, +€${prizeM}M${coinsEarned > 0 ? ` y +${coinsEarned} Coins` : ''}.`
+    );
+    return res.data.reward;
+  };
 
+  const closeOrClaimRankedCycle = async () => {
+    const res = await apiRequest<{
+      onlineProfile: OnlineProfileState;
+      rankedPlayers: RankedServerPlayer[];
+      outcome: {
+        oldTier: OnlineRankedTier;
+        newTier: OnlineRankedTier;
+        rankPos: number;
+        prizeM: number;
+        outcomeLabel: string;
+      };
+    }>('/api/online/ranked/claim-cycle', {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return { ok: false, error: res.error };
+    }
+    setOnlineProfile(res.data.onlineProfile);
+    setRankedServerPlayers(res.data.rankedPlayers);
+    const { outcomeLabel, prizeM } = res.data.outcome;
     showToast(
       `Ciclo Ranked 7 días cerrado: ${outcomeLabel}${prizeM > 0 ? ` (+€${prizeM}M premio)` : ''}.`
     );
-
-    return {
-      oldTier: currentTier,
-      newTier,
-      rankPos,
-      prizeM,
-      outcomeLabel,
-    };
-  };
-
-  const completeOnlineRace = (pos: number) => {
-    const hqBoost = story
-      ? Math.floor(story.hqModules.reduce((sum, m) => sum + m.level, 0) / 3)
-      : 0;
-    const xpEarned = Math.max(15, 35 - pos * 2 + hqBoost * 2);
-    setAccount((prev) => {
-      const totalXp = prev.xp + xpEarned;
-      return {
-        ...prev,
-        xp: totalXp,
-        level: Math.floor(totalXp / 100) + 1,
-        onlineRaces: prev.onlineRaces + 1,
-        onlineWins: pos === 1 ? prev.onlineWins + 1 : prev.onlineWins,
-      };
-    });
-    return { xpEarned };
+    return { ok: true, ...res.data.outcome };
   };
 
   return (
@@ -3173,8 +2856,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         setMusicEnergyMode,
         loginAccount,
         registerAccount,
-        quickDemoLogin,
-        restoreAlphaAccount,
         logoutAccount,
         replayIntro,
         story,
@@ -3217,10 +2898,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         onlineProfile,
         onlineLeagues,
         rankedServerPlayers,
-        unlockOnlineTestLevel10,
-        buyCoinPack,
         buyMoneyWithCoins,
-        buyTrackSkin,
+        unlockTrackSkin,
         equipTrackSkin,
         selectOnlineSponsor,
         upgradeOnlineHQ,
@@ -3232,7 +2911,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         selectActiveLeague,
         completeOnlineLeagueRace,
         closeOrClaimRankedCycle,
-        completeOnlineRace,
       }}
     >
       {children}

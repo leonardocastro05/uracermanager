@@ -1,15 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { COIN_PACKS, MONEY_PACKS, TRACK_SKINS } from '../data/onlineData';
 
 export function OnlineStorePanel() {
   const {
     onlineProfile,
-    buyCoinPack,
     buyMoneyWithCoins,
-    buyTrackSkin,
+    unlockTrackSkin,
     equipTrackSkin,
   } = useGame();
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -56,14 +56,14 @@ export function OnlineStorePanel() {
         </div>
       </div>
 
-      {/* 1. PAQUETES DE COINS (€) */}
+      {/* 1. PAQUETES DE COINS (PASARELA EN PREPARACIÓN) */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-label-caps text-xs text-amber-300">
-            RECARGA DE COINS (MONEDA EXCLUSIVA ONLINE)
+            CATÁLOGO DE COINS (MONEDA EXCLUSIVA ONLINE)
           </span>
           <span className="font-data-mono text-[11px] text-on-surface-variant">
-            También desbloqueables gratis con Patrocinadores Online
+            Gana Coins gratis en Patrocinadores Online · Pasarela de pago en lanzamiento próximo
           </span>
         </div>
 
@@ -71,7 +71,7 @@ export function OnlineStorePanel() {
           {COIN_PACKS.map((pack) => (
             <div
               key={pack.id}
-              className="glass-panel border border-amber-400/30 p-4 flex flex-col justify-between gap-3 relative hover:border-amber-400/80 transition-colors"
+              className="glass-panel border border-amber-400/25 p-4 flex flex-col justify-between gap-3 relative"
             >
               {pack.tag && (
                 <span className="self-start px-2 py-0.5 bg-amber-400/20 border border-amber-400/50 font-label-caps text-[8px] text-amber-300">
@@ -84,16 +84,12 @@ export function OnlineStorePanel() {
                   <span className="font-stat-xl text-2xl text-white">{pack.coins}</span>
                 </div>
                 <span className="font-label-caps text-[9px] text-on-surface-variant block mt-0.5">
-                  COINS ONLINE
+                  COINS ONLINE · {pack.priceEur.toFixed(2).replace('.', ',')} €
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => buyCoinPack(pack.coins, pack.priceEur)}
-                className="w-full py-2 bg-amber-400 text-black font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer"
-              >
-                {pack.priceEur.toFixed(2).replace('.', ',')} €
-              </button>
+              <div className="w-full py-2 text-center bg-white/5 border border-outline-variant/35 font-label-caps text-[9px] text-on-surface-variant">
+                PASARELA PRÓXIMAMENTE
+              </div>
             </div>
           ))}
         </div>
@@ -102,11 +98,12 @@ export function OnlineStorePanel() {
       {/* 2. CANJE DE DINERO DEL JUEGO (M) CON COINS */}
       <section className="space-y-3">
         <span className="font-label-caps text-xs text-emerald-300 block">
-          DINERO DEL JUEGO (DISPONIBLE CON COINS)
+          DINERO DEL JUEGO (CANJEABLE CON COINS)
         </span>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {MONEY_PACKS.map((mp) => {
             const enough = onlineProfile.coins >= mp.coinsCost;
+            const busy = busyId === mp.id;
             return (
               <div
                 key={mp.id}
@@ -125,11 +122,19 @@ export function OnlineStorePanel() {
                 </div>
                 <button
                   type="button"
-                  disabled={!enough}
-                  onClick={() => buyMoneyWithCoins(mp.moneyM, mp.coinsCost)}
+                  disabled={!enough || busy}
+                  onClick={async () => {
+                    if (busyId) return;
+                    setBusyId(mp.id);
+                    try {
+                      await buyMoneyWithCoins(mp.id);
+                    } finally {
+                      setBusyId(null);
+                    }
+                  }}
                   className="px-4 py-2.5 bg-emerald-500 text-black font-headline-md text-xs tracking-wider hover:brightness-110 disabled:opacity-40 cursor-pointer shrink-0"
                 >
-                  {mp.coinsCost} COINS
+                  {busy ? 'CANJEANDO...' : `${mp.coinsCost} COINS`}
                 </button>
               </div>
             );
@@ -137,7 +142,7 @@ export function OnlineStorePanel() {
         </div>
       </section>
 
-      {/* 3. ASPECTOS VISUALES DE PISTA 3D (4,99 €) */}
+      {/* 3. ASPECTOS VISUALES DE PISTA 3D (CON COINS GANADAS EN PISTA) */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-label-caps text-xs text-purple-300">
@@ -152,6 +157,8 @@ export function OnlineStorePanel() {
           {TRACK_SKINS.map((skin) => {
             const owned = onlineProfile.ownedTrackSkins.includes(skin.id);
             const equipped = onlineProfile.equippedTrackSkin === skin.id;
+            const enough = onlineProfile.coins >= skin.coinsCost;
+            const busy = busyId === skin.id;
             return (
               <div
                 key={skin.id}
@@ -191,18 +198,36 @@ export function OnlineStorePanel() {
                   ) : owned ? (
                     <button
                       type="button"
-                      onClick={() => equipTrackSkin(skin.id)}
-                      className="w-full py-2.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (busyId) return;
+                        setBusyId(skin.id);
+                        try {
+                          await equipTrackSkin(skin.id);
+                        } finally {
+                          setBusyId(null);
+                        }
+                      }}
+                      className="w-full py-2.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-wider hover:brightness-110 disabled:opacity-40 cursor-pointer"
                     >
                       EQUIPAR ASPECTO
                     </button>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => buyTrackSkin(skin.id, skin.priceEur, skin.famaBonus)}
-                      className="w-full py-2.5 bg-purple-500 text-white font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer"
+                      disabled={!enough || busy}
+                      onClick={async () => {
+                        if (busyId) return;
+                        setBusyId(skin.id);
+                        try {
+                          await unlockTrackSkin(skin.id);
+                        } finally {
+                          setBusyId(null);
+                        }
+                      }}
+                      className="w-full py-2.5 bg-purple-500 text-white font-headline-md text-xs tracking-wider hover:brightness-110 disabled:opacity-40 cursor-pointer"
                     >
-                      DESBLOQUEAR · {skin.priceEur.toFixed(2).replace('.', ',')} €
+                      {busy ? 'DESBLOQUEANDO...' : `DESBLOQUEAR · ${skin.coinsCost} COINS`}
                     </button>
                   )}
                 </div>

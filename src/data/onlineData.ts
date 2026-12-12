@@ -44,7 +44,7 @@ export interface TrackSkinOffer {
   name: string;
   subtitle: string;
   description: string;
-  priceEur: number;
+  coinsCost: number;
   famaBonus: number;
   previewGradient: string;
   accentHex: string;
@@ -56,7 +56,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     name: 'Asfalto Oficial FIA',
     subtitle: 'ESTÁNDAR DE CIRCUITO',
     description: 'Acabado clásico de circuito con pianos rojos y blancos y entorno diurno realista.',
-    priceEur: 0,
+    coinsCost: 0,
     famaBonus: 0,
     previewGradient: 'linear-gradient(135deg, #1f2937 0%, #374151 60%, #e00600 100%)',
     accentHex: '#00dce3',
@@ -67,7 +67,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     subtitle: 'SKIN VISUAL ESTRELLA · SOLO COSMÉTICO',
     description:
       'Compite bajo una bóveda estelar 3D con planeta anillado, nebulosas púrpuras y pianos luminosos violeta-cian. Sube tu Fama sin dar ventaja mecánica.',
-    priceEur: 4.99,
+    coinsCost: 12,
     famaBonus: 18,
     previewGradient: 'linear-gradient(135deg, #070316 0%, #3b0764 52%, #00f7ff 100%)',
     accentHex: '#a855f7',
@@ -78,7 +78,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     subtitle: 'AMBIENTACIÓN NOCTURNA · SOLO COSMÉTICO',
     description:
       'Asfalto oscuro satinado con pianos láser turquesa-magenta y vallas luminosas de gran premio urbano.',
-    priceEur: 4.99,
+    coinsCost: 10,
     famaBonus: 15,
     previewGradient: 'linear-gradient(135deg, #060919 0%, #0e7490 55%, #ec4899 100%)',
     accentHex: '#ec4899',
@@ -89,7 +89,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     subtitle: 'ATMOSFÉRICO · SOLO COSMÉTICO',
     description:
       'Trazado rodeado de arena cálida al atardecer con pianos dorado-carbón y atmósfera ambarina.',
-    priceEur: 4.99,
+    coinsCost: 8,
     famaBonus: 14,
     previewGradient: 'linear-gradient(135deg, #2b1810 0%, #92400e 55%, #f59e0b 100%)',
     accentHex: '#f59e0b',

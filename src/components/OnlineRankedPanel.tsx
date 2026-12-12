@@ -27,6 +27,7 @@ export function OnlineRankedPanel() {
   const [viewTier, setViewTier] = useState<OnlineRankedTier>(onlineProfile.rankedTier);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [lastOutcome, setLastOutcome] = useState<string | null>(null);
+  const [claiming, setClaiming] = useState(false);
 
   useEffect(() => {
     setViewTier(onlineProfile.rankedTier);
@@ -72,6 +73,9 @@ export function OnlineRankedPanel() {
     ? sortedBoard.findIndex((p) => p.isPlayer) + 1
     : null;
 
+  const msRemaining = Math.max(0, onlineProfile.rankedCycleEndsAt - nowMs);
+  const cycleReadyToClaim = msRemaining === 0;
+
   return (
     <div className="space-y-6">
       {/* Cabecera Ranked + Regla de Equidad de Horarios */}
@@ -82,7 +86,9 @@ export function OnlineRankedPanel() {
               CLASIFICATORIO INTERNACIONAL · CICLOS DE 7 DÍAS
             </span>
             <span className="px-2 py-0.5 bg-emerald-500/15 border border-emerald-400/40 font-data-mono text-[10px] text-emerald-300">
-              Cierre de ciclo en: {formatCountdown(onlineProfile.rankedCycleEndsAt - nowMs)}
+              {cycleReadyToClaim
+                ? 'Ciclo completado · Listo para cierre'
+                : `Cierre de ciclo en: ${formatCountdown(msRemaining)}`}
             </span>
           </div>
           <h2 className="font-headline-md text-2xl text-primary">
@@ -101,15 +107,28 @@ export function OnlineRankedPanel() {
 
         <button
           type="button"
-          onClick={() => {
-            const res = closeOrClaimRankedCycle();
-            setLastOutcome(
-              `${res.outcomeLabel}${res.prizeM > 0 ? ` · Premio cobrado: +€${res.prizeM}M` : ''}`
-            );
+          disabled={!cycleReadyToClaim || claiming}
+          onClick={async () => {
+            if (!cycleReadyToClaim || claiming) return;
+            setClaiming(true);
+            try {
+              const res = await closeOrClaimRankedCycle();
+              if (res.ok && res.outcomeLabel) {
+                setLastOutcome(
+                  `${res.outcomeLabel}${res.prizeM && res.prizeM > 0 ? ` · Premio cobrado: +€${res.prizeM}M` : ''}`
+                );
+              }
+            } finally {
+              setClaiming(false);
+            }
           }}
-          className="px-5 py-3 bg-amber-400 text-black font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer shrink-0"
+          className="px-5 py-3 bg-amber-400 text-black font-headline-md text-xs tracking-widest hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shrink-0"
         >
-          CERRAR CICLO DE 7 DÍAS Y COBRAR
+          {claiming
+            ? 'PROCESANDO...'
+            : cycleReadyToClaim
+              ? 'CERRAR CICLO DE 7 DÍAS Y COBRAR'
+              : `CICLO ACTIVO (${formatCountdown(msRemaining)})`}
         </button>
       </div>
 

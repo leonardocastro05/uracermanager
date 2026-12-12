@@ -30,7 +30,6 @@ export function OnlineModeScreen() {
     rankedServerPlayers,
     onlineLivery,
     setView,
-    setSettingsOpen,
     openCarCustomizer,
     selectOnlineSponsor,
     upgradeOnlineHQ,
@@ -63,6 +62,7 @@ export function OnlineModeScreen() {
   const [leagueSchedule, setLeagueSchedule] = useState('21:00');
   const [leagueDiscipline, setLeagueDiscipline] = useState<DisciplineId>('monoplazas');
   const [leagueLogoUrl, setLeagueLogoUrl] = useState<string>(PRESET_LEAGUE_LOGOS[0].url);
+  const [creatingLeague, setCreatingLeague] = useState(false);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const onlineLvlState = computeOnlineLevelProgress(onlineProfile.onlineXp);
@@ -139,6 +139,14 @@ export function OnlineModeScreen() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      showToast('Formato no permitido. Usa una imagen PNG, JPG o WEBP.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('La imagen supera el límite máximo de 2 MB.');
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = () => {
@@ -157,6 +165,9 @@ export function OnlineModeScreen() {
         ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 300, 300);
         setLeagueLogoUrl(canvas.toDataURL('image/png'));
         showToast('Logo procesado y adaptado exactamente a 300x300 px.');
+      };
+      img.onerror = () => {
+        showToast('No se pudo procesar esa imagen. Prueba con otro archivo PNG o JPG.');
       };
       img.src = String(reader.result);
     };
@@ -221,10 +232,10 @@ export function OnlineModeScreen() {
               </button>
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
+                onClick={() => setView('main_menu')}
                 className="px-6 py-3 border border-outline-variant/50 text-on-surface hover:border-primary-fixed-dim hover:text-primary-fixed-dim font-headline-md text-xs tracking-widest cursor-pointer"
               >
-                AJUSTES (MODO PRUEBAS)
+                VOLVER AL MENÚ
               </button>
             </div>
           </div>
@@ -310,8 +321,8 @@ export function OnlineModeScreen() {
           <LiveRaceView
             circuit={nextCircuit}
             onlineRaceConfig={onlineRaceConfig}
-            onRaceComplete={(p1Pos, p2Pos, classification) => {
-              completeOnlineLeagueRace(activeLeague.id, p1Pos, p2Pos, classification);
+            onRaceComplete={async (p1Pos, p2Pos, classification) => {
+              await completeOnlineLeagueRace(activeLeague.id, p1Pos, p2Pos, classification);
               setIsRacingLive(false);
             }}
           />
@@ -710,25 +721,32 @@ export function OnlineModeScreen() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          const ok = createOnlineLeague({
-                            name: leagueName,
-                            description: leagueDesc,
-                            country: leagueCountry,
-                            scheduleTime: leagueSchedule,
-                            discipline: leagueDiscipline,
-                            logoUrl: leagueLogoUrl,
-                          });
-                          if (ok) {
-                            setShowCreateForm(false);
-                            setLeagueName('');
-                            setLeagueDesc('');
-                            setActiveTab('mi_liga');
+                        disabled={creatingLeague}
+                        onClick={async () => {
+                          if (creatingLeague) return;
+                          setCreatingLeague(true);
+                          try {
+                            const ok = await createOnlineLeague({
+                              name: leagueName,
+                              description: leagueDesc,
+                              country: leagueCountry,
+                              scheduleTime: leagueSchedule,
+                              discipline: leagueDiscipline,
+                              logoUrl: leagueLogoUrl,
+                            });
+                            if (ok) {
+                              setShowCreateForm(false);
+                              setLeagueName('');
+                              setLeagueDesc('');
+                              setActiveTab('mi_liga');
+                            }
+                          } finally {
+                            setCreatingLeague(false);
                           }
                         }}
-                        className="px-7 py-2.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer"
+                        className="px-7 py-2.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 disabled:opacity-50 cursor-pointer"
                       >
-                        FUNDAR LIGA POR €{leagueFeeM}M
+                        {creatingLeague ? 'CREANDO LIGA...' : `FUNDAR LIGA POR €${leagueFeeM}M`}
                       </button>
                     </div>
                   </div>
@@ -827,11 +845,11 @@ export function OnlineModeScreen() {
 
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
                           if (!isJoined) {
-                            joinOnlineLeague(lg.id);
+                            await joinOnlineLeague(lg.id);
                           } else {
-                            selectActiveLeague(lg.id);
+                            await selectActiveLeague(lg.id);
                           }
                           setActiveTab('mi_liga');
                         }}

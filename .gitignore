@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+.server_data/
+.ms_manager_data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+.server_keys.json

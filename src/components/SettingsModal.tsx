@@ -13,8 +13,6 @@ export function SettingsModal() {
     isAuthenticated,
     logoutAccount,
     replayIntro,
-    unlockOnlineTestLevel10,
-    restoreAlphaAccount,
     showToast,
   } = useGame();
 
@@ -24,7 +22,16 @@ export function SettingsModal() {
 
   const handleLocalAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!file.type.startsWith('audio/')) {
+      showToast('Selecciona un archivo de audio válido (MP3, WAV, OGG).');
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      showToast('El archivo de audio supera el límite de 25 MB.');
+      return;
+    }
     const blobUrl = URL.createObjectURL(file);
     updateSettings({
       audioEnabled: true,
@@ -51,7 +58,7 @@ export function SettingsModal() {
                 Ajustes del Paddock
               </h2>
               <p className="font-data-mono text-[10px] text-on-surface-variant">
-                Audio, gráficos 3D, cuenta y pruebas de sesión
+                Audio, gráficos 3D y cuenta
               </p>
             </div>
           </div>
@@ -295,26 +302,6 @@ export function SettingsModal() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {(account.username !== 'Mánager Alfa' || account.level < 77) && (
-                  <button
-                    type="button"
-                    onClick={restoreAlphaAccount}
-                    className="px-4 py-2.5 bg-emerald-500/15 border border-emerald-400 text-emerald-300 hover:bg-emerald-500 hover:text-black font-label-caps text-[10px] cursor-pointer flex items-center gap-1.5"
-                  >
-                    <span className="material-symbols-outlined text-sm">restore</span>
-                    RECUPERAR MÁNG. ALFA (NVL 77)
-                  </button>
-                )}
-                {account.level < 10 && (
-                  <button
-                    type="button"
-                    onClick={unlockOnlineTestLevel10}
-                    className="px-4 py-2.5 bg-amber-400/15 border border-amber-400 text-amber-300 hover:bg-amber-400 hover:text-black font-label-caps text-[10px] cursor-pointer flex items-center gap-1.5"
-                  >
-                    <span className="material-symbols-outlined text-sm">science</span>
-                    MODO PRUEBAS: DESBLOQUEAR NVL 10
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={replayIntro}
