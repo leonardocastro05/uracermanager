@@ -30,7 +30,7 @@ const INTRO_CAR_SPECS: {
   isHero: boolean;
 }[] = [
   {
-    // Coche Héroe #27 (estilo Blacklist M3 GTR / Apex Obsidian-Amber-Cyan)
+    // Coche Héroe #27 (estilo Blacklist M3 GTR)
     livery: {
       primaryColor: '#e2e8f0',
       secondaryColor: '#0b0e16',
@@ -740,10 +740,6 @@ export function AuthIntroScreen() {
               <h1 className="font-display-lg text-4xl sm:text-7xl tracking-[0.1em] text-white drop-shadow-[0_10px_35px_rgba(0,0,0,0.95)]">
                 uRacer <span className="text-[#f59e0b]">Manager</span>
               </h1>
-              <p className="font-data-mono text-xs sm:text-sm tracking-[0.34em] uppercase text-[#fde68a] mt-3">
-                BLACKLIST EDITION · RACING TEAM MANAGEMENT
-              </p>
-              <div className="w-48 h-[2px] bg-[#f59e0b] mt-4" />
             </div>
           )}
 

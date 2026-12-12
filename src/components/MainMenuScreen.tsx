@@ -77,11 +77,6 @@ export function MainMenuScreen() {
               Elige tu modalidad
             </h1>
           </div>
-          <p className="font-body-base text-on-surface-variant max-w-md text-sm sm:text-base">
-            Tu perfil de escudería (<span className="font-data-mono text-primary">NVL {account.level}</span> ·{' '}
-            <span className="font-data-mono text-primary-fixed-dim">{account.xp} XP</span>) guarda tu
-            trayectoria y evolución técnica en el servidor.
-          </p>
         </div>
 
         {/* Dos tarjetas principales: Modo Historia (Offline) y Modo Online */}
@@ -115,9 +110,7 @@ export function MainMenuScreen() {
                   Modo Historia
                 </h2>
                 <p className="font-body-base text-on-surface-variant text-sm sm:text-base mt-1.5 sm:mt-2 max-w-xl">
-                  Revive el prólogo de cada disciplina, toma las riendas de una escudería en crisis
-                  en 2026 desde tu Tablet, negocia en tu despacho, gestiona el Cuartel General 3D y
-                  domina cada práctica hasta la carrera.
+                  Revive el peor día de un piloto y compite para volver a lo alto. Lo que pase después es cosa tuya...
                 </p>
               </div>
 
@@ -187,9 +180,6 @@ export function MainMenuScreen() {
                   <span className="font-label-caps text-[10px] tracking-[0.2em] text-secondary block">
                     ACCESO CERRADO · EN DESARROLLO
                   </span>
-                  <span className="font-data-mono text-xs text-on-surface-variant">
-                    Disponible únicamente para cuentas Admin mientras preparamos las ligas web.
-                  </span>
                 </div>
               </div>
             )}
@@ -197,7 +187,7 @@ export function MainMenuScreen() {
             <div className="relative z-10 p-5 sm:p-8 space-y-4 sm:space-y-5 mt-auto">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
                 <span className="font-label-caps text-[10px] tracking-[0.2em] text-primary-fixed-dim">
-                  LIGAS PÚBLICAS · RANKED INTERNACIONAL · TIENDA
+                  LIGAS PÚBLICAS · COMPETITIVIDAD · TIENDA
                 </span>
                 <span
                   className={`font-data-mono text-[11px] sm:text-xs flex items-center gap-1.5 ${
@@ -209,7 +199,7 @@ export function MainMenuScreen() {
                   </span>
                   {isOnlineUnlocked
                     ? `ADMIN ACTIVO · ${account.onlineWins}W / ${account.onlineRaces}R`
-                    : 'CANDADO ACTIVO'}
+                    : 'BLOQUEADO HASTA VERSIÓN 1.0'}
                 </span>
               </div>
 
@@ -218,8 +208,7 @@ export function MainMenuScreen() {
                   Modo Online
                 </h2>
                 <p className="font-body-base text-on-surface-variant text-sm sm:text-base mt-1.5 sm:mt-2 max-w-xl">
-                  Progreso exponencial 1–50, ligas públicas con horario propio, mercado directo sin
-                  negociaciones, HQ 3D Online, Tienda de Coins y Ranked mundial cada 7 días.
+                 Creais una liga o os unis a una llena de gente, gestionais vuestra plantilla y correis. MONOPLAZAS · GT · RESISTENCIA
                 </p>
               </div>
 
@@ -293,8 +282,7 @@ export function MainMenuScreen() {
               ) : adminStatus?.envUsernameRequired ? (
                 <div className="space-y-4">
                   <p className="text-sm text-on-surface-variant leading-relaxed">
-                    Este servidor requiere iniciar sesión con la cuenta administradora configurada
-                    en las variables de entorno para desbloquear el Modo Online.
+                    BLOQUEADO HASTA VERSIÓN 1.0.
                   </p>
                   <button
                     type="button"
