@@ -24,7 +24,7 @@ export function LoadingScreen() {
       <div className="absolute inset-0 z-0">
         <ImageWithFallback
           src={ASSETS.loadingBg}
-          alt="Circuito nocturno de Mónaco - MS Manager"
+          alt="Circuito nocturno de Mónaco - uRacer Manager"
           className="w-full h-full object-cover scale-105"
           fallbackIcon="sports_motorsports"
         />
@@ -35,8 +35,8 @@ export function LoadingScreen() {
 
       {/* Encabezado sutil */}
       <div className="relative z-10 p-8 flex justify-between items-center">
-        <span className="font-label-caps text-primary-fixed-dim tracking-[4px]">
-          MS MANAGER · PADDOCK COMMAND
+        <span className="font-label-caps text-primary-fixed-dim tracking-[3px]">
+          <span className="normal-case">uRacer Manager</span> · PADDOCK COMMAND
         </span>
         <button
           type="button"
@@ -62,8 +62,8 @@ export function LoadingScreen() {
           </svg>
         </div>
 
-        <h1 className="font-display-lg text-4xl sm:text-6xl text-primary tracking-[6px] uppercase">
-          MS MANAGER
+        <h1 className="font-display-lg text-4xl sm:text-6xl text-primary tracking-[3px]">
+          uRacer Manager
         </h1>
         <p className="font-body-base text-lg text-on-surface-variant max-w-xl mx-auto">
           Gestión integral de escudería, telemetría en vivo, ingeniería 2D y estrategia de carrera.

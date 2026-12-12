@@ -46,7 +46,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
           </svg>
           <div className="text-left">
             <span className="font-display-lg text-sm sm:text-lg text-primary group-hover:text-primary-fixed-dim transition-colors whitespace-nowrap block leading-none">
-              MS MANAGER
+              uRacer Manager
             </span>
             <span className="font-label-caps text-[9px] text-on-surface-variant tracking-widest hidden sm:block mt-0.5">
               PADDOCK COMMAND

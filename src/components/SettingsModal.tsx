@@ -210,10 +210,10 @@ export function SettingsModal() {
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = 'ms_manager_rock_ost.wav';
+                    a.download = 'uracer_manager_rock_ost.wav';
                     a.click();
                     window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-                    showToast('Pista Rock exportada como ms_manager_rock_ost.wav.');
+                    showToast('Pista Rock exportada como uracer_manager_rock_ost.wav.');
                   }}
                   className="px-3 py-1.5 border border-[#d9a441]/60 text-[#d9a441] hover:bg-[#d9a441] hover:text-black font-label-caps text-[9px] cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0"
                 >

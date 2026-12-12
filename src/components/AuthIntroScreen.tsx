@@ -740,8 +740,8 @@ export function AuthIntroScreen() {
           {/* HUD superior de la Intro */}
           <div className="relative z-20 flex items-center justify-between px-6 sm:px-14 pt-6 pointer-events-auto">
             <div className="flex items-center gap-4">
-              <div className="font-display-lg text-lg sm:text-xl tracking-[0.2em] uppercase">
-                MS <span className="text-[#f59e0b]">MANAGER</span>
+              <div className="font-display-lg text-lg sm:text-xl tracking-[0.14em]">
+                uRacer <span className="text-[#f59e0b]">Manager</span>
               </div>
               <span className="hidden sm:inline font-data-mono text-[10px] tracking-[0.22em] text-[#f59e0b]/85 uppercase">
                 {cutHud.tag}
@@ -819,8 +819,8 @@ export function AuthIntroScreen() {
           {showTitle && (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 z-20">
               <div className="w-48 h-[2px] bg-[#f59e0b] mb-4" />
-              <h1 className="font-display-lg text-4xl sm:text-7xl tracking-[0.16em] uppercase text-white drop-shadow-[0_10px_35px_rgba(0,0,0,0.95)]">
-                MS <span className="text-[#f59e0b]">MANAGER</span>
+              <h1 className="font-display-lg text-4xl sm:text-7xl tracking-[0.1em] text-white drop-shadow-[0_10px_35px_rgba(0,0,0,0.95)]">
+                uRacer <span className="text-[#f59e0b]">Manager</span>
               </h1>
               <p className="font-data-mono text-xs sm:text-sm tracking-[0.34em] uppercase text-[#fde68a] mt-3">
                 BLACKLIST EDITION · RACING TEAM MANAGEMENT
@@ -876,8 +876,8 @@ export function AuthIntroScreen() {
         <div className="relative z-20 min-h-screen w-full flex items-center justify-center lg:justify-end px-5 sm:px-12 lg:pr-28 py-8">
           <div className="w-full max-w-[420px] bg-[#0a0c10]/94 border border-[#f59e0b]/55 p-7 sm:p-8 shadow-[0_24px_75px_rgba(0,0,0,0.72)] space-y-6">
             <div className="text-center space-y-1">
-              <h1 className="font-display-lg text-2xl sm:text-3xl tracking-[0.18em] uppercase text-white">
-                MS <span className="text-[#f59e0b]">MANAGER</span>
+              <h1 className="font-display-lg text-2xl sm:text-3xl tracking-[0.12em] text-white">
+                uRacer <span className="text-[#f59e0b]">Manager</span>
               </h1>
               <p className="font-data-mono text-[10.5px] tracking-[0.16em] uppercase text-[#8b95a3]">
                 Racing Team Management
