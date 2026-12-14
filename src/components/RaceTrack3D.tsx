@@ -257,17 +257,17 @@ export function RaceTrack3D({
       2.45
     );
 
-    const satOffsetX = 20 * trackCamScale;
-    const satOffsetY = 42 * trackCamScale;
-    const satOffsetZ = 34 * trackCamScale;
-    const duoFrameDist = 50 * trackCamScale;
+    const satOffsetX = 15 * trackCamScale;
+    const satOffsetY = 31 * trackCamScale;
+    const satOffsetZ = 25 * trackCamScale;
+    const duoFrameDist = 42 * trackCamScale;
 
     const chaseBack = 8.4 + built.trackHalfWidth * 0.72 + trackCamScale * 0.85;
     const chaseHeight = 3.1 + built.trackHalfWidth * 0.52 + trackCamScale * 0.55;
     const chaseLookAhead = 10 + trackCamScale * 5.2;
 
-    const heliRadius = 26 * trackCamScale;
-    const heliHeight = 19 * trackCamScale;
+    const heliRadius = 20 * trackCamScale;
+    const heliHeight = 15 * trackCamScale;
 
     const panDistOut = circuitRadius * 1.62;
     const panHeight = circuitRadius * 1.44;

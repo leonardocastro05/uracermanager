@@ -105,6 +105,7 @@ export function WeekendManagerView({
   const QUALY_DURATION_SEC = 300;
   const [qualyTimer, setQualyTimer] = useState(QUALY_DURATION_SEC);
   const [qualyRunning, setQualyRunning] = useState(false);
+  const [qualyReturning, setQualyReturning] = useState(false);
   const [qualyPaused, setQualyPaused] = useState(false);
   const [qualyResultOpen, setQualyResultOpen] = useState(false);
   const [qualySpeed, setQualySpeed] = useState<1 | 2 | 4>(2);
@@ -118,6 +119,8 @@ export function WeekendManagerView({
   qualyPausedRef.current = qualyPaused;
   const qualyElapsedRef = useRef(0);
   const qualyCompletedRef = useRef(false);
+  const qualyReturningRef = useRef(false);
+  const qualyRowsRef = useRef<SessionTimesheetRow[] | null>(null);
 
   interface QualyCarState {
     id: string;
@@ -307,6 +310,9 @@ export function WeekendManagerView({
     setQualyCamMode(settings.defaultRaceCamera);
     setQualyFocusDriver(activeStory.discipline === 'gt' ? 1 : 'ambos');
     qualyCompletedRef.current = false;
+    qualyReturningRef.current = false;
+    qualyRowsRef.current = null;
+    setQualyReturning(false);
     qualyElapsedRef.current = 0;
     setQualyTimer(QUALY_DURATION_SEC);
 
@@ -474,6 +480,7 @@ export function WeekendManagerView({
   };
 
   const selectQualyCarCompound = (driverIdx: 1 | 2, cmp: TyreCompoundId) => {
+    if (qualyReturningRef.current) return;
     const activeStory = storyRef.current;
     if (!activeStory) return;
     const isGTD1 = activeStory.discipline === 'gt' && activeStory.seriesTierIndex === 0;
@@ -512,6 +519,7 @@ export function WeekendManagerView({
   };
 
   const requestQualyPitStop = (driverIdx: 1 | 2, swapToSlot?: 1 | 2) => {
+    if (qualyReturningRef.current) return;
     const activeStory = storyRef.current;
     if (!activeStory) return;
     const isGTD1 = activeStory.discipline === 'gt' && activeStory.seriesTierIndex === 0;
@@ -637,7 +645,9 @@ export function WeekendManagerView({
               return true;
             };
 
-            if (nextCar.pitStopTimerSec !== undefined) {
+            if (qualyReturningRef.current) {
+              nextCar.pitStopTimerSec = undefined;
+            } else if (nextCar.pitStopTimerSec !== undefined) {
               nextCar.pitStopTimerSec = Math.max(0, nextCar.pitStopTimerSec - dtSim);
               if (nextCar.pitStopTimerSec <= 0) {
                 if (nextCar.pitPendingSwapSlot && activeStory.discipline === 'gt') {
@@ -765,23 +775,10 @@ export function WeekendManagerView({
       }
 
       // Ordenar clasificación en vivo: primero los que ya tienen tiempo, luego los que están en pista/boxes
-      updated.sort((a, b) => {
-        if (a.bestLapSec !== null && b.bestLapSec !== null) return a.bestLapSec - b.bestLapSec;
-        if (a.bestLapSec !== null) return -1;
-        if (b.bestLapSec !== null) return 1;
-        if (a.inPit !== b.inPit) return a.inPit ? 1 : -1;
-        return b.skill - a.skill;
-      });
-      updated.forEach((c, i) => {
-        c.position = i + 1;
-      });
-
-      qualyCarsRef.current = updated;
-      setQualyCarsState(updated);
-
       if (nextElapsed >= QUALY_DURATION_SEC && !qualyCompletedRef.current) {
         qualyCompletedRef.current = true;
-        setQualyRunning(false);
+        qualyReturningRef.current = true;
+        setQualyReturning(true);
 
         const finalized = updated.map((c) => {
           if (c.bestLapSec !== null) return c;
@@ -796,6 +793,11 @@ export function WeekendManagerView({
         });
 
         finalized.sort((a, b) => (a.bestLapSec ?? 999) - (b.bestLapSec ?? 999));
+        finalized.forEach((c, i) => {
+          c.position = i + 1;
+          c.pitRequested = true;
+          if (c.inPit && c.pitPhase === 'stopped') c.pitStopTimerSec = undefined;
+        });
         const poleSec = finalized[0]?.bestLapSec ?? baseTrackSec - 1.2;
         const gtDuoName = `${activeStory.drivers[0]?.name ?? 'Piloto 1'} / ${activeStory.drivers[1]?.name ?? 'Piloto 2'}`;
         const rows: SessionTimesheetRow[] = finalized.map((c, idx) => ({
@@ -809,16 +811,39 @@ export function WeekendManagerView({
           gapSec: idx === 0 ? 0 : Number(((c.bestLapSec ?? poleSec) - poleSec).toFixed(3)),
           isPlayer: Boolean(c.driverIndex),
         }));
+        qualyRowsRef.current = rows;
+        updated.splice(0, updated.length, ...finalized);
+      }
 
+      updated.sort((a, b) => {
+        if (a.bestLapSec !== null && b.bestLapSec !== null) return a.bestLapSec - b.bestLapSec;
+        if (a.bestLapSec !== null) return -1;
+        if (b.bestLapSec !== null) return 1;
+        if (a.inPit !== b.inPit) return a.inPit ? 1 : -1;
+        return b.skill - a.skill;
+      });
+      updated.forEach((c, i) => {
+        c.position = i + 1;
+      });
+
+      qualyCarsRef.current = updated;
+      setQualyCarsState(updated);
+
+      if (
+        qualyReturningRef.current &&
+        updated.every((car) => car.inPit && car.pitPhase === 'stopped') &&
+        qualyRowsRef.current
+      ) {
+        const rows = qualyRowsRef.current;
         const p1Row = rows.find((r) => r.id === (activeStory.drivers[0]?.id ?? 'p1')) ?? rows[9];
         const p2Row =
           activeStory.discipline === 'gt'
             ? p1Row
             : rows.find((r) => r.id === (activeStory.drivers[1]?.id ?? 'p2')) ?? rows[11];
-        const p1Pos = p1Row?.position ?? 10;
-        const p2Pos = p2Row?.position ?? 12;
-
-        completeQualyRef.current(p1Pos, p2Pos, rows);
+        completeQualyRef.current(p1Row?.position ?? 10, p2Row?.position ?? 12, rows);
+        qualyReturningRef.current = false;
+        setQualyReturning(false);
+        setQualyRunning(false);
         setQualyResultOpen(true);
       }
     }, 50);
@@ -1732,7 +1757,7 @@ export function WeekendManagerView({
                 otherWaitingSameUncharged && otherCar?.nextCompound === cmp ? 1 : 0;
               const effectiveStock = rawStock !== null ? Math.max(0, rawStock - reservedByMate) : null;
               const outOfStock = effectiveStock !== null && effectiveStock <= 0;
-              const disabled = lockedInDiv1 || outOfStock;
+              const disabled = qualyReturning || lockedInDiv1 || outOfStock;
               const active = qc.nextCompound === cmp;
               return (
                 <button
@@ -1892,6 +1917,7 @@ export function WeekendManagerView({
                 type="button"
                 disabled={
                   !qualyRunning ||
+                  qualyReturning ||
                   (qc.inPit && qc.pitPhase !== 'stopped') ||
                   !canExitFromStock
                 }
@@ -1970,7 +1996,7 @@ export function WeekendManagerView({
                     CLASIFICACIÓN
                   </span>
                   <span className="font-data-mono text-[10px] text-primary-fixed-dim tabular-nums">
-                    {qualyRunning ? qualyClockStr : 'FIN'}
+                    {qualyReturning ? 'BOXES' : qualyRunning ? qualyClockStr : 'FIN'}
                   </span>
                 </div>
                 <div className="py-2 px-2">

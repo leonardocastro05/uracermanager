@@ -2,7 +2,12 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, {
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import { createServer as createViteServer } from 'vite';
 import { getDisciplineCircuits } from './src/data/gameData';
 import {
@@ -24,7 +29,7 @@ import type {
 } from './src/types';
 import {
   createUserWithSave,
-  db,
+  connectDatabase,
   DEFAULT_ONLINE_LIVERY,
   deleteSessionByHash,
   findUserBySessionHash,
@@ -39,9 +44,12 @@ import {
   promoteUserToAdmin,
   resetRankedBots,
   savePublicLeague,
+  saveUserGameState,
   saveUserOnlineProfile,
   toPublicAccount,
+  updateUserOnlineStats,
   upsertEnvAdminUser,
+  withTransaction,
   type DbUserRow,
 } from './server/db';
 import {
@@ -111,6 +119,14 @@ interface AuthedRequest extends Request {
   authTokenHash?: string;
 }
 
+function asyncRoute(
+  handler: (req: Request, res: Response, next: NextFunction) => Promise<void>
+): RequestHandler {
+  return (req, res, next) => {
+    void handler(req, res, next).catch(next);
+  };
+}
+
 function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return null;
@@ -118,33 +134,34 @@ function extractBearerToken(req: Request): string | null {
   return token.length > 0 ? token : null;
 }
 
-function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
+const requireAuth: RequestHandler = asyncRoute(async (req, res, next) => {
+  const authedReq = req as AuthedRequest;
   const token = extractBearerToken(req);
   if (!token || !verifySignedSessionToken(token)) {
     res.status(401).json({ error: 'Sesión no válida o caducada. Inicia sesión de nuevo.' });
     return;
   }
   const tokenHash = hashSessionToken(token);
-  const user = findUserBySessionHash(tokenHash);
+  const user = await findUserBySessionHash(tokenHash);
   if (!user) {
     res.status(401).json({ error: 'Sesión no activa. Inicia sesión de nuevo.' });
     return;
   }
-  req.authUser = user;
-  req.authTokenHash = tokenHash;
+  authedReq.authUser = user;
+  authedReq.authTokenHash = tokenHash;
   next();
-}
+});
 
-function buildAuthPayload(user: DbUserRow) {
-  const save = getUserSave(user.id);
+async function buildAuthPayload(user: DbUserRow) {
+  const save = await getUserSave(user.id);
   const canAccessOnline = Boolean(user.is_admin);
   return {
     account: toPublicAccount(user),
     story: save.story,
     onlineProfile: save.onlineProfile,
     onlineLivery: save.onlineLivery,
-    leagues: canAccessOnline ? listPublicLeaguesForUser(user.id) : [],
-    rankedPlayers: canAccessOnline ? listRankedBoardForUser(user.id) : [],
+    leagues: canAccessOnline ? await listPublicLeaguesForUser(user.id) : [],
+    rankedPlayers: canAccessOnline ? await listRankedBoardForUser(user.id) : [],
   };
 }
 
@@ -204,6 +221,7 @@ function sanitizeLivery(raw: unknown, fallback = DEFAULT_ONLINE_LIVERY) {
 }
 
 async function startServer() {
+  await connectDatabase();
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -236,7 +254,7 @@ async function startServer() {
   // -------------------------------------------------------------------------
   // AUTHENTICATION ROUTES
   // -------------------------------------------------------------------------
-  app.post('/api/auth/register', (req, res) => {
+  app.post('/api/auth/register', asyncRoute(async (req, res) => {
     try {
       const ip = getClientIp(req);
       const regLim = registerLimiter.hit(ip);
@@ -273,14 +291,14 @@ async function startServer() {
         res.status(409).json({ error: 'Ese nombre de usuario está reservado.' });
         return;
       }
-      if (getUserByUsernameKey(usernameKey)) {
+      if (await getUserByUsernameKey(usernameKey)) {
         res.status(409).json({ error: 'Ese nombre de usuario ya está registrado.' });
         return;
       }
 
       const { saltHex, hashHex } = hashPassword(pCheck.value);
       const emailEnc = encryptSensitiveField(eCheck.value);
-      const created = createUserWithSave({
+      const created = await createUserWithSave({
         username: uCheck.value,
         usernameKey,
         teamName: tCheck.value,
@@ -291,18 +309,28 @@ async function startServer() {
       });
 
       const { token, tokenHash } = createSessionToken();
-      insertSession(tokenHash, created.id);
+      await insertSession(tokenHash, created.id);
 
+      const authPayload = await buildAuthPayload(created);
       res.status(201).json({
         token,
-        ...buildAuthPayload(created),
+        ...authPayload,
       });
-    } catch {
+    } catch (error) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 11000
+      ) {
+        res.status(409).json({ error: 'Ese nombre de usuario ya está registrado.' });
+        return;
+      }
       res.status(500).json({ error: 'No se pudo completar el registro en este momento.' });
     }
-  });
+  }));
 
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', asyncRoute(async (req, res) => {
     try {
       const usernameRaw = typeof req.body?.username === 'string' ? req.body.username : '';
       const passwordRaw = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -334,7 +362,7 @@ async function startServer() {
         }
 
         const { saltHex, hashHex } = hashPassword(passwordRaw);
-        const adminUser = upsertEnvAdminUser({
+        const adminUser = await upsertEnvAdminUser({
           username: envAdminCfg.username,
           usernameKey: envAdminCfg.usernameKey,
           passwordSalt: saltHex,
@@ -342,15 +370,16 @@ async function startServer() {
         });
         authFailLimiter.reset(failKey);
         const { token, tokenHash } = createSessionToken();
-        insertSession(tokenHash, adminUser.id);
+        await insertSession(tokenHash, adminUser.id);
+        const authPayload = await buildAuthPayload(adminUser);
         res.json({
           token,
-          ...buildAuthPayload(adminUser),
+          ...authPayload,
         });
         return;
       }
 
-      const user = getUserByUsernameKey(usernameKey);
+      const user = await getUserByUsernameKey(usernameKey);
       const valid = user
         ? verifyPassword(passwordRaw, user.password_salt, user.password_hash)
         : false;
@@ -363,61 +392,62 @@ async function startServer() {
 
       authFailLimiter.reset(failKey);
       const { token, tokenHash } = createSessionToken();
-      insertSession(tokenHash, user.id);
+      await insertSession(tokenHash, user.id);
 
+      const authPayload = await buildAuthPayload(user);
       res.json({
         token,
-        ...buildAuthPayload(user),
+        ...authPayload,
       });
     } catch {
       res.status(500).json({ error: 'Error al verificar credenciales.' });
     }
-  });
+  }));
 
-  app.post('/api/auth/logout', (req, res) => {
+  app.post('/api/auth/logout', asyncRoute(async (req, res) => {
     const token = extractBearerToken(req);
     if (token) {
-      deleteSessionByHash(hashSessionToken(token));
+      await deleteSessionByHash(hashSessionToken(token));
     }
     res.json({ ok: true });
-  });
+  }));
 
-  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
-    const freshUser = getUserById(req.authUser!.id);
+  app.get('/api/auth/me', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const freshUser = await getUserById(req.authUser!.id);
     if (!freshUser) {
       res.status(404).json({ error: 'Cuenta no encontrada.' });
       return;
     }
-    res.json(buildAuthPayload(freshUser));
-  });
+    res.json(await buildAuthPayload(freshUser));
+  }));
 
   // -------------------------------------------------------------------------
   // ADMIN STATUS & FIRST-RUN / PASSCODE CLAIM FOR ONLINE DEVELOPMENT
   // -------------------------------------------------------------------------
-  app.get('/api/admin/status', requireAuth, (req: AuthedRequest, res) => {
-    const freshUser = getUserById(req.authUser!.id);
+  app.get('/api/admin/status', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const freshUser = await getUserById(req.authUser!.id);
     if (!freshUser) {
       res.status(404).json({ error: 'Cuenta no encontrada.' });
       return;
     }
     const envAdminCfg = getEnvAdminConfig();
     res.json({
-      hasAdmin: hasAnyAdmin(),
+      hasAdmin: await hasAnyAdmin(),
       envPasscodeConfigured: Boolean(envAdminCfg),
       envUsernameRequired: Boolean(envAdminCfg?.usernameKey),
       isAdmin: Boolean(freshUser.is_admin),
     });
-  });
+  }));
 
-  app.post('/api/admin/claim', requireAuth, (req: AuthedRequest, res) => {
-    const freshUser = getUserById(req.authUser!.id);
+  app.post('/api/admin/claim', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const freshUser = await getUserById(req.authUser!.id);
     if (!freshUser) {
       res.status(404).json({ error: 'Cuenta no encontrada.' });
       return;
     }
 
     if (freshUser.is_admin) {
-      res.json(buildAuthPayload(freshUser));
+      res.json(await buildAuthPayload(freshUser));
       return;
     }
 
@@ -448,9 +478,9 @@ async function startServer() {
         return;
       }
 
-      const promoted = promoteUserToAdmin(freshUser.id);
+      const promoted = await promoteUserToAdmin(freshUser.id);
       adminClaimLimiter.reset(claimKey);
-      res.json(buildAuthPayload(promoted));
+      res.json(await buildAuthPayload(promoted));
       return;
     }
 
@@ -466,41 +496,36 @@ async function startServer() {
       return;
     }
 
-    db.exec('BEGIN IMMEDIATE');
     try {
-      if (hasAnyAdmin()) {
-        db.exec('ROLLBACK');
+      const promoted = await withTransaction(async (session) => {
+        if (await hasAnyAdmin(session)) return null;
+        return promoteUserToAdmin(freshUser.id, session);
+      });
+      if (!promoted) {
         res.status(403).json({
           error: 'El acceso Admin ya fue reclamado en este servidor. Modo Online bloqueado.',
         });
         return;
       }
-      const promoted = promoteUserToAdmin(freshUser.id);
-      db.exec('COMMIT');
       adminClaimLimiter.reset(claimKey);
-      res.json(buildAuthPayload(promoted));
-    } catch (err) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        // ignore
-      }
+      res.json(await buildAuthPayload(promoted));
+    } catch {
       res.status(500).json({ error: 'No se pudo activar el acceso Admin.' });
     }
-  });
+  }));
 
   // -------------------------------------------------------------------------
   // STORY & ACCOUNT STATE SYNC (AUTHORITATIVE SERVER GUARDS)
   // -------------------------------------------------------------------------
-  app.put('/api/game/state', requireAuth, (req: AuthedRequest, res) => {
+  app.put('/api/game/state', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
     try {
-      const user = getUserById(req.authUser!.id);
+      const user = await getUserById(req.authUser!.id);
       if (!user) {
         res.status(404).json({ error: 'Usuario no encontrado.' });
         return;
       }
 
-      const currentSave = getUserSave(user.id);
+      const currentSave = await getUserSave(user.id);
       const bodyStory = req.body?.story;
       const cleanStory =
         bodyStory === null
@@ -534,28 +559,14 @@ async function startServer() {
         ? sanitizePlainText(cleanStory.teamName, 40) || user.team_name
         : user.team_name;
 
-      const now = Date.now();
-      db.exec('BEGIN');
-      try {
-        db.prepare(
-          'UPDATE users SET team_name = ?, xp = ?, level = ?, updated_at = ? WHERE id = ?'
-        ).run(nextTeamName, nextXp, nextLevel, now, user.id);
-
-        db.prepare(
-          'UPDATE game_saves SET story_json = ?, online_livery_json = ?, updated_at = ? WHERE user_id = ?'
-        ).run(
-          cleanStory ? JSON.stringify(cleanStory) : null,
-          JSON.stringify(cleanLivery),
-          now,
-          user.id
-        );
-        db.exec('COMMIT');
-      } catch (err) {
-        db.exec('ROLLBACK');
-        throw err;
-      }
-
-      const updatedUser = getUserById(user.id)!;
+      const updatedUser = await saveUserGameState({
+        userId: user.id,
+        teamName: nextTeamName,
+        xp: nextXp,
+        level: nextLevel,
+        story: cleanStory,
+        onlineLivery: cleanLivery,
+      });
       res.json({
         account: toPublicAccount(updatedUser),
         story: cleanStory,
@@ -564,7 +575,7 @@ async function startServer() {
     } catch {
       res.status(500).json({ error: 'No se pudo guardar el progreso en el servidor.' });
     }
-  });
+  }));
 
   // -------------------------------------------------------------------------
   // ONLINE AUTHORITATIVE ENDPOINTS (LOCKED TO ADMIN ACCOUNT WHILE IN DEV)
@@ -579,8 +590,8 @@ async function startServer() {
     return true;
   }
 
-  app.post('/api/online/sponsor', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/sponsor', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const sponsorId = typeof req.body?.sponsorId === 'string' ? req.body.sponsorId : '';
@@ -590,7 +601,7 @@ async function startServer() {
       return;
     }
 
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     const lvlState = computeOnlineLevelProgress(save.onlineProfile.onlineXp);
     if (lvlState.level < sp.minOnlineLevel) {
       res.status(403).json({
@@ -600,12 +611,12 @@ async function startServer() {
     }
 
     const nextProfile = { ...save.onlineProfile, activeSponsorId: sp.id };
-    saveUserOnlineProfile(user.id, nextProfile);
+    await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile });
-  });
+  }));
 
-  app.post('/api/online/store/redeem-money', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/store/redeem-money', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const packId = typeof req.body?.packId === 'string' ? req.body.packId : '';
@@ -615,7 +626,7 @@ async function startServer() {
       return;
     }
 
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     if (save.onlineProfile.coins < pack.coinsCost) {
       res.status(400).json({ error: `No tienes suficientes Coins (${pack.coinsCost} requeridas).` });
       return;
@@ -626,12 +637,12 @@ async function startServer() {
       coins: save.onlineProfile.coins - pack.coinsCost,
       onlineBudgetM: Number((save.onlineProfile.onlineBudgetM + pack.moneyM).toFixed(2)),
     };
-    saveUserOnlineProfile(user.id, nextProfile);
+    await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile, pack });
-  });
+  }));
 
-  app.post('/api/online/store/unlock-skin', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/store/unlock-skin', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const skinId = typeof req.body?.skinId === 'string' ? req.body.skinId : '';
@@ -641,10 +652,10 @@ async function startServer() {
       return;
     }
 
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     if (save.onlineProfile.ownedTrackSkins.includes(skin.id)) {
       const equippedProfile = { ...save.onlineProfile, equippedTrackSkin: skin.id };
-      saveUserOnlineProfile(user.id, equippedProfile);
+      await saveUserOnlineProfile(user.id, equippedProfile);
       res.json({ onlineProfile: equippedProfile, skin, alreadyOwned: true });
       return;
     }
@@ -663,33 +674,33 @@ async function startServer() {
       equippedTrackSkin: skin.id,
       onlineFama: Math.min(200, save.onlineProfile.onlineFama + skin.famaBonus),
     };
-    saveUserOnlineProfile(user.id, nextProfile);
+    await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile, skin, alreadyOwned: false });
-  });
+  }));
 
-  app.post('/api/online/store/equip-skin', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/store/equip-skin', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const skinId = typeof req.body?.skinId === 'string' ? req.body.skinId : '';
     const skin = TRACK_SKINS.find((s) => s.id === skinId);
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     if (!skin || !save.onlineProfile.ownedTrackSkins.includes(skin.id)) {
       res.status(403).json({ error: 'Debes desbloquear este aspecto antes de equiparlo.' });
       return;
     }
 
     const nextProfile = { ...save.onlineProfile, equippedTrackSkin: skin.id };
-    saveUserOnlineProfile(user.id, nextProfile);
+    await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile, skin });
-  });
+  }));
 
-  app.post('/api/online/hq/upgrade', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/hq/upgrade', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const moduleId = req.body?.moduleId as OnlineHQModuleId;
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     const mod = save.onlineProfile.hqModules.find((m) => m.id === moduleId);
     if (!mod) {
       res.status(400).json({ error: 'Módulo de HQ Online no válido.' });
@@ -731,16 +742,16 @@ async function startServer() {
           : m
       ),
     };
-    saveUserOnlineProfile(user.id, nextProfile);
+    await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile, upgradedModule: mod.name, nextLevel: nextLvl });
-  });
+  }));
 
-  app.post('/api/online/market/refresh', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/market/refresh', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const useCoins = Boolean(req.body?.useCoins);
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     if (useCoins && save.onlineProfile.coins < 1) {
       res.status(400).json({ error: 'Necesitas 1 Coin para el ojeo inmediato del mercado.' });
       return;
@@ -753,16 +764,16 @@ async function startServer() {
       coins: useCoins ? save.onlineProfile.coins - 1 : save.onlineProfile.coins,
       marketPool: freshPool,
     };
-    saveUserOnlineProfile(user.id, nextProfile);
+    await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile });
-  });
+  }));
 
-  app.post('/api/online/market/buy', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/market/buy', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const driverId = typeof req.body?.driverId === 'string' ? req.body.driverId : '';
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     if (save.onlineProfile.drivers.length >= 2) {
       res.status(400).json({ error: 'Ya tienes 2 pilotos en tu alineación de liga. Vende uno primero.' });
       return;
@@ -786,16 +797,16 @@ async function startServer() {
       drivers: [...save.onlineProfile.drivers, driver],
       marketPool: save.onlineProfile.marketPool.filter((d) => d.id !== driver.id),
     };
-    saveUserOnlineProfile(user.id, nextProfile);
+    await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile, driver });
-  });
+  }));
 
-  app.post('/api/online/market/sell', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/market/sell', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const driverId = typeof req.body?.driverId === 'string' ? req.body.driverId : '';
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     const target = save.onlineProfile.drivers.find((d) => d.id === driverId);
     if (!target) {
       res.status(404).json({ error: 'Piloto no encontrado en tu alineación.' });
@@ -808,18 +819,18 @@ async function startServer() {
       onlineBudgetM: Number((save.onlineProfile.onlineBudgetM + refund).toFixed(2)),
       drivers: save.onlineProfile.drivers.filter((d) => d.id !== driverId),
     };
-    saveUserOnlineProfile(user.id, nextProfile);
+    await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile, soldDriver: target, refund });
-  });
+  }));
 
-  app.get('/api/online/leagues', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.get('/api/online/leagues', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
-    res.json({ leagues: listPublicLeaguesForUser(user.id) });
-  });
+    res.json({ leagues: await listPublicLeaguesForUser(user.id) });
+  }));
 
-  app.post('/api/online/leagues', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/leagues', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const cleanName = sanitizePlainText(req.body?.name, 48);
@@ -838,7 +849,7 @@ async function startServer() {
       : 'monoplazas';
     const safeLogo = validateSafeLogoUrl(req.body?.logoUrl);
 
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     const feeM = save.onlineProfile.leaguesCreatedCount === 0 ? 5 : 15;
     if (save.onlineProfile.onlineBudgetM < feeM) {
       res.status(400).json({
@@ -894,36 +905,31 @@ async function startServer() {
       joinedLeagueIds: Array.from(new Set([...save.onlineProfile.joinedLeagueIds, newId])),
     };
 
-    db.exec('BEGIN');
-    try {
-      savePublicLeague(newLeague, user.id);
-      saveUserOnlineProfile(user.id, nextProfile);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    await withTransaction(async (session) => {
+      await savePublicLeague(newLeague, user.id, session);
+      await saveUserOnlineProfile(user.id, nextProfile, session);
+    });
 
     res.status(201).json({
       onlineProfile: nextProfile,
-      leagues: listPublicLeaguesForUser(user.id),
+      leagues: await listPublicLeaguesForUser(user.id),
       createdLeague: newLeague,
       feeM,
     });
-  });
+  }));
 
-  app.post('/api/online/leagues/:id/join', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/leagues/:id/join', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const leagueId = sanitizePlainText(req.params.id, 64);
-    const league = getPublicLeagueById(leagueId);
+    const league = await getPublicLeagueById(leagueId);
     if (!league) {
       res.status(404).json({ error: 'Liga no encontrada.' });
       return;
     }
 
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     const alreadyIn = league.members.some((m) => m.id === user.id);
     const updatedLeague: OnlineLeague = alreadyIn
       ? league
@@ -955,42 +961,37 @@ async function startServer() {
         : [...save.onlineProfile.joinedLeagueIds, league.id],
     };
 
-    db.exec('BEGIN');
-    try {
-      if (!alreadyIn) savePublicLeague(updatedLeague, null);
-      saveUserOnlineProfile(user.id, nextProfile);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    await withTransaction(async (session) => {
+      if (!alreadyIn) await savePublicLeague(updatedLeague, null, session);
+      await saveUserOnlineProfile(user.id, nextProfile, session);
+    });
 
     res.json({
       onlineProfile: nextProfile,
-      leagues: listPublicLeaguesForUser(user.id),
+      leagues: await listPublicLeaguesForUser(user.id),
     });
-  });
+  }));
 
-  app.post('/api/online/leagues/select', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/leagues/select', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
     const leagueId = req.body?.leagueId === null ? null : sanitizePlainText(req.body?.leagueId, 64);
-    const save = getUserSave(user.id);
-    if (leagueId !== null && !getPublicLeagueById(leagueId)) {
+    const save = await getUserSave(user.id);
+    if (leagueId !== null && !(await getPublicLeagueById(leagueId))) {
       res.status(404).json({ error: 'Liga no encontrada.' });
       return;
     }
     const nextProfile = { ...save.onlineProfile, activeLeagueId: leagueId };
-    saveUserOnlineProfile(user.id, nextProfile);
+    await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile });
-  });
+  }));
 
-  app.post('/api/online/leagues/:id/race', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/leagues/:id/race', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
     const leagueId = sanitizePlainText(req.params.id, 64);
-    const league = getPublicLeagueById(leagueId);
+    const league = await getPublicLeagueById(leagueId);
     if (!league) {
       res.status(404).json({ error: 'Liga no encontrada.' });
       return;
@@ -1011,7 +1012,7 @@ async function startServer() {
       ? (req.body.raceClassification as { teamName?: string; position?: number }[])
       : [];
 
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     const bestPos = Math.min(p1Pos, p2Pos);
     const ptsEarned = (PTS_TABLE[p1Pos] ?? 0) + (PTS_TABLE[p2Pos] ?? 0);
     const wonRace = bestPos === 1;
@@ -1080,32 +1081,25 @@ async function startServer() {
     const nextAccountXp = user.xp + 28;
     const nextAccountLevel = Math.floor(nextAccountXp / 100) + 1;
 
-    db.exec('BEGIN');
-    try {
-      savePublicLeague(updatedLeague, null);
-      saveUserOnlineProfile(user.id, nextProfile);
-      db.prepare(
-        'UPDATE users SET xp = ?, level = ?, online_races = ?, online_wins = ?, updated_at = ? WHERE id = ?'
-      ).run(
+    await withTransaction(async (session) => {
+      await savePublicLeague(updatedLeague, null, session);
+      await saveUserOnlineProfile(user.id, nextProfile, session);
+      await updateUserOnlineStats(
+        user.id,
         nextAccountXp,
         nextAccountLevel,
         user.online_races + 1,
         user.online_wins + (wonRace ? 1 : 0),
-        Date.now(),
-        user.id
+        session
       );
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    });
 
-    const updatedUser = getUserById(user.id)!;
+    const updatedUser = (await getUserById(user.id))!;
     res.json({
       account: toPublicAccount(updatedUser),
       onlineProfile: nextProfile,
-      leagues: listPublicLeaguesForUser(user.id),
-      rankedPlayers: listRankedBoardForUser(user.id),
+      leagues: await listPublicLeaguesForUser(user.id),
+      rankedPlayers: await listRankedBoardForUser(user.id),
       reward: {
         xpEarned,
         newOnlineLevel: levelState.level,
@@ -1113,19 +1107,19 @@ async function startServer() {
         prizeM: totalPrizeM,
       },
     });
-  });
+  }));
 
-  app.get('/api/online/ranked', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.get('/api/online/ranked', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
-    res.json({ rankedPlayers: listRankedBoardForUser(user.id) });
-  });
+    res.json({ rankedPlayers: await listRankedBoardForUser(user.id) });
+  }));
 
-  app.post('/api/online/ranked/claim-cycle', requireAuth, (req: AuthedRequest, res) => {
-    const user = getUserById(req.authUser!.id)!;
+  app.post('/api/online/ranked/claim-cycle', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
-    const save = getUserSave(user.id);
+    const save = await getUserSave(user.id);
     const now = Date.now();
     if (now < save.onlineProfile.rankedCycleEndsAt) {
       const remainingHours = Math.ceil((save.onlineProfile.rankedCycleEndsAt - now) / (1000 * 60 * 60));
@@ -1137,7 +1131,7 @@ async function startServer() {
 
     const tierOrder: OnlineRankedTier[] = ['Learner', 'Amateur', 'Professional', 'King', 'GOAT'];
     const currentTier = save.onlineProfile.rankedTier;
-    const allBoard = listRankedBoardForUser(user.id);
+    const allBoard = await listRankedBoardForUser(user.id);
     const tierPlayers = [
       ...allBoard.filter((p) => p.tier === currentTier),
       {
@@ -1191,19 +1185,14 @@ async function startServer() {
       rankedCycleEndsAt: now + sevenDaysMs,
     };
 
-    db.exec('BEGIN');
-    try {
-      saveUserOnlineProfile(user.id, nextProfile);
-      resetRankedBots();
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    await withTransaction(async (session) => {
+      await saveUserOnlineProfile(user.id, nextProfile, session);
+      await resetRankedBots(session);
+    });
 
     res.json({
       onlineProfile: nextProfile,
-      rankedPlayers: listRankedBoardForUser(user.id),
+      rankedPlayers: await listRankedBoardForUser(user.id),
       outcome: {
         oldTier: currentTier,
         newTier,
@@ -1212,7 +1201,7 @@ async function startServer() {
         outcomeLabel,
       },
     });
-  });
+  }));
 
   // Catch-all for unknown /api routes (returns JSON, never HTML)
   app.all('/api/*', (_req, res) => {
@@ -1221,7 +1210,10 @@ async function startServer() {
 
   // Global error handler (no stack traces leaked)
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    void err;
+    console.error(
+      'API request failed:',
+      err instanceof Error ? err.message : 'unknown error'
+    );
     res.status(500).json({ error: 'Error interno del servidor.' });
   });
 

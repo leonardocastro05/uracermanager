@@ -4,6 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  MongoClient,
+  type ClientSession,
+  type Collection,
+  type Db,
+  type Document,
+} from 'mongodb';
+import {
   generateInitialRankedPlayers,
   generateOnlineMarketPool,
   INITIAL_ONLINE_HQ_MODULES,
@@ -35,13 +42,79 @@ export interface DbUserRow {
   updated_at: number;
 }
 
-export interface DbGameSaveRow {
+interface UserDocument extends DbUserRow, Document {
+  email_enc: string | null;
+}
+
+interface GameSaveDocument extends Document {
   user_id: string;
-  story_json: string | null;
-  online_profile_json: string;
-  online_livery_json: string;
+  story: StoryState | null;
+  online_profile: OnlineProfileState;
+  online_livery: CarLivery;
   updated_at: number;
 }
+
+interface LeagueDocument extends Document {
+  id: string;
+  creator_user_id: string | null;
+  name: string;
+  country: string;
+  schedule_time: string;
+  discipline: string;
+  payload: OnlineLeague;
+  created_at: number;
+  updated_at: number;
+}
+
+interface RankedBotDocument extends Document {
+  id: string;
+  tier: string;
+  payload: RankedServerPlayer;
+}
+
+interface SessionDocument extends Document {
+  token_hash: string;
+  user_id: string;
+  expires_at: number;
+  expires_at_date: Date;
+  created_at: number;
+}
+
+function isWritableExternalDir(dir: string): boolean {
+  const root = process.cwd();
+  const publicDir = path.resolve(root, 'public');
+  const distDir = path.resolve(root, 'dist');
+  const isInside = (target: string, parent: string) =>
+    target === parent || target.startsWith(`${parent}${path.sep}`);
+  const resolved = path.resolve(dir);
+  if (isInside(resolved, publicDir) || isInside(resolved, distDir) || isInside(resolved, root)) {
+    return false;
+  }
+  try {
+    fs.mkdirSync(resolved, { recursive: true, mode: 0o700 });
+    fs.accessSync(resolved, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveExternalDataDir(): string {
+  const root = process.cwd();
+  const configured = process.env.GAME_DATA_DIR?.trim();
+  const uidSuffix = typeof process.getuid === 'function' ? String(process.getuid()) : 'app';
+  const candidates = [
+    ...(configured ? [configured] : []),
+    path.resolve(root, '..', '.ms_manager_data'),
+    path.join(os.homedir(), '.ms_manager_data'),
+    path.join(os.tmpdir(), `ms_manager_data_${uidSuffix}`),
+  ];
+  const dir = candidates.find(isWritableExternalDir);
+  if (!dir) throw new Error('Unable to initialize a writable external data directory.');
+  return path.resolve(dir);
+}
+
+export const DATA_DIR = resolveExternalDataDir();
 
 export const DEFAULT_ONLINE_LIVERY: CarLivery = {
   primaryColor: '#dc2626',
@@ -50,6 +123,14 @@ export const DEFAULT_ONLINE_LIVERY: CarLivery = {
   number: '11',
   finish: 'brillo',
 };
+
+let client: MongoClient | null = null;
+export let db: Db;
+let users: Collection<UserDocument>;
+let gameSaves: Collection<GameSaveDocument>;
+let publicLeagues: Collection<LeagueDocument>;
+let rankedBots: Collection<RankedBotDocument>;
+let sessions: Collection<SessionDocument>;
 
 export function createInitialOnlineProfile(now = Date.now()): OnlineProfileState {
   const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
@@ -80,40 +161,10 @@ export function createInitialOnlineProfile(now = Date.now()): OnlineProfileState
   };
 }
 
-function isWritableExternalDir(dir: string): boolean {
-  const root = process.cwd();
-  const publicDir = path.resolve(root, 'public');
-  const distDir = path.resolve(root, 'dist');
-  const isInside = (target: string, parent: string) =>
-    target === parent || target.startsWith(`${parent}${path.sep}`);
-
-  const resolved = path.resolve(dir);
-  if (isInside(resolved, publicDir) || isInside(resolved, distDir) || isInside(resolved, root)) {
-    return false;
-  }
-
-  try {
-    fs.mkdirSync(resolved, { recursive: true, mode: 0o700 });
-    fs.accessSync(resolved, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
-    const dbCandidate = path.join(resolved, 'ms_manager.db');
-    if (fs.existsSync(dbCandidate)) {
-      fs.accessSync(dbCandidate, fs.constants.R_OK | fs.constants.W_OK);
-    }
-    const keysCandidate = path.join(resolved, '.server_keys.json');
-    if (fs.existsSync(keysCandidate)) {
-      fs.accessSync(keysCandidate, fs.constants.R_OK | fs.constants.W_OK);
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function resolveExternalDataDir(): string {
+function legacySqlitePath(): string | null {
   const root = process.cwd();
   const configured = process.env.GAME_DATA_DIR?.trim();
   const uidSuffix = typeof process.getuid === 'function' ? String(process.getuid()) : 'app';
-
   const candidates = [
     ...(configured ? [configured] : []),
     path.resolve(root, '..', '.ms_manager_data'),
@@ -121,136 +172,197 @@ function resolveExternalDataDir(): string {
     path.join(os.tmpdir(), `ms_manager_data_${uidSuffix}`),
   ];
 
-  for (const candidate of candidates) {
-    if (isWritableExternalDir(candidate)) {
-      return path.resolve(candidate);
-    }
+  for (const dir of candidates) {
+    const file = path.join(path.resolve(dir), 'ms_manager.db');
+    if (fs.existsSync(file)) return file;
+  }
+  return null;
+}
+
+function parseJson<T>(value: unknown, fallback: T): T {
+  if (typeof value !== 'string') return fallback;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function migrateLegacySqlite(): Promise<void> {
+  const file = legacySqlitePath();
+  if (!file) return;
+
+  const state = db.collection<{ _id: string; completed_at?: number }>('migration_state');
+  if (await state.findOne({ _id: 'sqlite-to-mongo-v1' })) return;
+
+  const legacy = new DatabaseSync(file, { readOnly: true });
+  const session = client!.startSession();
+  try {
+    await session.withTransaction(async () => {
+      if (await state.findOne({ _id: 'sqlite-to-mongo-v1' }, { session })) return;
+
+      const oldUsers = legacy.prepare('SELECT * FROM users').all() as UserDocument[];
+      const currentUserCount = await users.countDocuments({}, { session });
+      if (currentUserCount > 0 && oldUsers.length > 0) {
+        throw new Error(
+          'MongoDB already contains users while a legacy SQLite database also has users; refusing to merge automatically.'
+        );
+      }
+      if (currentUserCount === 0 && oldUsers.length > 0) {
+        await users.insertMany(oldUsers, { session });
+
+        const oldSaves = legacy.prepare('SELECT * FROM game_saves').all() as {
+          user_id: string;
+          story_json: string | null;
+          online_profile_json: string;
+          online_livery_json: string;
+          updated_at: number;
+        }[];
+        if (oldSaves.length > 0) {
+          await gameSaves.insertMany(
+            oldSaves.map((save) => ({
+              user_id: save.user_id,
+              story: parseJson<StoryState | null>(save.story_json, null),
+              online_profile: parseJson(save.online_profile_json, createInitialOnlineProfile()),
+              online_livery: parseJson(save.online_livery_json, { ...DEFAULT_ONLINE_LIVERY }),
+              updated_at: save.updated_at,
+            })),
+            { session }
+          );
+        }
+      }
+
+      const oldLeagues = legacy.prepare('SELECT * FROM public_leagues').all() as {
+        id: string;
+        creator_user_id: string | null;
+        name: string;
+        country: string;
+        schedule_time: string;
+        discipline: string;
+        payload_json: string;
+        created_at: number;
+        updated_at: number;
+      }[];
+      if (oldLeagues.length > 0 && (await publicLeagues.countDocuments({}, { session })) === 0) {
+        const leagues = oldLeagues.flatMap((league) => {
+          const payload = parseJson<OnlineLeague | null>(league.payload_json, null);
+          return payload
+            ? [
+                {
+                ...league,
+                payload,
+                },
+              ]
+            : [];
+        });
+        if (leagues.length > 0) await publicLeagues.insertMany(leagues, { session });
+      }
+
+      const oldBots = legacy.prepare('SELECT * FROM ranked_bots').all() as {
+        id: string;
+        tier: string;
+        payload_json: string;
+      }[];
+      if (oldBots.length > 0 && (await rankedBots.countDocuments({}, { session })) === 0) {
+        const bots = oldBots.flatMap((bot) => {
+          const payload = parseJson<RankedServerPlayer | null>(bot.payload_json, null);
+          return payload ? [{ id: bot.id, tier: bot.tier, payload }] : [];
+        });
+        if (bots.length > 0) await rankedBots.insertMany(bots, { session });
+      }
+
+      await state.updateOne(
+        { _id: 'sqlite-to-mongo-v1' },
+        { $setOnInsert: { completed_at: Date.now() } },
+        { upsert: true, session }
+      );
+    });
+  } finally {
+    await session.endSession();
+    legacy.close();
+  }
+}
+
+async function seedInitialSharedWorld(): Promise<void> {
+  const now = Date.now();
+  for (const league of INITIAL_PUBLIC_LEAGUES) {
+    await publicLeagues.updateOne(
+      { id: league.id },
+      {
+        $setOnInsert: {
+          id: league.id,
+          creator_user_id: null,
+          name: league.name,
+          country: league.country,
+          schedule_time: league.scheduleTime,
+          discipline: league.discipline,
+          payload: league,
+          created_at: now,
+          updated_at: now,
+        },
+      },
+      { upsert: true }
+    );
   }
 
-  throw new Error('Unable to initialize a writable external data directory.');
-}
-
-export const DATA_DIR = resolveExternalDataDir();
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-}
-try {
-  fs.chmodSync(DATA_DIR, 0o700);
-} catch {
-  // ignore on filesystems without chmod support
-}
-
-const DB_PATH = path.join(DATA_DIR, 'ms_manager.db');
-export const db = new DatabaseSync(DB_PATH);
-
-try {
-  if (fs.existsSync(DB_PATH)) {
-    fs.chmodSync(DB_PATH, 0o600);
-  }
-} catch {
-  // ignore
-}
-
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
-
-  CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    username TEXT NOT NULL,
-    username_key TEXT NOT NULL UNIQUE,
-    team_name TEXT NOT NULL,
-    email_enc TEXT,
-    password_salt TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    xp INTEGER NOT NULL DEFAULT 0,
-    level INTEGER NOT NULL DEFAULT 1,
-    online_wins INTEGER NOT NULL DEFAULT 0,
-    online_races INTEGER NOT NULL DEFAULT 0,
-    is_admin INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS sessions (
-    token_hash TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-  CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
-
-  CREATE TABLE IF NOT EXISTS game_saves (
-    user_id TEXT PRIMARY KEY,
-    story_json TEXT,
-    online_profile_json TEXT NOT NULL,
-    online_livery_json TEXT NOT NULL,
-    updated_at INTEGER NOT NULL,
-    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-  );
-
-  CREATE TABLE IF NOT EXISTS public_leagues (
-    id TEXT PRIMARY KEY,
-    creator_user_id TEXT,
-    name TEXT NOT NULL,
-    country TEXT NOT NULL,
-    schedule_time TEXT NOT NULL,
-    discipline TEXT NOT NULL,
-    payload_json TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS ranked_bots (
-    id TEXT PRIMARY KEY,
-    tier TEXT NOT NULL,
-    payload_json TEXT NOT NULL
-  );
-`);
-
-const userColumns = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
-if (!userColumns.some((col) => col.name === 'is_admin')) {
-  db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
-}
-
-function seedInitialSharedWorld(): void {
-  const leagueCount = db.prepare('SELECT COUNT(*) as cnt FROM public_leagues').get() as { cnt: number };
-  if (leagueCount.cnt === 0) {
-    const insertLeague = db.prepare(`
-      INSERT INTO public_leagues (id, creator_user_id, name, country, schedule_time, discipline, payload_json, created_at, updated_at)
-      VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const now = Date.now();
-    for (const lg of INITIAL_PUBLIC_LEAGUES) {
-      insertLeague.run(
-        lg.id,
-        lg.name,
-        lg.country,
-        lg.scheduleTime,
-        lg.discipline,
-        JSON.stringify(lg),
-        now,
-        now
+  if ((await rankedBots.countDocuments()) === 0) {
+    const bots = generateInitialRankedPlayers();
+    if (bots.length > 0) {
+      await rankedBots.insertMany(
+        bots.map((bot) => ({ id: bot.id, tier: bot.tier, payload: bot }))
       );
     }
   }
-
-  const botCount = db.prepare('SELECT COUNT(*) as cnt FROM ranked_bots').get() as { cnt: number };
-  if (botCount.cnt === 0) {
-    const insertBot = db.prepare(`
-      INSERT INTO ranked_bots (id, tier, payload_json)
-      VALUES (?, ?, ?)
-    `);
-    for (const bot of generateInitialRankedPlayers()) {
-      insertBot.run(bot.id, bot.tier, JSON.stringify(bot));
-    }
-  }
 }
 
-seedInitialSharedWorld();
+export async function connectDatabase(): Promise<void> {
+  const uri = process.env.MONGODB_URI?.trim();
+  if (!uri) {
+    throw new Error('MONGODB_URI must be configured before starting the server.');
+  }
+
+  client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
+  await client.connect();
+  db = client.db(process.env.MONGODB_DB_NAME?.trim() || 'uracermanager');
+  users = db.collection<UserDocument>('users');
+  gameSaves = db.collection<GameSaveDocument>('game_saves');
+  publicLeagues = db.collection<LeagueDocument>('public_leagues');
+  rankedBots = db.collection<RankedBotDocument>('ranked_bots');
+  sessions = db.collection<SessionDocument>('sessions');
+
+  await Promise.all([
+    users.createIndex({ id: 1 }, { unique: true }),
+    users.createIndex({ username_key: 1 }, { unique: true }),
+    gameSaves.createIndex({ user_id: 1 }, { unique: true }),
+    publicLeagues.createIndex({ id: 1 }, { unique: true }),
+    rankedBots.createIndex({ id: 1 }, { unique: true }),
+    sessions.createIndex({ token_hash: 1 }, { unique: true }),
+    sessions.createIndex({ expires_at_date: 1 }, { expireAfterSeconds: 0 }),
+    users.createIndex(
+      { is_admin: 1 },
+      { unique: true, partialFilterExpression: { is_admin: 1 } }
+    ),
+  ]);
+
+  await migrateLegacySqlite();
+  await seedInitialSharedWorld();
+}
+
+export async function withTransaction<T>(
+  work: (session: ClientSession) => Promise<T>
+): Promise<T> {
+  if (!client) throw new Error('MongoDB is not connected.');
+  const session = client.startSession();
+  try {
+    let result!: T;
+    await session.withTransaction(async () => {
+      result = await work(session);
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
 
 export function toPublicAccount(user: DbUserRow): AccountState {
   return {
@@ -264,49 +376,55 @@ export function toPublicAccount(user: DbUserRow): AccountState {
   };
 }
 
-export function getUserByUsernameKey(usernameKey: string): DbUserRow | null {
-  const row = db
-    .prepare(
-      `SELECT id, username, username_key, team_name, xp, level, online_wins, online_races, is_admin,
-              password_salt, password_hash, created_at, updated_at
-       FROM users WHERE username_key = ?`
-    )
-    .get(usernameKey) as DbUserRow | undefined;
-  return row ?? null;
+export async function getUserByUsernameKey(
+  usernameKey: string,
+  session?: ClientSession
+): Promise<DbUserRow | null> {
+  const row = await users.findOne({ username_key: usernameKey }, { session });
+  return row ? stripMongoId(row) : null;
 }
 
-export function getUserById(userId: string): DbUserRow | null {
-  const row = db
-    .prepare(
-      `SELECT id, username, username_key, team_name, xp, level, online_wins, online_races, is_admin,
-              password_salt, password_hash, created_at, updated_at
-       FROM users WHERE id = ?`
-    )
-    .get(userId) as DbUserRow | undefined;
-  return row ?? null;
+export async function getUserById(
+  userId: string,
+  session?: ClientSession
+): Promise<DbUserRow | null> {
+  const row = await users.findOne({ id: userId }, { session });
+  return row ? stripMongoId(row) : null;
 }
 
-export function hasAnyAdmin(): boolean {
-  const row = db.prepare('SELECT COUNT(*) as cnt FROM users WHERE is_admin = 1').get() as {
-    cnt: number;
-  };
-  return row.cnt > 0;
+function stripMongoId(row: UserDocument): DbUserRow {
+  const { _id: _mongoId, email_enc: _email, ...user } = row;
+  return user;
 }
 
-export function promoteUserToAdmin(userId: string): DbUserRow {
-  const now = Date.now();
-  db.prepare(
-    `UPDATE users
-     SET is_admin = 1,
-         level = CASE WHEN level < 15 THEN 15 ELSE level END,
-         xp = CASE WHEN xp < 1400 THEN 1400 ELSE xp END,
-         updated_at = ?
-     WHERE id = ?`
-  ).run(now, userId);
-  return getUserById(userId)!;
+export async function hasAnyAdmin(session?: ClientSession): Promise<boolean> {
+  return (await users.countDocuments({ is_admin: 1 }, { limit: 1, session })) > 0;
 }
 
-export function createUserWithSave(params: {
+export async function promoteUserToAdmin(
+  userId: string,
+  session?: ClientSession
+): Promise<DbUserRow> {
+  await users.updateOne(
+    { id: userId },
+    [
+      {
+        $set: {
+          is_admin: 1,
+          level: { $max: ['$level', 15] },
+          xp: { $max: ['$xp', 1400] },
+          updated_at: Date.now(),
+        },
+      },
+    ],
+    { session }
+  );
+  const user = await getUserById(userId, session);
+  if (!user) throw new Error('Account disappeared while promoting to admin.');
+  return user;
+}
+
+export async function createUserWithSave(params: {
   username: string;
   usernameKey: string;
   teamName: string;
@@ -316,62 +434,50 @@ export function createUserWithSave(params: {
   isAdmin?: boolean;
   initialLevel?: number;
   initialXp?: number;
-}): DbUserRow {
+}): Promise<DbUserRow> {
   const now = Date.now();
   const id = `usr_${crypto.randomUUID()}`;
   const initialOnline = createInitialOnlineProfile(now);
-  const isAdminFlag = params.isAdmin ? 1 : 0;
-  const startLevel = params.initialLevel ?? (params.isAdmin ? 15 : 1);
-  const startXp = params.initialXp ?? (params.isAdmin ? 1400 : 0);
+  const user: UserDocument = {
+    id,
+    username: params.username,
+    username_key: params.usernameKey,
+    team_name: params.teamName,
+    email_enc: params.emailEnc,
+    password_salt: params.passwordSalt,
+    password_hash: params.passwordHash,
+    xp: params.initialXp ?? (params.isAdmin ? 1400 : 0),
+    level: params.initialLevel ?? (params.isAdmin ? 15 : 1),
+    online_wins: 0,
+    online_races: 0,
+    is_admin: params.isAdmin ? 1 : 0,
+    created_at: now,
+    updated_at: now,
+  };
 
-  db.exec('BEGIN');
-  try {
-    db.prepare(
-      `INSERT INTO users (
-        id, username, username_key, team_name, email_enc,
-        password_salt, password_hash, xp, level, online_wins, online_races, is_admin, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`
-    ).run(
-      id,
-      params.username,
-      params.usernameKey,
-      params.teamName,
-      params.emailEnc,
-      params.passwordSalt,
-      params.passwordHash,
-      startXp,
-      startLevel,
-      isAdminFlag,
-      now,
-      now
+  await withTransaction(async (session) => {
+    await users.insertOne(user, { session });
+    await gameSaves.insertOne(
+      {
+        user_id: id,
+        story: null,
+        online_profile: initialOnline,
+        online_livery: { ...DEFAULT_ONLINE_LIVERY },
+        updated_at: now,
+      },
+      { session }
     );
-
-    db.prepare(
-      `INSERT INTO game_saves (user_id, story_json, online_profile_json, online_livery_json, updated_at)
-       VALUES (?, NULL, ?, ?, ?)`
-    ).run(
-      id,
-      JSON.stringify(initialOnline),
-      JSON.stringify(DEFAULT_ONLINE_LIVERY),
-      now
-    );
-
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-
-  return getUserById(id)!;
+  });
+  return stripMongoId(user);
 }
 
-export function upsertEnvAdminUser(params: {
+export async function upsertEnvAdminUser(params: {
   username: string;
   usernameKey: string;
   passwordSalt: string;
   passwordHash: string;
-}): DbUserRow {
-  const existing = getUserByUsernameKey(params.usernameKey);
+}): Promise<DbUserRow> {
+  const existing = await getUserByUsernameKey(params.usernameKey);
   if (!existing) {
     return createUserWithSave({
       username: params.username,
@@ -386,237 +492,265 @@ export function upsertEnvAdminUser(params: {
     });
   }
 
+  await users.updateOne(
+    { id: existing.id },
+    [
+      {
+        $set: {
+          is_admin: 1,
+          password_salt: params.passwordSalt,
+          password_hash: params.passwordHash,
+          level: { $max: ['$level', 15] },
+          xp: { $max: ['$xp', 1400] },
+          updated_at: Date.now(),
+        },
+      },
+    ]
+  );
+  const user = await getUserById(existing.id);
+  if (!user) throw new Error('Admin account disappeared while updating credentials.');
+  return user;
+}
+
+export async function insertSession(
+  tokenHash: string,
+  userId: string,
+  ttlMs = 24 * 60 * 60 * 1000
+): Promise<void> {
   const now = Date.now();
-  db.prepare(
-    `UPDATE users
-     SET is_admin = 1,
-         password_salt = ?,
-         password_hash = ?,
-         level = CASE WHEN level < 15 THEN 15 ELSE level END,
-         xp = CASE WHEN xp < 1400 THEN 1400 ELSE xp END,
-         updated_at = ?
-     WHERE id = ?`
-  ).run(params.passwordSalt, params.passwordHash, now, existing.id);
-
-  return getUserById(existing.id)!;
+  await sessions.deleteMany({ expires_at: { $lte: now } });
+  await sessions.insertOne({
+    token_hash: tokenHash,
+    user_id: userId,
+    expires_at: now + ttlMs,
+    expires_at_date: new Date(now + ttlMs),
+    created_at: now,
+  });
 }
 
-export function insertSession(tokenHash: string, userId: string, ttlMs = 24 * 60 * 60 * 1000): void {
+export async function findUserBySessionHash(tokenHash: string): Promise<DbUserRow | null> {
   const now = Date.now();
-  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
-  db.prepare(
-    'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
-  ).run(tokenHash, userId, now + ttlMs, now);
+  const activeSession = await sessions.findOne({
+    token_hash: tokenHash,
+    expires_at: { $gt: now },
+  });
+  return activeSession ? getUserById(activeSession.user_id) : null;
 }
 
-export function findUserBySessionHash(tokenHash: string): DbUserRow | null {
-  const now = Date.now();
-  const row = db
-    .prepare(
-      `SELECT u.id, u.username, u.username_key, u.team_name, u.xp, u.level, u.online_wins, u.online_races, u.is_admin,
-              u.password_salt, u.password_hash, u.created_at, u.updated_at
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ? AND s.expires_at > ?`
-    )
-    .get(tokenHash, now) as DbUserRow | undefined;
-  return row ?? null;
+export async function deleteSessionByHash(tokenHash: string): Promise<void> {
+  await sessions.deleteOne({ token_hash: tokenHash });
 }
 
-export function deleteSessionByHash(tokenHash: string): void {
-  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
-}
-
-export function getUserSave(userId: string): {
+export async function getUserSave(userId: string): Promise<{
   story: StoryState | null;
   onlineProfile: OnlineProfileState;
   onlineLivery: CarLivery;
-} {
-  const row = db
-    .prepare(
-      'SELECT user_id, story_json, online_profile_json, online_livery_json, updated_at FROM game_saves WHERE user_id = ?'
-    )
-    .get(userId) as DbGameSaveRow | undefined;
-
+}> {
+  let row = await gameSaves.findOne({ user_id: userId });
   if (!row) {
-    const onlineProfile = createInitialOnlineProfile();
-    db.prepare(
-      'INSERT INTO game_saves (user_id, story_json, online_profile_json, online_livery_json, updated_at) VALUES (?, NULL, ?, ?, ?)'
-    ).run(userId, JSON.stringify(onlineProfile), JSON.stringify(DEFAULT_ONLINE_LIVERY), Date.now());
-    return { story: null, onlineProfile, onlineLivery: { ...DEFAULT_ONLINE_LIVERY } };
-  }
-
-  let story: StoryState | null = null;
-  if (row.story_json) {
+    const save: GameSaveDocument = {
+      user_id: userId,
+      story: null,
+      online_profile: createInitialOnlineProfile(),
+      online_livery: { ...DEFAULT_ONLINE_LIVERY },
+      updated_at: Date.now(),
+    };
     try {
-      story = JSON.parse(row.story_json) as StoryState;
-    } catch {
-      story = null;
+      await gameSaves.insertOne(save);
+      row = await gameSaves.findOne({ user_id: userId });
+      if (!row) throw new Error('Account save was not stored.');
+    } catch (error) {
+      if ((error as { code?: number }).code !== 11000) throw error;
+      row = await gameSaves.findOne({ user_id: userId });
+      if (!row) throw new Error('Could not initialize the account save.');
     }
   }
-
-  let onlineProfile: OnlineProfileState;
-  try {
-    onlineProfile = JSON.parse(row.online_profile_json) as OnlineProfileState;
-  } catch {
-    onlineProfile = createInitialOnlineProfile();
-  }
-
-  let onlineLivery: CarLivery;
-  try {
-    onlineLivery = JSON.parse(row.online_livery_json) as CarLivery;
-  } catch {
-    onlineLivery = { ...DEFAULT_ONLINE_LIVERY };
-  }
-
-  return { story, onlineProfile, onlineLivery };
+  return {
+    story: row.story,
+    onlineProfile: row.online_profile,
+    onlineLivery: row.online_livery,
+  };
 }
 
-export function saveUserOnlineProfile(userId: string, profile: OnlineProfileState): void {
-  db.prepare('UPDATE game_saves SET online_profile_json = ?, updated_at = ? WHERE user_id = ?').run(
-    JSON.stringify(profile),
-    Date.now(),
-    userId
+export async function saveUserOnlineProfile(
+  userId: string,
+  profile: OnlineProfileState,
+  session?: ClientSession
+): Promise<void> {
+  const result = await gameSaves.updateOne(
+    { user_id: userId },
+    { $set: { online_profile: profile, updated_at: Date.now() } },
+    { session }
+  );
+  if (result.matchedCount === 0) throw new Error('Account save not found while saving online profile.');
+}
+
+export async function saveUserGameState(params: {
+  userId: string;
+  teamName: string;
+  xp: number;
+  level: number;
+  story: StoryState | null;
+  onlineLivery: CarLivery;
+}): Promise<DbUserRow> {
+  return withTransaction(async (session) => {
+    await users.updateOne(
+      { id: params.userId },
+      {
+        $set: {
+          team_name: params.teamName,
+          xp: params.xp,
+          level: params.level,
+          updated_at: Date.now(),
+        },
+      },
+      { session }
+    );
+    const savedGame = await gameSaves.updateOne(
+      { user_id: params.userId },
+      {
+        $set: {
+          story: params.story,
+          online_livery: params.onlineLivery,
+          updated_at: Date.now(),
+        },
+      },
+      { session }
+    );
+    if (savedGame.matchedCount === 0) {
+      throw new Error('Game save not found while saving game state.');
+    }
+    const updatedUser = await getUserById(params.userId, session);
+    if (!updatedUser) throw new Error('Account not found while saving game state.');
+    return updatedUser;
+  });
+}
+
+export async function updateUserOnlineStats(
+  userId: string,
+  xp: number,
+  level: number,
+  onlineRaces: number,
+  onlineWins: number,
+  session?: ClientSession
+): Promise<void> {
+  const result = await users.updateOne(
+    { id: userId },
+    {
+      $set: {
+        xp,
+        level,
+        online_races: onlineRaces,
+        online_wins: onlineWins,
+        updated_at: Date.now(),
+      },
+    },
+    { session }
+  );
+  if (result.matchedCount === 0) throw new Error('Account not found while updating online stats.');
+}
+
+export async function listPublicLeaguesForUser(userId: string | null): Promise<OnlineLeague[]> {
+  const rows = await publicLeagues.find({}, { projection: { payload: 1, _id: 0 } }).toArray();
+  return rows.map((row) => ({
+    ...row.payload,
+    members: row.payload.members.map((member) => ({
+      ...member,
+      isPlayer: userId !== null && member.id === userId,
+    })),
+  }));
+}
+
+export async function getPublicLeagueById(leagueId: string): Promise<OnlineLeague | null> {
+  const row = await publicLeagues.findOne({ id: leagueId }, { projection: { payload: 1, _id: 0 } });
+  return row?.payload ?? null;
+}
+
+export async function savePublicLeague(
+  league: OnlineLeague,
+  creatorUserId: string | null,
+  session?: ClientSession
+): Promise<void> {
+  const now = Date.now();
+  const cleanPayload: OnlineLeague = {
+    ...league,
+    members: league.members.map((member) => ({ ...member, isPlayer: false })),
+  };
+  await publicLeagues.updateOne(
+    { id: cleanPayload.id },
+    {
+      $set: {
+        name: cleanPayload.name,
+        country: cleanPayload.country,
+        schedule_time: cleanPayload.scheduleTime,
+        discipline: cleanPayload.discipline,
+        payload: cleanPayload,
+        updated_at: now,
+      },
+      $setOnInsert: {
+        id: cleanPayload.id,
+        creator_user_id: creatorUserId,
+        created_at: now,
+      },
+    },
+    { upsert: true, session }
   );
 }
 
-export function listPublicLeaguesForUser(userId: string | null): OnlineLeague[] {
-  const rows = db
-    .prepare('SELECT payload_json FROM public_leagues ORDER BY updated_at DESC')
-    .all() as { payload_json: string }[];
+export async function listRankedBoardForUser(userId: string): Promise<RankedServerPlayer[]> {
+  const botRows = await rankedBots.find({}, { projection: { payload: 1, _id: 0 } }).toArray();
+  const players = botRows.map((row) => row.payload);
+  const realUsers = await users
+    .find({ id: { $ne: userId } })
+    .project<Pick<DbUserRow, 'id' | 'username' | 'team_name'>>({
+      id: 1,
+      username: 1,
+      team_name: 1,
+      _id: 0,
+    })
+    .toArray();
+  const saves = await gameSaves
+    .find({ user_id: { $in: realUsers.map((user) => user.id) } })
+    .project<Pick<GameSaveDocument, 'user_id' | 'online_profile'>>({
+      user_id: 1,
+      online_profile: 1,
+      _id: 0,
+    })
+    .toArray();
+  const saveByUserId = new Map(saves.map((save) => [save.user_id, save.online_profile]));
 
-  const leagues: OnlineLeague[] = [];
-  for (const r of rows) {
-    try {
-      const lg = JSON.parse(r.payload_json) as OnlineLeague;
-      const sanitizedMembers = lg.members.map((m) => ({
-        ...m,
-        isPlayer: userId !== null && m.id === userId,
-      }));
-      leagues.push({ ...lg, members: sanitizedMembers });
-    } catch {
-      // ignore corrupted entry
-    }
+  for (const user of realUsers) {
+    const profile = saveByUserId.get(user.id);
+    if (!profile) continue;
+    const races = profile.weeklyRaces ?? 0;
+    const wins = profile.weeklyWins ?? 0;
+    const points = profile.weeklyPoints ?? 0;
+    const effectiveRaces = Math.max(1, Math.min(7, races));
+    const winRate = races > 0 ? wins / Math.max(races, 1) : 0;
+    players.push({
+      id: user.id,
+      managerName: user.username,
+      teamName: user.team_name || 'Scuderia Privada',
+      country: 'Internacional',
+      tier: profile.rankedTier ?? 'Learner',
+      weeklyWins: wins,
+      weeklyPoints: points,
+      weeklyRaces: races,
+      fairnessScore: Math.round(wins * 120 + (points / effectiveRaces) * 4 + winRate * 160),
+      isPlayer: false,
+    });
   }
-  return leagues;
-}
-
-export function getPublicLeagueById(leagueId: string): OnlineLeague | null {
-  const row = db
-    .prepare('SELECT payload_json FROM public_leagues WHERE id = ?')
-    .get(leagueId) as { payload_json: string } | undefined;
-  if (!row) return null;
-  try {
-    return JSON.parse(row.payload_json) as OnlineLeague;
-  } catch {
-    return null;
-  }
-}
-
-export function savePublicLeague(league: OnlineLeague, creatorUserId: string | null): void {
-  const now = Date.now();
-  const exists = db.prepare('SELECT id FROM public_leagues WHERE id = ?').get(league.id);
-  const cleanPayload: OnlineLeague = {
-    ...league,
-    members: league.members.map((m) => ({ ...m, isPlayer: false })),
-  };
-  if (exists) {
-    db.prepare(
-      `UPDATE public_leagues
-       SET name = ?, country = ?, schedule_time = ?, discipline = ?, payload_json = ?, updated_at = ?
-       WHERE id = ?`
-    ).run(
-      cleanPayload.name,
-      cleanPayload.country,
-      cleanPayload.scheduleTime,
-      cleanPayload.discipline,
-      JSON.stringify(cleanPayload),
-      now,
-      cleanPayload.id
-    );
-  } else {
-    db.prepare(
-      `INSERT INTO public_leagues (id, creator_user_id, name, country, schedule_time, discipline, payload_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      cleanPayload.id,
-      creatorUserId,
-      cleanPayload.name,
-      cleanPayload.country,
-      cleanPayload.scheduleTime,
-      cleanPayload.discipline,
-      JSON.stringify(cleanPayload),
-      now,
-      now
-    );
-  }
-}
-
-export function listRankedBoardForUser(userId: string): RankedServerPlayer[] {
-  const botRows = db
-    .prepare('SELECT payload_json FROM ranked_bots')
-    .all() as { payload_json: string }[];
-
-  const players: RankedServerPlayer[] = [];
-  for (const r of botRows) {
-    try {
-      players.push(JSON.parse(r.payload_json) as RankedServerPlayer);
-    } catch {
-      // ignore
-    }
-  }
-
-  // Also include other real registered managers (strictly non-PII: username, teamName, tier, stats only)
-  const realRows = db
-    .prepare(
-      `SELECT u.id, u.username, u.team_name, g.online_profile_json
-       FROM users u
-       JOIN game_saves g ON g.user_id = u.id
-       WHERE u.id != ?`
-    )
-    .all(userId) as { id: string; username: string; team_name: string; online_profile_json: string }[];
-
-  for (const r of realRows) {
-    try {
-      const prof = JSON.parse(r.online_profile_json) as OnlineProfileState;
-      const races = prof.weeklyRaces ?? 0;
-      const wins = prof.weeklyWins ?? 0;
-      const pts = prof.weeklyPoints ?? 0;
-      const effectiveRaces = Math.max(1, Math.min(7, races));
-      const winRate = races > 0 ? wins / Math.max(races, 1) : 0;
-      players.push({
-        id: r.id,
-        managerName: r.username,
-        teamName: r.team_name || 'Scuderia Privada',
-        country: 'Internacional',
-        tier: prof.rankedTier ?? 'Learner',
-        weeklyWins: wins,
-        weeklyPoints: pts,
-        weeklyRaces: races,
-        fairnessScore: Math.round(wins * 120 + (pts / effectiveRaces) * 4 + winRate * 160),
-        isPlayer: false,
-      });
-    } catch {
-      // ignore
-    }
-  }
-
   return players;
 }
 
-export function resetRankedBots(): RankedServerPlayer[] {
+export async function resetRankedBots(session?: ClientSession): Promise<RankedServerPlayer[]> {
   const fresh = generateInitialRankedPlayers();
-  db.exec('BEGIN');
-  try {
-    db.prepare('DELETE FROM ranked_bots').run();
-    const stmt = db.prepare('INSERT INTO ranked_bots (id, tier, payload_json) VALUES (?, ?, ?)');
-    for (const bot of fresh) {
-      stmt.run(bot.id, bot.tier, JSON.stringify(bot));
-    }
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
+  await rankedBots.deleteMany({}, { session });
+  if (fresh.length > 0) {
+    await rankedBots.insertMany(
+      fresh.map((bot) => ({ id: bot.id, tier: bot.tier, payload: bot })),
+      { session }
+    );
   }
   return fresh;
 }

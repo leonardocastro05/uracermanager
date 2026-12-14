@@ -15,6 +15,31 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.12',
+    date: '14 Dic 2026',
+    title: 'Cámaras Más Cercanas, Qualy a Boxes y Guardado Persistente',
+    summary:
+      'Ajustes de cámaras y clasificación, nuevo equilibrio de presupuestos iniciales y persistencia de cuentas y partidas en MongoDB.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Acercadas las cámaras Satélite y Helicóptero; sus distancias y alturas se pueden ajustar desde RaceTrack3D.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Al terminar el tiempo de clasificación, todos los monoplazas regresan a boxes y la parrilla de salida aparece cuando están detenidos.',
+      },
+      {
+        category: 'BALANCE',
+        text: 'Presupuesto inicial ajustado: Simple 28 M, Desafiante 25 M y Estresante 19 M.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Cuentas, partidas y datos online se guardan en MongoDB para conservar el progreso entre despliegues.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.11',
     date: '14 Dic 2026',
     title: 'Clasificación Renovada (1X/2X/4X) y Stock Oficial de Neumáticos en F2 y F1',
