@@ -510,7 +510,7 @@ export function LiveRaceView({
     }[]
   ) => void;
 }) {
-  const { settings } = useGame();
+  const { settings, consumeWeekendTyre, ensureEmergencyRaceTyres, showToast } = useGame();
   const activeDiscipline: DisciplineId =
     onlineRaceConfig?.discipline ?? story?.discipline ?? 'monoplazas';
   const activeLivery: CarLivery =
@@ -529,6 +529,21 @@ export function LiveRaceView({
   const gtTierIndex = onlineRaceConfig ? 2 : story?.seriesTierIndex ?? 0;
   const isGTDiv1 = isGT && gtTierIndex === 0;
   const allowedCompounds: TyreCompoundId[] = isGTDiv1 ? ['H', 'W'] : ALL_COMPOUNDS;
+  const weekendTyreStock = !onlineRaceConfig ? story?.weekend.tyreStock : undefined;
+  const totalWeekendTyresLeft = weekendTyreStock
+    ? allowedCompounds.reduce((sum, cmp) => sum + Math.max(0, weekendTyreStock[cmp] ?? 0), 0)
+    : null;
+
+  const consumeWeekendTyreRef = useRef(consumeWeekendTyre);
+  consumeWeekendTyreRef.current = consumeWeekendTyre;
+  const ensureEmergencyRaceTyresRef = useRef(ensureEmergencyRaceTyres);
+  ensureEmergencyRaceTyresRef.current = ensureEmergencyRaceTyres;
+  const raceStockMirrorRef = useRef<Record<TyreCompoundId, number> | null>(null);
+  useEffect(() => {
+    raceStockMirrorRef.current = weekendTyreStock ? { ...weekendTyreStock } : null;
+  }, [weekendTyreStock]);
+  const chargedPitKeysRef = useRef<Set<string>>(new Set());
+  const emergencyCheckedRef = useRef(false);
 
   const totalSimLaps = getActualRaceLaps(
     circuit,
@@ -679,6 +694,52 @@ export function LiveRaceView({
     const t = window.setTimeout(() => setStartPhase('racing'), 950);
     return () => window.clearTimeout(t);
   }, [startPhase]);
+
+  useEffect(() => {
+    if (startPhase !== 'strategy' || emergencyCheckedRef.current) return;
+    if (!weekendTyreStock) return;
+    emergencyCheckedRef.current = true;
+    const neededSets = isGT ? 1 : 2;
+    const totalDry =
+      (weekendTyreStock.S ?? 0) + (weekendTyreStock.M ?? 0) + (weekendTyreStock.H ?? 0);
+    if (totalDry < neededSets) {
+      ensureEmergencyRaceTyresRef.current(neededSets);
+      showToast('FIA asignó juegos Duros (H) de emergencia para poder disputar la carrera.');
+    }
+  }, [startPhase, weekendTyreStock, isGT, showToast]);
+
+  useEffect(() => {
+    if (!weekendTyreStock) return;
+    const availableOrder: TyreCompoundId[] =
+      weather === 'lluvia' ? ['W', 'M', 'H', 'S'] : ['M', 'H', 'S', 'W'];
+    const fallback = availableOrder.find(
+      (cmp) => allowedCompounds.includes(cmp) && (weekendTyreStock[cmp] ?? 0) > 0
+    );
+    if (!fallback) return;
+
+    if (startPhase === 'strategy') {
+      if ((weekendTyreStock[nextTargetComp1] ?? 0) <= 0) {
+        setNextTargetComp1(fallback);
+      }
+      if ((weekendTyreStock[nextTargetComp2] ?? 0) <= 0) {
+        setNextTargetComp2(fallback);
+      }
+      return;
+    }
+
+    setCars((prev) => {
+      let changed = false;
+      const mapped = prev.map((c) => {
+        if (!c.driverIndex) return c;
+        if ((weekendTyreStock[c.nextCompound] ?? 0) <= 0) {
+          changed = true;
+          return { ...c, nextCompound: fallback };
+        }
+        return c;
+      });
+      return changed ? mapped : prev;
+    });
+  }, [weekendTyreStock, startPhase, weather, allowedCompounds, nextTargetComp1, nextTargetComp2]);
 
   const gtFuelBurnPerLapBase = useMemo(
     () => Math.max(5.2, Math.min(9.6, 122 / Math.max(10, totalSimLaps))),
@@ -1127,8 +1188,44 @@ export function LiveRaceView({
 
               if (!car.pitTyresFitted && car.pitStopElapsedSec >= car.pitStopDurationSec * 0.58) {
                 car.pitTyresFitted = true;
-                car.compound = isGTDiv1 && car.nextCompound !== 'W' ? 'H' : car.nextCompound;
-                car.tyreWear = 100;
+                let targetComp: TyreCompoundId =
+                  isGTDiv1 && car.nextCompound !== 'W' ? 'H' : car.nextCompound;
+                let noFreshTyreAvailable = false;
+
+                if (car.driverIndex && raceStockMirrorRef.current) {
+                  const pitChargeKey = `${car.id}-stop-${car.pitStops}`;
+                  if (!chargedPitKeysRef.current.has(pitChargeKey)) {
+                    const mirror = raceStockMirrorRef.current;
+                    if ((mirror[targetComp] ?? 0) <= 0) {
+                      const fallbackOrder: TyreCompoundId[] = isRainingNow
+                        ? ['W', 'M', 'H', 'S']
+                        : ['M', 'H', 'S', 'W'];
+                      const available = fallbackOrder.find(
+                        (cmp) => allowedCompounds.includes(cmp) && (mirror[cmp] ?? 0) > 0
+                      );
+                      if (available) {
+                        targetComp = available;
+                      } else {
+                        targetComp = car.compound;
+                        chargedPitKeysRef.current.add(pitChargeKey);
+                        noFreshTyreAvailable = true;
+                      }
+                    }
+                    if (!noFreshTyreAvailable && (mirror[targetComp] ?? 0) > 0) {
+                      chargedPitKeysRef.current.add(pitChargeKey);
+                      mirror[targetComp] = Math.max(0, (mirror[targetComp] ?? 0) - 1);
+                      const fittedCmp = targetComp;
+                      window.setTimeout(() => {
+                        consumeWeekendTyreRef.current({ [fittedCmp]: 1 });
+                      }, 0);
+                    }
+                  }
+                }
+
+                car.compound = targetComp;
+                if (!noFreshTyreAvailable) {
+                  car.tyreWear = 100;
+                }
                 car.fuelPct = 100;
 
                 if (isGT) {
@@ -2260,40 +2357,71 @@ export function LiveRaceView({
 
         <div className="flex items-center gap-1.5">
           <div className="flex border border-outline-variant/40 bg-[#090d18]">
-            {ALL_COMPOUNDS.map((cmp) => (
-              <button
-                key={cmp}
-                type="button"
-                title={TYRE_COMPOUND_META[cmp].label}
-                onClick={() => updatePlayerCar(slot, (c) => ({ ...c, nextCompound: cmp }))}
-                className={`w-7 h-9 sm:w-6 sm:h-8 font-data-mono text-[10px] font-bold cursor-pointer ${
-                  car.nextCompound === cmp
-                    ? 'text-white ring-1 ring-inset ring-white/80'
-                    : cmp === 'W' && weather === 'lluvia'
-                      ? 'text-sky-300 opacity-95 hover:opacity-100'
-                      : 'text-on-surface-variant opacity-65 hover:opacity-100'
-                }`}
-                style={{
-                  backgroundColor:
-                    car.nextCompound === cmp ? TYRE_COMPOUND_META[cmp].color : 'transparent',
-                  color: car.nextCompound === cmp ? TYRE_COMPOUND_META[cmp].textColor : undefined,
-                }}
-              >
-                {cmp}
-              </button>
-            ))}
+            {ALL_COMPOUNDS.map((cmp) => {
+              const stockLeft = weekendTyreStock?.[cmp];
+              const hasStock = stockLeft === undefined || stockLeft > 0;
+              return (
+                <button
+                  key={cmp}
+                  type="button"
+                  disabled={!hasStock}
+                  title={
+                    hasStock
+                      ? `${TYRE_COMPOUND_META[cmp].label}${
+                          stockLeft !== undefined ? ` (${stockLeft} disp.)` : ''
+                        }`
+                      : `${TYRE_COMPOUND_META[cmp].label} agotado`
+                  }
+                  onClick={() => hasStock && updatePlayerCar(slot, (c) => ({ ...c, nextCompound: cmp }))}
+                  className={`w-7 ${
+                    stockLeft !== undefined ? 'h-10 sm:h-9' : 'h-9 sm:h-8'
+                  } font-data-mono text-[10px] font-bold flex flex-col items-center justify-center leading-none ${
+                    !hasStock
+                      ? 'opacity-25 cursor-not-allowed text-slate-600'
+                      : car.nextCompound === cmp
+                        ? 'text-white ring-1 ring-inset ring-white/80 cursor-pointer'
+                        : cmp === 'W' && weather === 'lluvia'
+                          ? 'text-sky-300 opacity-95 hover:opacity-100 cursor-pointer'
+                          : 'text-on-surface-variant opacity-65 hover:opacity-100 cursor-pointer'
+                  }`}
+                  style={{
+                    backgroundColor:
+                      hasStock && car.nextCompound === cmp
+                        ? TYRE_COMPOUND_META[cmp].color
+                        : 'transparent',
+                    color:
+                      hasStock && car.nextCompound === cmp
+                        ? TYRE_COMPOUND_META[cmp].textColor
+                        : undefined,
+                  }}
+                >
+                  <span>{cmp}</span>
+                  {stockLeft !== undefined && (
+                    <span className="text-[8px] font-bold opacity-85 mt-0.5 tabular-nums">
+                      {stockLeft}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <button
             type="button"
-            disabled={Boolean(car.dnf) || raceFinishPhase !== 'racing'}
+            disabled={
+              Boolean(car.dnf) ||
+              raceFinishPhase !== 'racing' ||
+              (!car.pitRequested && !car.inPit && totalWeekendTyresLeft === 0 && !isEndurance)
+            }
             onClick={() =>
               updatePlayerCar(slot, (c) => ({
                 ...c,
                 pitRequested: c.inPit ? false : !c.pitRequested,
               }))
             }
-            className={`flex-1 h-9 sm:h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+            className={`flex-1 ${
+              weekendTyreStock ? 'h-10 sm:h-9' : 'h-9 sm:h-8'
+            } font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
               car.finished
                 ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
                 : car.inPit
@@ -2317,9 +2445,11 @@ export function LiveRaceView({
                         : 'POR PITLANE...'
                 : car.pitRequested
                   ? 'BOXES LISTO ✓'
-                  : isEndurance
-                    ? 'BOX + REPOSTAR'
-                    : 'BOXES'}
+                  : totalWeekendTyresLeft === 0 && !isEndurance
+                    ? 'SIN STOCK'
+                    : isEndurance
+                      ? 'BOX + REPOSTAR'
+                      : 'BOXES'}
           </button>
         </div>
       </div>
@@ -2431,6 +2561,32 @@ export function LiveRaceView({
               </div>
             ) : (
               <div className="animate-broadcast-slide space-y-4">
+                {weekendTyreStock && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#070b15] border border-amber-400/45 px-3 py-2">
+                    <span className="font-label-caps text-[9px] text-amber-300">
+                      STOCK RESTANTE DEL FINDE (ASIGNACIÓN OFICIAL FIA)
+                    </span>
+                    <div className="flex items-center gap-2 font-data-mono text-[10px]">
+                      {ALL_COMPOUNDS.map((cmp) => (
+                        <span key={cmp} className="inline-flex items-center gap-1 text-white">
+                          <span
+                            className="w-4 h-4 rounded-full text-[9px] font-extrabold inline-flex items-center justify-center"
+                            style={{
+                              backgroundColor: TYRE_COMPOUND_META[cmp].color,
+                              color: TYRE_COMPOUND_META[cmp].textColor,
+                            }}
+                          >
+                            {cmp}
+                          </span>
+                          <span className="tabular-nums font-bold">
+                            {weekendTyreStock[cmp] ?? 0}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Calculador de Vueltas por Compuesto */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[10px] sm:text-[11px]">
@@ -2700,6 +2856,7 @@ export function LiveRaceView({
                         slot: 1 as const,
                         car: p1Car,
                         selectedComp: startComp1,
+                        otherSelectedComp: startComp2,
                         onPickStart: setStartComp1,
                         targetNext: nextTargetComp1,
                         onPickNext: setNextTargetComp1,
@@ -2710,6 +2867,7 @@ export function LiveRaceView({
                               slot: 2 as const,
                               car: p2Car,
                               selectedComp: startComp2,
+                              otherSelectedComp: startComp1,
                               onPickStart: setStartComp2,
                               targetNext: nextTargetComp2,
                               onPickNext: setNextTargetComp2,
@@ -2754,15 +2912,24 @@ export function LiveRaceView({
                             {ALL_COMPOUNDS.map((cmp) => {
                               const cm = TYRE_COMPOUND_META[cmp];
                               const active = cfg.selectedComp === cmp;
+                              const stockCount = weekendTyreStock?.[cmp];
+                              const availableForSlot =
+                                stockCount === undefined
+                                  ? Infinity
+                                  : stockCount - (cfg.otherSelectedComp === cmp ? 1 : 0);
+                              const canPick = availableForSlot > 0;
                               return (
                                 <button
                                   key={cmp}
                                   type="button"
-                                  onClick={() => cfg.onPickStart(cmp)}
-                                  className={`py-2 min-h-[48px] border flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
-                                    active
-                                      ? 'border-primary-fixed-dim bg-primary-fixed-dim/18 ring-1 ring-primary-fixed-dim'
-                                      : 'border-outline-variant/35 bg-[#0b101d] hover:border-white/60'
+                                  disabled={!canPick}
+                                  onClick={() => canPick && cfg.onPickStart(cmp)}
+                                  className={`py-2 min-h-[48px] border flex flex-col items-center justify-center gap-1 transition-all ${
+                                    !canPick
+                                      ? 'opacity-30 cursor-not-allowed border-outline-variant/20 bg-[#070a12]'
+                                      : active
+                                        ? 'border-primary-fixed-dim bg-primary-fixed-dim/18 ring-1 ring-primary-fixed-dim cursor-pointer'
+                                        : 'border-outline-variant/35 bg-[#0b101d] hover:border-white/60 cursor-pointer'
                                   }`}
                                 >
                                   <span
@@ -2771,7 +2938,18 @@ export function LiveRaceView({
                                   >
                                     {cmp}
                                   </span>
-                                  <span className="font-label-caps text-[8px] text-white">{cm.label}</span>
+                                  <span className="font-label-caps text-[8px] text-white">
+                                    {cm.label}
+                                  </span>
+                                  {stockCount !== undefined && (
+                                    <span
+                                      className={`font-data-mono text-[8px] tabular-nums ${
+                                        availableForSlot <= 0 ? 'text-red-400' : 'text-amber-300'
+                                      }`}
+                                    >
+                                      {Math.max(0, availableForSlot)} DISP.
+                                    </span>
+                                  )}
                                 </button>
                               );
                             })}
@@ -2786,20 +2964,40 @@ export function LiveRaceView({
                             {ALL_COMPOUNDS.map((cmp) => {
                               const cm = TYRE_COMPOUND_META[cmp];
                               const active = cfg.targetNext === cmp;
+                              const stockCount = weekendTyreStock?.[cmp];
+                              const usedAtStart =
+                                (startComp1 === cmp ? 1 : 0) + (startComp2 === cmp ? 1 : 0);
+                              const postStartAvail =
+                                stockCount === undefined
+                                  ? Infinity
+                                  : Math.max(0, stockCount - usedAtStart);
+                              const canPlan = stockCount === undefined || postStartAvail > 0;
                               return (
                                 <button
                                   key={cmp}
                                   type="button"
-                                  onClick={() => cfg.onPickNext(cmp)}
-                                  className={`w-7 h-7 font-data-mono text-[10px] font-bold border cursor-pointer ${
-                                    active ? 'border-white' : 'border-outline-variant/40 opacity-55 hover:opacity-100'
+                                  disabled={!canPlan}
+                                  onClick={() => canPlan && cfg.onPickNext(cmp)}
+                                  className={`w-7 ${
+                                    stockCount !== undefined ? 'h-8' : 'h-7'
+                                  } font-data-mono text-[10px] font-bold border flex flex-col items-center justify-center leading-none ${
+                                    !canPlan
+                                      ? 'opacity-25 cursor-not-allowed border-outline-variant/20'
+                                      : active
+                                        ? 'border-white cursor-pointer'
+                                        : 'border-outline-variant/40 opacity-65 hover:opacity-100 cursor-pointer'
                                   }`}
                                   style={{
-                                    backgroundColor: active ? cm.color : 'transparent',
-                                    color: active ? cm.textColor : '#cbd5e1',
+                                    backgroundColor: canPlan && active ? cm.color : 'transparent',
+                                    color: canPlan && active ? cm.textColor : '#cbd5e1',
                                   }}
                                 >
-                                  {cmp}
+                                  <span>{cmp}</span>
+                                  {stockCount !== undefined && (
+                                    <span className="text-[7px] opacity-85 mt-0.5 tabular-nums">
+                                      {postStartAvail}
+                                    </span>
+                                  )}
                                 </button>
                               );
                             })}
@@ -2834,6 +3032,43 @@ export function LiveRaceView({
                   } else if (!startComp1 || !startComp2) {
                     return;
                   }
+
+                  const startCounts: Partial<Record<TyreCompoundId, number>> = {
+                    [startComp1!]: 1,
+                  };
+                  if (!isGT && startComp2) {
+                    startCounts[startComp2] = (startCounts[startComp2] ?? 0) + 1;
+                  }
+
+                  let resolvedNext1 = nextTargetComp1;
+                  let resolvedNext2 = nextTargetComp2;
+                  if (weekendTyreStock) {
+                    for (const cmp of ALL_COMPOUNDS) {
+                      if ((startCounts[cmp] ?? 0) > (weekendTyreStock[cmp] ?? 0)) {
+                        showToast(
+                          `No hay suficientes juegos ${TYRE_COMPOUND_META[cmp].label} en el stock del finde.`
+                        );
+                        return;
+                      }
+                    }
+                    const nextMirror = { ...weekendTyreStock };
+                    (Object.keys(startCounts) as TyreCompoundId[]).forEach((cmp) => {
+                      nextMirror[cmp] = Math.max(0, (nextMirror[cmp] ?? 0) - (startCounts[cmp] ?? 0));
+                    });
+                    raceStockMirrorRef.current = nextMirror;
+                    consumeWeekendTyre(startCounts);
+
+                    const fallbackOrder: TyreCompoundId[] =
+                      weather === 'lluvia' ? ['W', 'M', 'H', 'S'] : ['M', 'H', 'S', 'W'];
+                    const firstAvail = fallbackOrder.find(
+                      (cmp) => allowedCompounds.includes(cmp) && (nextMirror[cmp] ?? 0) > 0
+                    );
+                    if (firstAvail) {
+                      if ((nextMirror[resolvedNext1] ?? 0) <= 0) resolvedNext1 = firstAvail;
+                      if ((nextMirror[resolvedNext2] ?? 0) <= 0) resolvedNext2 = firstAvail;
+                    }
+                  }
+
                   audioEngine.unlock().catch(() => {});
                   raceAudioEngine.unlock().catch(() => {});
                   setCars((prev) =>
@@ -2846,7 +3081,7 @@ export function LiveRaceView({
                           return {
                             ...c,
                             compound: startComp1!,
-                            nextCompound: nextTargetComp1,
+                            nextCompound: resolvedNext1,
                             activeDriverSlot: starter.slot,
                             fullName: starter.fullName,
                             shortName: starter.shortName,
@@ -2857,10 +3092,10 @@ export function LiveRaceView({
                             refuelTargetLiters: gtRefuelLiters,
                           };
                         }
-                        return { ...c, compound: startComp1!, nextCompound: nextTargetComp1 };
+                        return { ...c, compound: startComp1!, nextCompound: resolvedNext1 };
                       }
                       if (c.driverIndex === 2 && startComp2) {
-                        return { ...c, compound: startComp2, nextCompound: nextTargetComp2 };
+                        return { ...c, compound: startComp2, nextCompound: resolvedNext2 };
                       }
                       return c;
                     })
@@ -3288,6 +3523,27 @@ export function LiveRaceView({
           raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
+        {weekendTyreStock && (
+          <div className="sm:col-span-2 md:col-span-1 bg-[#101524]/95 border border-outline-variant/45 px-2.5 py-1.5 flex items-center justify-between gap-2 shadow-lg">
+            <span className="font-label-caps text-[8px] text-amber-300">STOCK FINDE</span>
+            <div className="flex items-center gap-1.5 font-data-mono text-[10px]">
+              {ALL_COMPOUNDS.map((cmp) => (
+                <span key={cmp} className="inline-flex items-center gap-0.5 text-white">
+                  <span
+                    className="w-3.5 h-3.5 rounded-full text-[8px] font-extrabold inline-flex items-center justify-center"
+                    style={{
+                      backgroundColor: TYRE_COMPOUND_META[cmp].color,
+                      color: TYRE_COMPOUND_META[cmp].textColor,
+                    }}
+                  >
+                    {cmp}
+                  </span>
+                  <span className="tabular-nums font-bold">{weekendTyreStock[cmp] ?? 0}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
         {isGT ? (
           renderGTRacePanel(p1Car)
         ) : (

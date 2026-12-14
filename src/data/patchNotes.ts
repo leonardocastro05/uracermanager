@@ -15,6 +15,48 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.11',
+    date: '14 Dic 2026',
+    title: 'Clasificación Renovada (1X/2X/4X) y Stock Oficial de Neumáticos en F2 y F1',
+    summary:
+      'La sesión de clasificación estrena una interfaz táctica gemela a la de carrera con selector de compuestos y velocidades 1X, 2X y 4X. Además, Continental F2 y el Mundial Open Wheel Élite introducen un límite oficial de juegos de neumáticos por Gran Premio.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'Nueva interfaz de Clasificación al estilo carrera: barra inferior con cámaras 3D/2D, meteorología, Pausa/Reanudar y velocidades 1X, 2X y 4X junto a tarjetas individuales con selector de compuestos y salida a boxes.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Stock oficial de neumáticos por fin de semana en Continental F2 (5 Blandos, 6 Medios, 5 Duros, 4 Lluvia) y Mundial F1 (7 Blandos, 6 Medios, 5 Duros, 4 Lluvia) compartido entre Prácticas, Clasificación y Carrera.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Al ascender a Continental F2 o F1 recibirás un correo oficial de Dirección Técnica con la normativa completa y la asignación exacta de neumáticos para todo el Gran Premio.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'En Prácticas libres ahora puedes rodar con ambos coches (2 juegos) o enviar a pista solo a P1 o P2 (1 juego) para ahorrar gomas de cara a Clasificación y Carrera.',
+      },
+    ],
+  },
+  {
+    version: 'v0.9.10',
+    date: '14 Dic 2026',
+    title: 'Vista Panorámica 3D en Calendario y Carga Limpia',
+    summary:
+      'La previsualización 3D de cada Gran Premio ahora muestra el trazado al completo con animación aérea, y se han eliminado los carteles de texto al cargar vistas 3D.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Nueva cámara panorámica 3D en el calendario: parte cerca de la recta principal y realiza un suave zoom de alejamiento orbital para mostrar el circuito entero.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Eliminados todos los textos flotantes de carga ("Cargando maqueta 3D", "Cargando clasificación 3D", etc.) para lograr transiciones más limpias.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.9',
     date: '14 Dic 2026',
     title: 'Cámaras 3D Proporcionales al Tamaño de Pista',

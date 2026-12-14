@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
+  buildWeekendTyreRulesEmail,
   DIFFICULTIES,
   DISCIPLINES_CONFIG,
   generateSponsorPool,
@@ -8,6 +9,7 @@ import {
   getDisciplinePostAcceptEmails,
   getSeasonCalendar,
   getTierAiSkillBoost,
+  getWeekendTyreAllocation,
   INITIAL_CAR_PARTS,
   INITIAL_HQ_MODULES,
   RIVAL_TEAMS_DATA,
@@ -284,6 +286,7 @@ function createStoryState(
       practiceReports: [],
       gridPosition: null,
       driver2GridPosition: null,
+      tyreStock: getWeekendTyreAllocation(discipline, 0),
     },
     standingsPoints: 0,
     racesCompleted: 0,
@@ -297,6 +300,47 @@ function createStoryState(
     roundHistory: [],
     bankrupt: false,
     livery: { ...DEFAULT_LIVERY },
+  };
+}
+
+function normalizeStoryTyreStock(raw: StoryState | null): StoryState | null {
+  if (!raw) return null;
+  const expected = getWeekendTyreAllocation(raw.discipline, raw.seriesTierIndex);
+  if (!expected) {
+    if (!raw.weekend.tyreStock) return raw;
+    return {
+      ...raw,
+      weekend: { ...raw.weekend, tyreStock: undefined },
+    };
+  }
+  const hasValidStock = Boolean(
+    raw.weekend.tyreStock &&
+      typeof raw.weekend.tyreStock.S === 'number' &&
+      typeof raw.weekend.tyreStock.M === 'number' &&
+      typeof raw.weekend.tyreStock.H === 'number' &&
+      typeof raw.weekend.tyreStock.W === 'number'
+  );
+  const rulesPrefix = `mail-tyrerules-t${raw.seriesTierIndex}`;
+  const hasRulesMail = raw.emails.some((e) => e.id.startsWith(rulesPrefix));
+  const tierLabel =
+    DISCIPLINES_CONFIG[raw.discipline]?.tiers[raw.seriesTierIndex]?.name ?? 'Campeonato';
+  return {
+    ...raw,
+    weekend: {
+      ...raw.weekend,
+      tyreStock: hasValidStock ? raw.weekend.tyreStock : expected,
+    },
+    emails: hasRulesMail
+      ? raw.emails
+      : [
+          buildWeekendTyreRulesEmail(
+            raw.seriesTierIndex,
+            tierLabel,
+            expected,
+            `Temporada ${raw.seasonsCompleted + 1}`
+          ),
+          ...raw.emails,
+        ],
   };
 }
 
@@ -614,11 +658,14 @@ interface GameContextValue {
   refreshSponsorOffers: () => void;
   // Weekend & Race & Season Progression
   setWeekendPhase: (phase: StoryState['weekend']['phase']) => void;
+  consumeWeekendTyre: (counts: Partial<Record<TyreCompoundId, number>>) => void;
+  ensureEmergencyRaceTyres: (minDrySets: number) => void;
   submitPracticeSetup: (
     phase: 'p1' | 'p2' | 'p3',
     setup: CarSetup,
     compound: TyreCompoundId,
-    practiceDriverSlot?: 1 | 2
+    practiceDriverSlot?: 1 | 2,
+    practiceScope?: 'both' | 'p1' | 'p2'
   ) => PracticeSessionReport;
   completeQualy: (p1Grid: number, p2Grid: number, gridResults?: SessionTimesheetRow[]) => void;
   completeStoryRace: (
@@ -887,7 +934,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     authTokenRef.current = payload.token;
     skipNextSyncRef.current = true;
     setAccount(payload.account);
-    setStory(payload.story);
+    setStory(normalizeStoryTyreStock(payload.story));
     setOnlineProfile(payload.onlineProfile);
     setOnlineLivery(payload.onlineLivery ?? { ...DEFAULT_ONLINE_LIVERY });
     setOnlineLeagues(payload.leagues?.length ? payload.leagues : INITIAL_PUBLIC_LEAGUES);
@@ -990,7 +1037,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
     skipNextSyncRef.current = true;
     setAccount(res.data.account);
-    setStory(res.data.story);
+    setStory(normalizeStoryTyreStock(res.data.story));
     setOnlineProfile(res.data.onlineProfile);
     setOnlineLivery(res.data.onlineLivery ?? { ...DEFAULT_ONLINE_LIVERY });
     setOnlineLeagues(res.data.leagues?.length ? res.data.leagues : INITIAL_PUBLIC_LEAGUES);
@@ -1577,11 +1624,49 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const consumeWeekendTyre = (counts: Partial<Record<TyreCompoundId, number>>) => {
+    setStory((prev) => {
+      if (!prev?.weekend.tyreStock) return prev;
+      const stock = { ...prev.weekend.tyreStock };
+      (Object.keys(counts) as TyreCompoundId[]).forEach((cmp) => {
+        const amt = counts[cmp] ?? 0;
+        if (amt > 0) {
+          stock[cmp] = Math.max(0, (stock[cmp] ?? 0) - amt);
+        }
+      });
+      return {
+        ...prev,
+        weekend: {
+          ...prev.weekend,
+          tyreStock: stock,
+        },
+      };
+    });
+  };
+
+  const ensureEmergencyRaceTyres = (minDrySets: number) => {
+    setStory((prev) => {
+      if (!prev?.weekend.tyreStock) return prev;
+      const stock = { ...prev.weekend.tyreStock };
+      const totalDry = (stock.S ?? 0) + (stock.M ?? 0) + (stock.H ?? 0);
+      if (totalDry >= minDrySets) return prev;
+      stock.H = (stock.H ?? 0) + (minDrySets - totalDry);
+      return {
+        ...prev,
+        weekend: {
+          ...prev.weekend,
+          tyreStock: stock,
+        },
+      };
+    });
+  };
+
   const submitPracticeSetup = (
     phase: 'p1' | 'p2' | 'p3',
     setup: CarSetup,
     compound: TyreCompoundId,
-    practiceDriverSlot: 1 | 2 = 1
+    practiceDriverSlot: 1 | 2 = 1,
+    practiceScope: 'both' | 'p1' | 'p2' = 'both'
   ): PracticeSessionReport => {
     const disc = story?.discipline ?? 'monoplazas';
     const isGT = disc === 'gt';
@@ -1612,7 +1697,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     const p1 = story?.drivers[0];
     const p2 = story?.drivers[1];
-    const selectedDriver = practiceDriverSlot === 2 ? (p2 ?? p1) : (p1 ?? p2);
+    const effectiveSlot: 1 | 2 = isSinglePracticeDriver
+      ? practiceDriverSlot
+      : practiceScope === 'p2'
+        ? 2
+        : 1;
+    const runSingleOpenWheel = !isSinglePracticeDriver && practiceScope !== 'both';
+    const selectedDriver = effectiveSlot === 2 ? (p2 ?? p1) : (p1 ?? p2);
     const playerColor = story?.livery.primaryColor ?? '#00dce3';
     const teamLabel = story?.teamName ?? 'Tu Escudería';
 
@@ -1622,11 +1713,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const p2SkillDelta = ((p2?.pace ?? 71) - 76) * 0.085;
     const setupDelta = (84 - evalRes.score) * 0.036;
 
-    if (isSinglePracticeDriver) {
+    if (isSinglePracticeDriver || runSingleOpenWheel) {
       const selSkillDelta = ((selectedDriver?.pace ?? 74) - 76) * 0.085;
       rawRows.push({
-        id: selectedDriver?.id ?? `player-${practiceDriverSlot}`,
-        name: selectedDriver?.name ?? `Piloto ${practiceDriverSlot}`,
+        id: selectedDriver?.id ?? `player-${effectiveSlot}`,
+        name: selectedDriver?.name ?? `Piloto ${effectiveSlot}`,
         teamName: teamLabel,
         teamColor: playerColor,
         compound: effectiveCompound,
@@ -1702,14 +1793,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const simXpGainPct = isGTDiv1 ? 16 : 8 + (evalRes.score >= 85 ? 2 : 0);
     const driverXpGainPct = isGTDiv1 ? 30 : 20 + (evalRes.score >= 88 ? 4 : 0);
 
-    const testedDriverIds = isSinglePracticeDriver
-      ? selectedDriver?.id
-        ? [selectedDriver.id]
-        : []
-      : [p1?.id, p2?.id].filter((id): id is string => Boolean(id));
-    const testedDriverLabel = isSinglePracticeDriver
-      ? selectedDriver?.name ?? `Piloto ${practiceDriverSlot}`
-      : `${p1?.name ?? 'Piloto 1'} y ${p2?.name ?? 'Piloto 2'}`;
+    const testedDriverIds =
+      isSinglePracticeDriver || runSingleOpenWheel
+        ? selectedDriver?.id
+          ? [selectedDriver.id]
+          : []
+        : [p1?.id, p2?.id].filter((id): id is string => Boolean(id));
+    const testedDriverLabel =
+      isSinglePracticeDriver || runSingleOpenWheel
+        ? selectedDriver?.name ?? `Piloto ${effectiveSlot}`
+        : `${p1?.name ?? 'Piloto 1'} y ${p2?.name ?? 'Piloto 2'}`;
 
     const prevSimLvl = story?.simulatorLevel ?? 1;
     const rawNextSimXp = (story?.simulatorXpPct ?? 0) + simXpGainPct;
@@ -1733,6 +1826,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
       return { ...d, practiceXpPct: sumXp };
     });
+
+    const setsConsumed = isSinglePracticeDriver || runSingleOpenWheel ? 1 : 2;
 
     const report: PracticeSessionReport = {
       ...(isGTDiv1
@@ -1761,6 +1856,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               ? 'p3'
               : 'qualy';
         const prevReports = (prev.weekend.practiceReports ?? []).filter((r) => r.phase !== phase);
+        const nextTyreStock = prev.weekend.tyreStock
+          ? {
+              ...prev.weekend.tyreStock,
+              [effectiveCompound]: Math.max(
+                0,
+                (prev.weekend.tyreStock[effectiveCompound] ?? 0) - setsConsumed
+              ),
+            }
+          : undefined;
         return {
           ...prev,
           simulatorLevel: nextSimLvl,
@@ -1782,6 +1886,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                 ? report.score
                 : prev.weekend.p3Score,
             practiceReports: [...prevReports, report],
+            tyreStock: nextTyreStock,
           },
         };
       });
@@ -2464,6 +2569,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           gridPosition: null,
           driver2GridPosition: null,
           gridResults: undefined,
+          tyreStock: getWeekendTyreAllocation(prev.discipline, prev.seriesTierIndex),
         },
       };
     });
@@ -2553,6 +2659,32 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         prev.seasonsCompleted
       );
 
+      const nextTyreStock = getWeekendTyreAllocation(nextDiscipline, nextTier);
+      const enteredLimitedSeries =
+        Boolean(nextTyreStock) &&
+        (nextDiscipline !== prev.discipline || nextTier !== prev.seriesTierIndex);
+      const seasonStamp = `Temporada ${prev.seasonsCompleted + 1}`;
+      const newEmails: InboxMessage[] = [
+        {
+          id: `mail-newseason-${Date.now()}`,
+          category: 'inversores',
+          sender: 'Dirección del Campeonato',
+          subject: switchedDiscipline
+            ? `¡Salto de Disciplina: ${tierLabel} (${discMeta.title})!`
+            : ascended
+              ? `¡ASCENSO CONFIRMADO a ${tierLabel}!`
+              : `Nueva Temporada en ${tierLabel}`,
+          body: `Has finalizado P${playerTeamRank} en Constructores (+€${champPrize.toFixed(1)}M de premio final${goalBonusOut > 0 ? `, -€${goalBonusOut.toFixed(1)}M en bonos de objetivos a pilotos` : ''}). ¡Arranca tu nueva etapa en ${tierLabel}!`,
+          timestamp: seasonStamp,
+          read: false,
+        },
+      ];
+      if (enteredLimitedSeries && nextTyreStock) {
+        newEmails.unshift(
+          buildWeekendTyreRulesEmail(nextTier, tierLabel, nextTyreStock, seasonStamp)
+        );
+      }
+
       return {
         ...prev,
         discipline: nextDiscipline,
@@ -2577,23 +2709,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           gridPosition: null,
           driver2GridPosition: null,
           gridResults: undefined,
+          tyreStock: nextTyreStock,
         },
-        emails: [
-          {
-            id: `mail-newseason-${Date.now()}`,
-            category: 'inversores',
-            sender: 'Dirección del Campeonato',
-            subject: switchedDiscipline
-              ? `¡Salto de Disciplina: ${tierLabel} (${discMeta.title})!`
-              : ascended
-                ? `¡ASCENSO CONFIRMADO a ${tierLabel}!`
-                : `Nueva Temporada en ${tierLabel}`,
-            body: `Has finalizado P${playerTeamRank} en Constructores (+€${champPrize.toFixed(1)}M de premio final${goalBonusOut > 0 ? `, -€${goalBonusOut.toFixed(1)}M en bonos de objetivos a pilotos` : ''}). ¡Arranca tu nueva etapa en ${tierLabel}!`,
-            timestamp: `Temporada ${prev.seasonsCompleted + 1}`,
-            read: false,
-          },
-          ...prev.emails,
-        ],
+        emails: [...newEmails, ...prev.emails],
       };
     });
 
@@ -2939,6 +3057,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         breakSponsorContract,
         refreshSponsorOffers,
         setWeekendPhase,
+        consumeWeekendTyre,
+        ensureEmergencyRaceTyres,
         submitPracticeSetup,
         completeQualy,
         completeStoryRace,

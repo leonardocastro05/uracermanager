@@ -28,7 +28,7 @@ import { CircuitTrack2D } from './CircuitTrack2D';
 import { LiveRaceView } from './LiveRaceView';
 import { PersonPortrait } from './PersonPortrait';
 import { PostRaceSummaryView } from './PostRaceSummaryView';
-import type { RaceCar3DInput } from './RaceTrack3D';
+import type { CameraMode3D, RaceCar3DInput } from './RaceTrack3D';
 
 const RaceTrack3D = lazy(() =>
   import('./RaceTrack3D').then((m) => ({ default: m.RaceTrack3D }))
@@ -73,6 +73,7 @@ export function WeekendManagerView({
     settings,
     acknowledgeCalendarUnlock,
     setWeekendPhase,
+    consumeWeekendTyre,
     submitPracticeSetup,
     completeQualy,
     completeStoryRace,
@@ -90,6 +91,7 @@ export function WeekendManagerView({
   );
   const [showSetupUI, setShowSetupUI] = useState(false);
   const [practiceDriverSlot, setPracticeDriverSlot] = useState<1 | 2>(1);
+  const [practiceScope, setPracticeScope] = useState<'both' | 'p1' | 'p2'>('both');
   const [practiceCompound, setPracticeCompound] = useState<TyreCompoundId | null>(null);
   const [practiceLapRunning, setPracticeLapRunning] = useState(false);
   const [practiceLapProgress, setPracticeLapProgress] = useState(0);
@@ -103,11 +105,17 @@ export function WeekendManagerView({
   const QUALY_DURATION_SEC = 300;
   const [qualyTimer, setQualyTimer] = useState(QUALY_DURATION_SEC);
   const [qualyRunning, setQualyRunning] = useState(false);
+  const [qualyPaused, setQualyPaused] = useState(false);
   const [qualyResultOpen, setQualyResultOpen] = useState(false);
-  const [qualySpeed, setQualySpeed] = useState<1 | 5 | 10>(5);
+  const [qualySpeed, setQualySpeed] = useState<1 | 2 | 4>(2);
+  const [qualyCamMode, setQualyCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
+  const [qualyFocusDriver, setQualyFocusDriver] = useState<'ambos' | 1 | 2>('ambos');
+  const [qualyShowTower, setQualyShowTower] = useState(true);
   const [qualyShowMobileTower, setQualyShowMobileTower] = useState(false);
-  const qualySpeedRef = useRef<1 | 5 | 10>(5);
+  const qualySpeedRef = useRef<1 | 2 | 4>(2);
   qualySpeedRef.current = qualySpeed;
+  const qualyPausedRef = useRef(false);
+  qualyPausedRef.current = qualyPaused;
   const qualyElapsedRef = useRef(0);
   const qualyCompletedRef = useRef(false);
 
@@ -132,6 +140,10 @@ export function WeekendManagerView({
     pitPendingSwapSlot?: 1 | 2;
     pitStopTimerSec?: number;
     freshTyresLaps?: number;
+    compound: TyreCompoundId;
+    nextCompound: TyreCompoundId;
+    tyreWear: number;
+    tyreChargedForStint?: boolean;
     progress: number;
     lateralOffset: number;
     releaseSec: number;
@@ -149,6 +161,14 @@ export function WeekendManagerView({
 
   const storyRef = useRef(story);
   storyRef.current = story;
+  const consumeWeekendTyreRef = useRef(consumeWeekendTyre);
+  consumeWeekendTyreRef.current = consumeWeekendTyre;
+  const qualyStockMirrorRef = useRef<Record<TyreCompoundId, number> | null>(null);
+  useEffect(() => {
+    qualyStockMirrorRef.current = story?.weekend.tyreStock
+      ? { ...story.weekend.tyreStock }
+      : null;
+  }, [story?.weekend.tyreStock]);
   const completeQualyRef = useRef(completeQualy);
   completeQualyRef.current = completeQualy;
   const submitPracticeRef = useRef(submitPracticeSetup);
@@ -159,6 +179,8 @@ export function WeekendManagerView({
   practiceCompoundRef.current = practiceCompound;
   const practiceDriverSlotRef = useRef<1 | 2>(practiceDriverSlot);
   practiceDriverSlotRef.current = practiceDriverSlot;
+  const practiceScopeRef = useRef<'both' | 'p1' | 'p2'>(practiceScope);
+  practiceScopeRef.current = practiceScope;
   const practiceProgressRef = useRef(0);
   const practiceCompletedRef = useRef(false);
 
@@ -222,7 +244,8 @@ export function WeekendManagerView({
               wp,
               setupDraftRef.current,
               finalComp,
-              practiceDriverSlotRef.current
+              practiceDriverSlotRef.current,
+              practiceScopeRef.current
             );
             setLastPracticeReport(report);
           }
@@ -261,15 +284,36 @@ export function WeekendManagerView({
     [circuit]
   );
 
+  const pickAvailableQualyCompound = (
+    preferred: TyreCompoundId,
+    stock: Record<TyreCompoundId, number> | null,
+    isGTD1: boolean
+  ): TyreCompoundId | null => {
+    if (isGTD1) return preferred === 'W' ? 'W' : 'H';
+    if (!stock) return preferred;
+    if ((stock[preferred] ?? 0) > 0) return preferred;
+    const order: TyreCompoundId[] = ['S', 'M', 'H', 'W'];
+    return order.find((c) => (stock[c] ?? 0) > 0) ?? null;
+  };
+
   const startQualySession = () => {
     const activeStory = storyRef.current;
     if (!activeStory) return;
     setLastPracticeReport(null);
     setQualyResultOpen(false);
     setQualyShowMobileTower(false);
+    setQualyPaused(false);
+    setQualyShowTower(true);
+    setQualyCamMode(settings.defaultRaceCamera);
+    setQualyFocusDriver(activeStory.discipline === 'gt' ? 1 : 'ambos');
     qualyCompletedRef.current = false;
     qualyElapsedRef.current = 0;
     setQualyTimer(QUALY_DURATION_SEC);
+
+    const stockSnapshot = activeStory.weekend.tyreStock
+      ? { ...activeStory.weekend.tyreStock }
+      : null;
+    qualyStockMirrorRef.current = stockSnapshot;
 
     const diffMod =
       activeStory.difficulty === 'simple'
@@ -281,11 +325,20 @@ export function WeekendManagerView({
     const p2Skill = activeStory.drivers[1]?.pace ?? 69;
 
     const initialCars: QualyCarState[] = [];
-    // Jugadores en slot 2 de boxes
     const pBoxT = 0.22 + (2 / 9) * 0.56;
     const p1SurnameLocal = (activeStory.drivers[0]?.name ?? 'Piloto 1').trim().split(/\s+/).slice(-1)[0];
     const p2SurnameLocal = (activeStory.drivers[1]?.name ?? 'Piloto 2').trim().split(/\s+/).slice(-1)[0];
     const isGTMode = activeStory.discipline === 'gt';
+    const isGTD1Mode = isGTMode && activeStory.seriesTierIndex === 0;
+
+    const p1StartComp: TyreCompoundId = isGTD1Mode
+      ? 'H'
+      : pickAvailableQualyCompound('S', stockSnapshot, false) ?? 'S';
+    const p2StartComp: TyreCompoundId = isGTD1Mode
+      ? 'H'
+      : stockSnapshot && p1StartComp === 'S' && (stockSnapshot.S ?? 0) < 2
+        ? pickAvailableQualyCompound('M', stockSnapshot, false) ?? 'M'
+        : p1StartComp;
 
     if (isGTMode) {
       initialCars.push({
@@ -306,9 +359,13 @@ export function WeekendManagerView({
         pitPhase: 'stopped',
         pitProgress: pBoxT,
         freshTyresLaps: 2,
+        compound: p1StartComp,
+        nextCompound: p1StartComp,
+        tyreWear: 100,
+        tyreChargedForStint: false,
         progress: qualyPitAnchor.exitTrackT,
         lateralOffset: -0.95,
-        releaseSec: 3 + Math.random() * 10,
+        releaseSec: 6 + Math.random() * 5,
         lapsCompleted: 0,
         bestLapSec: null,
         position: 1,
@@ -331,9 +388,13 @@ export function WeekendManagerView({
         pitPhase: 'stopped',
         pitProgress: pBoxT,
         freshTyresLaps: 2,
+        compound: p1StartComp,
+        nextCompound: p1StartComp,
+        tyreWear: 100,
+        tyreChargedForStint: false,
         progress: qualyPitAnchor.exitTrackT,
         lateralOffset: -0.95,
-        releaseSec: 2 + Math.random() * 12,
+        releaseSec: 5 + Math.random() * 5,
         lapsCompleted: 0,
         bestLapSec: null,
         position: 1,
@@ -355,9 +416,13 @@ export function WeekendManagerView({
         pitPhase: 'stopped',
         pitProgress: Math.min(0.95, pBoxT + 0.045),
         freshTyresLaps: 2,
+        compound: p2StartComp,
+        nextCompound: p2StartComp,
+        tyreWear: 100,
+        tyreChargedForStint: false,
         progress: qualyPitAnchor.exitTrackT,
         lateralOffset: 0.95,
-        releaseSec: 12 + Math.random() * 20,
+        releaseSec: 9 + Math.random() * 7,
         lapsCompleted: 0,
         bestLapSec: null,
         position: 2,
@@ -372,8 +437,8 @@ export function WeekendManagerView({
       const boxT = 0.22 + (slotIdx / 9) * 0.56;
       rt.drivers.forEach((drv, dIdx) => {
         const idx = idxCounter++;
-        // Salidas aleatorias y escalonadas desde el pitlane a lo largo de los primeros ~160s
         const waveBase = (idx % 4) * 28 + Math.random() * 34;
+        const aiCmp: TyreCompoundId = isGTD1Mode ? 'H' : idx % 5 === 0 ? 'M' : 'S';
         initialCars.push({
           id: drv.id,
           fullName: drv.name,
@@ -390,6 +455,9 @@ export function WeekendManagerView({
           pitPhase: 'stopped',
           pitProgress: Math.min(0.96, boxT + dIdx * 0.032),
           freshTyresLaps: 2,
+          compound: aiCmp,
+          nextCompound: aiCmp,
+          tyreWear: 100,
           progress: qualyPitAnchor.exitTrackT,
           lateralOffset: (idx % 2 === 0 ? 1 : -1) * (0.4 + (idx % 5) * 0.38),
           releaseSec: 2 + waveBase,
@@ -405,15 +473,69 @@ export function WeekendManagerView({
     setQualyRunning(true);
   };
 
+  const selectQualyCarCompound = (driverIdx: 1 | 2, cmp: TyreCompoundId) => {
+    const activeStory = storyRef.current;
+    if (!activeStory) return;
+    const isGTD1 = activeStory.discipline === 'gt' && activeStory.seriesTierIndex === 0;
+    if (isGTD1 && cmp !== 'H' && cmp !== 'W') return;
+
+    const stock = qualyStockMirrorRef.current;
+    if (stock && (stock[cmp] ?? 0) <= 0) return;
+
+    const updated = qualyCarsRef.current.map((car) => {
+      if (car.driverIndex !== driverIdx) return car;
+      const isInitialWaitingInBox =
+        car.inPit && car.pitPhase === 'stopped' && !car.tyreChargedForStint;
+      if (isInitialWaitingInBox && stock) {
+        const otherHoldingSame = qualyCarsRef.current.some(
+          (o) =>
+            o.id !== car.id &&
+            o.driverIndex &&
+            o.inPit &&
+            o.pitPhase === 'stopped' &&
+            !o.tyreChargedForStint &&
+            o.nextCompound === cmp
+        );
+        if (otherHoldingSame && (stock[cmp] ?? 0) < 2) {
+          return car;
+        }
+      }
+      return {
+        ...car,
+        nextCompound: cmp,
+        compound: isInitialWaitingInBox ? cmp : car.compound,
+      };
+    });
+
+    qualyCarsRef.current = updated;
+    setQualyCarsState(updated);
+  };
+
   const requestQualyPitStop = (driverIdx: 1 | 2, swapToSlot?: 1 | 2) => {
     const activeStory = storyRef.current;
     if (!activeStory) return;
+    const isGTD1 = activeStory.discipline === 'gt' && activeStory.seriesTierIndex === 0;
+    const consumedCounts: Partial<Record<TyreCompoundId, number>> = {};
+
     const updated = qualyCarsRef.current.map((car) => {
       if (car.driverIndex !== driverIdx) return car;
       const nextCar = { ...car };
 
-      // Si ya está detenido en boxes: aplicar relevo o salir con gomas nuevas
+      // Si ya está detenido en boxes: montar goma elegida, descontar stock y salir
       if (nextCar.inPit && nextCar.pitPhase === 'stopped') {
+        if (!nextCar.tyreChargedForStint) {
+          const stock = qualyStockMirrorRef.current;
+          const fitted = pickAvailableQualyCompound(nextCar.nextCompound, stock, isGTD1);
+          if (!fitted) return nextCar;
+          if (stock) {
+            stock[fitted] = Math.max(0, (stock[fitted] ?? 0) - 1);
+            consumedCounts[fitted] = (consumedCounts[fitted] ?? 0) + 1;
+          }
+          nextCar.compound = fitted;
+          nextCar.nextCompound = fitted;
+          nextCar.tyreWear = 100;
+          nextCar.tyreChargedForStint = true;
+        }
         if (swapToSlot && activeStory.discipline === 'gt') {
           const targetDrv = activeStory.drivers[swapToSlot - 1];
           const targetName = targetDrv?.name ?? `Piloto ${swapToSlot}`;
@@ -444,6 +566,9 @@ export function WeekendManagerView({
       return nextCar;
     });
 
+    if (Object.keys(consumedCounts).length > 0) {
+      consumeWeekendTyreRef.current(consumedCounts);
+    }
     qualyCarsRef.current = updated;
     setQualyCarsState(updated);
   };
@@ -454,8 +579,10 @@ export function WeekendManagerView({
     const baseTrackSec = circuit.baseLapSec ?? 82.4;
 
     const intervalId = window.setInterval(() => {
+      if (qualyPausedRef.current) return;
       const activeStory = storyRef.current;
       if (!activeStory) return;
+      const isGTD1 = activeStory.discipline === 'gt' && activeStory.seriesTierIndex === 0;
 
       const dtSim = 0.05 * qualySpeedRef.current;
       const nextElapsed = Math.min(QUALY_DURATION_SEC, qualyElapsedRef.current + dtSim);
@@ -472,6 +599,8 @@ export function WeekendManagerView({
         ((activeStory.hqModules.find((m) => m.id === 'engine')?.level ?? 1) - 1) * 0.16;
       const trackEvolutionSec = (nextElapsed / QUALY_DURATION_SEC) * 0.42;
 
+      const consumedThisTick: Partial<Record<TyreCompoundId, number>> = {};
+
       const updated = qualyCarsRef.current.map((car) => {
         const nextCar = { ...car };
         if (nextCar.inPit) {
@@ -487,6 +616,27 @@ export function WeekendManagerView({
               nextCar.pitPhase = 'stopped';
             }
           } else if (nextCar.pitPhase === 'stopped') {
+            const tryExitWithTyres = (): boolean => {
+              if (nextCar.driverIndex && !nextCar.tyreChargedForStint) {
+                const stock = qualyStockMirrorRef.current;
+                const fitted = pickAvailableQualyCompound(nextCar.nextCompound, stock, isGTD1);
+                if (!fitted) {
+                  return false;
+                }
+                if (stock) {
+                  stock[fitted] = Math.max(0, (stock[fitted] ?? 0) - 1);
+                  consumedThisTick[fitted] = (consumedThisTick[fitted] ?? 0) + 1;
+                }
+                nextCar.compound = fitted;
+                nextCar.nextCompound = fitted;
+                nextCar.tyreWear = 100;
+                nextCar.tyreChargedForStint = true;
+              }
+              nextCar.freshTyresLaps = 2;
+              nextCar.pitPhase = 'exiting';
+              return true;
+            };
+
             if (nextCar.pitStopTimerSec !== undefined) {
               nextCar.pitStopTimerSec = Math.max(0, nextCar.pitStopTimerSec - dtSim);
               if (nextCar.pitStopTimerSec <= 0) {
@@ -499,12 +649,13 @@ export function WeekendManagerView({
                   nextCar.skill = targetDrv?.pace ?? nextCar.skill;
                   nextCar.pitPendingSwapSlot = undefined;
                 }
-                nextCar.freshTyresLaps = 2;
                 nextCar.pitStopTimerSec = undefined;
-                nextCar.pitPhase = 'exiting';
+                tryExitWithTyres();
               }
             } else if (nextElapsed >= nextCar.releaseSec) {
-              nextCar.pitPhase = 'exiting';
+              if (!tryExitWithTyres()) {
+                nextCar.releaseSec = QUALY_DURATION_SEC + 99;
+              }
             }
           } else if (nextCar.pitPhase === 'exiting') {
             nextCar.pitProgress = Math.min(1, nextCar.pitProgress + 0.14 * dtSim);
@@ -523,14 +674,20 @@ export function WeekendManagerView({
           ? sampleTrackCurvature(qualyCurvatureProfile, nextCar.progress)
           : null;
         const skillFactor = (nextCar.skill - 75) * 0.0022;
-        const paceMod = curv ? curv.paceSpeedMult : 1.0;
+        const compoundPaceMult = 1 + TYRE_COMPOUND_META[nextCar.compound].paceBonus * 0.8;
+        const paceMod = (curv ? curv.paceSpeedMult : 1.0) * compoundPaceMult;
         const lapRate = (0.044 + skillFactor * 0.12) * paceMod * dtSim;
         const prevProg = nextCar.progress;
         const rawNextProg = prevProg + lapRate;
 
+        // Desgaste progresivo de goma en vuelta lanzada de clasificación
+        nextCar.tyreWear = Math.max(
+          25,
+          nextCar.tyreWear - lapRate * TYRE_COMPOUND_META[nextCar.compound].wearPerLap * 0.72
+        );
+
         if (curv) {
           let desiredQualyLat = curv.racingLineNorm * qualyLateralLimit;
-          // Apartarse suavemente si un rival rápido se acerca o va en vuelta de lanzamiento
           for (let qj = 0; qj < qualyCarsRef.current.length; qj++) {
             const other = qualyCarsRef.current[qj];
             if (other.id === nextCar.id || other.inPit) continue;
@@ -561,6 +718,7 @@ export function WeekendManagerView({
           nextCar.pitPhase = 'entering';
           nextCar.pitProgress = 0;
           nextCar.pitRequested = false;
+          nextCar.tyreChargedForStint = false;
           nextCar.pitStopTimerSec = nextCar.pitPendingSwapSlot ? 3.2 : 2.2;
           return nextCar;
         }
@@ -572,13 +730,17 @@ export function WeekendManagerView({
           // La 1ª pasada tras salir de pitlane es vuelta de lanzamiento; desde la 2ª marca crono oficial
           if (nextCar.lapsCompleted >= 1) {
             const playerAdj = nextCar.driverIndex ? setupDeltaSec - hqBonusSec : 0;
+            const compoundBonusSec = TYRE_COMPOUND_META[nextCar.compound].paceBonus * 38;
+            const wearPenaltySec = Math.max(0, 96 - nextCar.tyreWear) * 0.014;
             const freshBonusSec = (nextCar.freshTyresLaps ?? 0) > 0 ? 0.22 : 0;
             const variance = (Math.random() - 0.5) * 0.34;
             const lapTime = Number(
               Math.max(
                 52,
                 baseTrackSec -
-                  1.15 -
+                  0.32 -
+                  compoundBonusSec +
+                  wearPenaltySec -
                   (nextCar.skill - 76) * 0.095 +
                   playerAdj -
                   trackEvolutionSec -
@@ -597,6 +759,10 @@ export function WeekendManagerView({
         nextCar.progress = nextProg;
         return nextCar;
       });
+
+      if (Object.keys(consumedThisTick).length > 0) {
+        consumeWeekendTyreRef.current(consumedThisTick);
+      }
 
       // Ordenar clasificación en vivo: primero los que ya tienen tiempo, luego los que están en pista/boxes
       updated.sort((a, b) => {
@@ -617,14 +783,13 @@ export function WeekendManagerView({
         qualyCompletedRef.current = true;
         setQualyRunning(false);
 
-        // Garantizar crono oficial para todos los coches al caer la bandera a cuadros
         const finalized = updated.map((c) => {
           if (c.bestLapSec !== null) return c;
           const playerAdj = c.driverIndex ? setupDeltaSec - hqBonusSec : 0;
           const lapTime = Number(
             Math.max(
               52,
-              baseTrackSec - 1.15 - (c.skill - 76) * 0.095 + playerAdj + (Math.random() - 0.5) * 0.25
+              baseTrackSec + 1.4 - (c.skill - 76) * 0.08 + playerAdj + (Math.random() - 0.5) * 0.25
             ).toFixed(3)
           );
           return { ...c, bestLapSec: lapTime };
@@ -632,8 +797,6 @@ export function WeekendManagerView({
 
         finalized.sort((a, b) => (a.bestLapSec ?? 999) - (b.bestLapSec ?? 999));
         const poleSec = finalized[0]?.bestLapSec ?? baseTrackSec - 1.2;
-        const qualyComp: TyreCompoundId =
-          activeStory.discipline === 'gt' && activeStory.seriesTierIndex === 0 ? 'H' : 'S';
         const gtDuoName = `${activeStory.drivers[0]?.name ?? 'Piloto 1'} / ${activeStory.drivers[1]?.name ?? 'Piloto 2'}`;
         const rows: SessionTimesheetRow[] = finalized.map((c, idx) => ({
           position: idx + 1,
@@ -641,7 +804,7 @@ export function WeekendManagerView({
           name: activeStory.discipline === 'gt' && c.driverIndex ? gtDuoName : c.fullName,
           teamName: c.teamName,
           teamColor: c.teamColor,
-          compound: qualyComp,
+          compound: c.compound,
           lapTimeSec: c.bestLapSec ?? poleSec + idx * 0.12,
           gapSec: idx === 0 ? 0 : Number(((c.bestLapSec ?? poleSec) - poleSec).toFixed(3)),
           isPlayer: Boolean(c.driverIndex),
@@ -665,7 +828,7 @@ export function WeekendManagerView({
 
   // Motor de audio procedural activo también en Prácticas y Qualy
   useEffect(() => {
-    const activeOnTrack = practiceLapRunning || qualyRunning;
+    const activeOnTrack = practiceLapRunning || (qualyRunning && !qualyPaused);
     if (!activeOnTrack || !story || story.weekend.phase === 'race') {
       if (story?.weekend.phase !== 'race') {
         raceAudioEngine.stop();
@@ -680,7 +843,7 @@ export function WeekendManagerView({
         ? 0.55 + 0.45 * Math.sin(qualyElapsedRef.current * 1.4)
         : 0.15;
     const load = 0.42 + speedWave * 0.56;
-    const spd = practiceLapRunning ? (practiceFast ? 4 : 1) : qualySpeed >= 5 ? 4 : 1;
+    const spd = practiceLapRunning ? (practiceFast ? 4 : 1) : qualySpeed;
 
     raceAudioEngine.update({
       discipline: story.discipline,
@@ -700,6 +863,7 @@ export function WeekendManagerView({
     practiceLapProgress,
     practiceFast,
     qualyRunning,
+    qualyPaused,
     qualyTimer,
     qualySpeed,
     story,
@@ -937,13 +1101,7 @@ export function WeekendManagerView({
       return (
         <div className="relative w-full h-screen bg-[#070913] overflow-hidden">
           {practiceViewMode === '3d' ? (
-            <Suspense
-              fallback={
-                <div className="w-full h-full bg-[#070913] flex items-center justify-center font-label-caps text-xs text-primary-fixed-dim">
-                  CARGANDO TELEMETRÍA 3D SATÉLITE...
-                </div>
-              }
-            >
+            <Suspense fallback={<div className="w-full h-full bg-[#070913]" />}>
               <RaceTrack3D
                 circuit={circuit}
                 discipline={story.discipline}
@@ -956,23 +1114,54 @@ export function WeekendManagerView({
                 hideCameraDock
                 hideTopBadge
                 raceCars={
-                  isSinglePracticeDriver
+                  isSinglePracticeDriver || practiceScope !== 'both'
                     ? [
                         {
-                          id: `practice-solo-${practiceDriverSlot}`,
-                          driverIndex: practiceDriverSlot,
-                          shortName: selectedPracticeSurname,
+                          id: `practice-solo-${
+                            isSinglePracticeDriver
+                              ? practiceDriverSlot
+                              : practiceScope === 'p2'
+                                ? 2
+                                : 1
+                          }`,
+                          driverIndex: isSinglePracticeDriver
+                            ? practiceDriverSlot
+                            : practiceScope === 'p2'
+                              ? 2
+                              : 1,
+                          shortName: isSinglePracticeDriver
+                            ? selectedPracticeSurname
+                            : practiceScope === 'p2'
+                              ? p2Surname
+                              : p1Surname,
                           position: 1,
                           teamColor: story.livery.primaryColor,
                           secondaryColor: story.livery.secondaryColor,
                           accentColor:
-                            practiceDriverSlot === 2 ? '#facc15' : story.livery.accentColor,
+                            (isSinglePracticeDriver
+                              ? practiceDriverSlot
+                              : practiceScope === 'p2'
+                                ? 2
+                                : 1) === 2
+                              ? '#facc15'
+                              : story.livery.accentColor,
                           number:
-                            practiceDriverSlot === 2
+                            (isSinglePracticeDriver
+                              ? practiceDriverSlot
+                              : practiceScope === 'p2'
+                                ? 2
+                                : 1) === 2
                               ? String((Number(story.livery.number) || 21) + 1)
                               : story.livery.number || '1',
                           progress: practiceLapProgress,
-                          lateralOffset: practiceDriverSlot === 2 ? 0.9 : -0.9,
+                          lateralOffset:
+                            (isSinglePracticeDriver
+                              ? practiceDriverSlot
+                              : practiceScope === 'p2'
+                                ? 2
+                                : 1) === 2
+                              ? 0.9
+                              : -0.9,
                           drsActive: speedKmh > 272,
                           tyreCompound: practiceCompound ?? (isGTDiv1 ? 'H' : 'M'),
                           tyreWear: 100 - Math.round(practiceLapProgress * 4),
@@ -1023,15 +1212,32 @@ export function WeekendManagerView({
                 circuit={circuit}
                 className="w-full max-w-4xl h-auto max-h-[76vh]"
                 cars={
-                  isSinglePracticeDriver
+                  isSinglePracticeDriver || practiceScope !== 'both'
                     ? [
                         {
-                          id: `practice-2d-${practiceDriverSlot}`,
+                          id: `practice-2d-${
+                            isSinglePracticeDriver
+                              ? practiceDriverSlot
+                              : practiceScope === 'p2'
+                                ? 2
+                                : 1
+                          }`,
                           progress: practiceLapProgress,
-                          color: practiceDriverSlot === 2 ? '#facc15' : '#00f7ff',
+                          color:
+                            (isSinglePracticeDriver
+                              ? practiceDriverSlot
+                              : practiceScope === 'p2'
+                                ? 2
+                                : 1) === 2
+                              ? '#facc15'
+                              : '#00f7ff',
                           radius: 8,
                           glow: true,
-                          label: selectedPracticeSurname,
+                          label: isSinglePracticeDriver
+                            ? selectedPracticeSurname
+                            : practiceScope === 'p2'
+                              ? p2Surname
+                              : p1Surname,
                         },
                       ]
                     : [
@@ -1071,10 +1277,24 @@ export function WeekendManagerView({
                 style={{ width: `${lapPct}%` }}
               />
             </div>
-            {isSinglePracticeDriver ? (
+            {isSinglePracticeDriver || practiceScope !== 'both' ? (
               <div className="flex items-center justify-between text-[11px] font-data-mono text-on-surface-variant">
-                <span className={practiceDriverSlot === 2 ? 'text-amber-300' : 'text-cyan-300'}>
-                  {selectedPracticeDriver?.name ?? `Piloto ${practiceDriverSlot}`}
+                <span
+                  className={
+                    (isSinglePracticeDriver
+                      ? practiceDriverSlot
+                      : practiceScope === 'p2'
+                        ? 2
+                        : 1) === 2
+                      ? 'text-amber-300'
+                      : 'text-cyan-300'
+                  }
+                >
+                  {isSinglePracticeDriver
+                    ? selectedPracticeDriver?.name ?? `Piloto ${practiceDriverSlot}`
+                    : practiceScope === 'p2'
+                      ? p2Driver?.name ?? 'Piloto 2'
+                      : p1Driver?.name ?? 'Piloto 1'}
                 </span>
                 <span className="text-primary-fixed-dim">
                   {sector} · {lapElapsedSec}s
@@ -1405,6 +1625,7 @@ export function WeekendManagerView({
                     onClick={() => {
                       setLastPracticeReport(null);
                       if (isGTDiv1) setSetupDraft({ ...circuit.idealSetup });
+                      setPracticeScope('both');
                       setPracticeCompound(isGTDiv1 ? 'H' : null);
                       setShowSetupUI(true);
                     }}
@@ -1429,7 +1650,7 @@ export function WeekendManagerView({
       );
     }
 
-    // 5. QUALY REAL DE 5 MINUTOS EN PANTALLA COMPLETA (20 COCHES SALIENDO DESDE PITLANE)
+    // 5. QUALY REAL DE 5 MINUTOS EN PANTALLA COMPLETA (INTERFAZ ESTILO CARRERA + SELECTOR DE NEUMÁTICOS)
     if (qualyRunning || qualyResultOpen) {
       const qualyMinutes = Math.floor(qualyTimer / 60);
       const qualySeconds = qualyTimer % 60;
@@ -1441,15 +1662,12 @@ export function WeekendManagerView({
         ? undefined
         : qualyCarsState.find((c) => c.driverIndex === 2) ??
           qualyCarsState.find((c) => c.id !== p1Qualy?.id);
-      const mobileSummaryCars = [p1Qualy, p2Qualy].filter(
-        (qc, idx, arr): qc is QualyCarState =>
-          Boolean(qc) && arr.findIndex((x) => x?.id === qc?.id) === idx
-      );
       const gtActiveSlot = p1Qualy?.activeSlot ?? 1;
       const gtOtherSlot: 1 | 2 = gtActiveSlot === 1 ? 2 : 1;
       const gtActiveDrv = gtActiveSlot === 1 ? p1Driver : p2Driver;
       const gtOtherDrv = gtOtherSlot === 1 ? p1Driver : p2Driver;
       const gtOtherSurname = gtOtherSlot === 1 ? p1Surname : p2Surname;
+      const weekendStock = story.weekend.tyreStock;
 
       const qualyCars3D: RaceCar3DInput[] = qualyCarsState.map((c) => ({
         id: c.id,
@@ -1467,8 +1685,8 @@ export function WeekendManagerView({
         pitProgress: c.pitProgress,
         pitBoxT: c.pitBoxT,
         drsActive: !c.inPit && c.lapsCompleted >= 1,
-        tyreCompound: 'S',
-        tyreWear: 96,
+        tyreCompound: c.compound,
+        tyreWear: Math.round(c.tyreWear),
         gapText: c.inPit
           ? c.pitPhase === 'exiting'
             ? 'SALIENDO'
@@ -1491,17 +1709,229 @@ export function WeekendManagerView({
         label: c.driverIndex ? `P${c.position} · ${c.shortName}` : undefined,
       }));
 
-      return (
-        <div className="relative w-full h-screen bg-[#070913] overflow-hidden flex flex-col md:block">
-          <div className="h-[46vh] min-h-[260px] md:h-full w-full relative shrink-0">
-            {trackViewMode === '3d' ? (
-              <Suspense
-                fallback={
-                  <div className="w-full h-full bg-[#070913] flex items-center justify-center font-label-caps text-xs text-primary-fixed-dim">
-                    CARGANDO CLASIFICACIÓN 3D SATÉLITE...
-                  </div>
+      const renderQualyCompoundSelector = (qc: QualyCarState, slot: 1 | 2) => {
+        const otherCar = slot === 1 ? p2Qualy : p1Qualy;
+        const isWaitingUncharged =
+          qc.inPit && qc.pitPhase === 'stopped' && !qc.tyreChargedForStint;
+        const otherWaitingSameUncharged =
+          isWaitingUncharged &&
+          Boolean(
+            otherCar &&
+              otherCar.inPit &&
+              otherCar.pitPhase === 'stopped' &&
+              !otherCar.tyreChargedForStint
+          );
+
+        return (
+          <div className="flex border border-outline-variant/40 bg-[#090d18]">
+            {ALL_COMPOUNDS.map((cmp) => {
+              const cm = TYRE_COMPOUND_META[cmp];
+              const lockedInDiv1 = isGTDiv1 && cmp !== 'H' && cmp !== 'W';
+              const rawStock = weekendStock ? weekendStock[cmp] ?? 0 : null;
+              const reservedByMate =
+                otherWaitingSameUncharged && otherCar?.nextCompound === cmp ? 1 : 0;
+              const effectiveStock = rawStock !== null ? Math.max(0, rawStock - reservedByMate) : null;
+              const outOfStock = effectiveStock !== null && effectiveStock <= 0;
+              const disabled = lockedInDiv1 || outOfStock;
+              const active = qc.nextCompound === cmp;
+              return (
+                <button
+                  key={cmp}
+                  type="button"
+                  disabled={disabled}
+                  title={
+                    lockedInDiv1
+                      ? 'Bloqueado en División 1'
+                      : outOfStock
+                        ? `${cm.label} sin stock`
+                        : `${cm.label}${rawStock !== null ? ` (Stock: ${rawStock})` : ''}`
+                  }
+                  onClick={() => selectQualyCarCompound(slot, cmp)}
+                  className={`relative w-8 h-9 sm:w-7 sm:h-8 font-data-mono text-[10px] font-bold flex flex-col items-center justify-center leading-none ${
+                    disabled
+                      ? 'opacity-25 cursor-not-allowed text-slate-600'
+                      : active
+                        ? 'text-white ring-1 ring-inset ring-white/80 cursor-pointer'
+                        : 'text-on-surface-variant opacity-75 hover:opacity-100 cursor-pointer'
+                  }`}
+                  style={{
+                    backgroundColor: !disabled && active ? cm.color : 'transparent',
+                    color: !disabled && active ? cm.textColor : undefined,
+                  }}
+                >
+                  <span>{cmp}</span>
+                  {rawStock !== null && (
+                    <span className="text-[7px] font-bold opacity-90 leading-none mt-0.5 tabular-nums">
+                      {rawStock}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        );
+      };
+
+      const renderQualyDriverCard = (qc: QualyCarState, slot: 1 | 2) => {
+        const comp = TYRE_COMPOUND_META[qc.compound];
+        const isFocused =
+          (qualyCamMode === 'satelite' && qualyFocusDriver === slot) ||
+          (slot === 1 && qualyCamMode === 'seguir') ||
+          (slot === 2 && qualyCamMode === 'seguir2');
+        const stockForNext = weekendStock ? weekendStock[qc.nextCompound] ?? 0 : null;
+        const canExitFromStock =
+          !qc.inPit ||
+          qc.pitPhase !== 'stopped' ||
+          qc.tyreChargedForStint ||
+          stockForNext === null ||
+          stockForNext > 0 ||
+          Boolean(
+            weekendStock &&
+              ALL_COMPOUNDS.some((c) => (!isGTDiv1 || c === 'H' || c === 'W') && (weekendStock[c] ?? 0) > 0)
+          );
+
+        return (
+          <div
+            key={qc.id}
+            className={`bg-[#101524]/95 border ${
+              isFocused
+                ? slot === 1
+                  ? 'border-primary-fixed-dim'
+                  : 'border-amber-400'
+                : 'border-outline-variant/45'
+            } p-2.5 sm:p-3 space-y-2 shadow-xl`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setQualyFocusDriver(slot);
+                if (qualyCamMode !== 'satelite' && qualyCamMode !== 'libre') {
+                  setQualyCamMode(slot === 1 ? 'seguir' : 'seguir2');
                 }
+              }}
+              className="w-full flex items-center gap-2.5 text-left cursor-pointer group min-h-[44px]"
+            >
+              <PersonPortrait
+                seedKey={qc.fullName}
+                role="driver"
+                teamColor={slot === 1 ? story.livery.primaryColor : '#facc15'}
+                size={42}
+                className="w-10 h-10 border border-outline-variant/60 shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-headline-md text-lg text-white tabular-nums">
+                    {qc.position}º
+                  </span>
+                  <span
+                    className={`font-label-caps text-[9px] ${
+                      qc.inPit
+                        ? qc.pitPhase === 'exiting'
+                          ? 'text-cyan-300'
+                          : 'text-amber-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    {qc.inPit
+                      ? qc.pitPhase === 'stopped'
+                        ? 'EN BOX'
+                        : qc.pitPhase === 'exiting'
+                          ? 'SALIENDO'
+                          : 'ENTRANDO'
+                      : qc.lapsCompleted >= 1
+                        ? `VUELTA ${qc.lapsCompleted}`
+                        : 'OUTLAP'}
+                  </span>
+                </div>
+                <p className="font-headline-md text-xs text-primary truncate group-hover:text-primary-fixed-dim">
+                  {qc.shortName} · #{qc.number}
+                </p>
+              </div>
+            </button>
+
+            <div className="flex items-center justify-between bg-[#090d18] border border-outline-variant/30 px-2.5 py-1.5">
+              <div className="flex items-center gap-2">
+                <span
+                  className="w-6 h-6 rounded-full font-data-mono text-xs font-extrabold flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: comp.color, color: comp.textColor }}
+                >
+                  {qc.compound}
+                </span>
+                <div>
+                  <span className="font-data-mono text-sm font-bold text-white block tabular-nums">
+                    {Math.round(qc.tyreWear)}%
+                  </span>
+                  <span className="font-label-caps text-[8px] text-on-surface-variant">
+                    {comp.label}
+                  </span>
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="font-data-mono text-xs text-primary-fixed-dim font-bold block tabular-nums">
+                  {qc.bestLapSec ? formatLapTimeSec(qc.bestLapSec) : 'SIN CRONO'}
+                </span>
+                <span className="font-label-caps text-[8px] text-on-surface-variant">
+                  MEJOR VUELTA
+                </span>
+              </div>
+            </div>
+
+            {isGT && (
+              <div className="flex items-center justify-between bg-[#090d18] border border-outline-variant/30 px-2.5 py-1 text-[10px]">
+                <span className="font-label-caps text-on-surface-variant">
+                  VOLANTE: <strong className="text-white">{gtActiveDrv?.name ?? qc.fullName}</strong>
+                </span>
+                <span className="font-data-mono text-amber-300">RIT {gtActiveDrv?.pace ?? 72}</span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              {renderQualyCompoundSelector(qc, slot)}
+
+              <button
+                type="button"
+                disabled={
+                  !qualyRunning ||
+                  (qc.inPit && qc.pitPhase !== 'stopped') ||
+                  !canExitFromStock
+                }
+                onClick={() => requestQualyPitStop(slot, isGT ? gtOtherSlot : undefined)}
+                className={`flex-1 h-9 sm:h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                  qc.inPit
+                    ? qc.pitPhase === 'stopped'
+                      ? 'bg-primary-fixed-dim text-on-primary'
+                      : 'bg-amber-500 text-slate-950'
+                    : qc.pitRequested
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'bg-[#94b828] hover:bg-[#a6ce2e] text-slate-950'
+                }`}
               >
+                {qc.inPit
+                  ? qc.pitPhase === 'stopped'
+                    ? isGT
+                      ? `CAMBIAR → ${gtOtherSurname}`
+                      : !canExitFromStock
+                        ? 'SIN STOCK'
+                        : 'SOLTAR'
+                    : qc.pitPhase === 'exiting'
+                      ? 'SALIENDO...'
+                      : 'EN BOX...'
+                  : qc.pitRequested
+                    ? 'BOXES LISTO ✓'
+                    : isGT
+                      ? `BOX → ${gtOtherSurname}`
+                      : 'BOXES'}
+              </button>
+            </div>
+          </div>
+        );
+      };
+
+      return (
+        <div className="relative w-full min-h-screen md:h-screen bg-[#070913] overflow-x-hidden md:overflow-hidden flex flex-col md:block">
+          <div className="w-full h-[38vh] min-h-[220px] md:h-full relative shrink-0">
+            {trackViewMode === '3d' ? (
+              <Suspense fallback={<div className="w-full h-full bg-[#070913]" />}>
                 <RaceTrack3D
                   circuit={circuit}
                   discipline={story.discipline}
@@ -1509,328 +1939,340 @@ export function WeekendManagerView({
                   playerLivery={story.livery}
                   playerProgress={p1Qualy?.progress ?? 0.04}
                   rivalProgress={p2Qualy?.progress ?? 0.08}
-                  camModeOverride="satelite"
+                  camModeOverride={qualyCamMode}
+                  onCamModeChange={setQualyCamMode}
+                  focusDriver={qualyFocusDriver}
+                  onFocusDriverChange={setQualyFocusDriver}
                   hideCameraDock
                   hideTopBadge
                   raceCars={qualyCars3D}
-                  className="w-full h-full"
+                  className="w-full h-full border-0"
                 />
               </Suspense>
             ) : (
-              <div className="w-full h-full flex items-center justify-center p-4 md:pl-[290px] sm:p-14 bg-[#070b14]">
+              <div className="w-full h-full bg-[#090d17] flex items-center justify-center p-4 lg:px-[280px]">
                 <CircuitTrack2D
                   circuit={circuit}
-                  className="w-full max-w-4xl h-auto max-h-[78vh]"
+                  showDetails
+                  className="w-full max-w-4xl h-auto"
                   cars={qualyCars2D}
                 />
               </div>
             )}
+          </div>
 
-            {/* Overlay superior izquierdo: Reloj 5:00 y estado */}
-            <div className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-20 bg-[#080d1a]/94 border border-primary-fixed-dim/45 px-3 sm:px-4 py-2 sm:py-2.5 flex items-center gap-3 sm:gap-4">
-              <div>
-                <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block">
-                  CLASIFICACIÓN · {circuit.name.toUpperCase()}
-                </span>
-                <div className="flex items-baseline gap-3 font-data-mono">
-                  <span className="text-lg sm:text-xl text-white font-bold tabular-nums">
+          {/* Torre de Tiempos en vivo estilo Carrera */}
+          {qualyShowTower && (
+            <aside className="absolute top-3 left-3 z-20 w-[238px] sm:w-[252px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col max-h-[calc(100%-82px)]">
+              <div className="grid grid-cols-2 border-b border-outline-variant/40 text-center bg-[#141b2d]">
+                <div className="py-2 px-2 border-r border-outline-variant/30">
+                  <span className="font-headline-md text-[11px] text-white block">
+                    CLASIFICACIÓN
+                  </span>
+                  <span className="font-data-mono text-[10px] text-primary-fixed-dim tabular-nums">
                     {qualyRunning ? qualyClockStr : 'FIN'}
                   </span>
-                  <span className="text-xs sm:text-sm text-cyan-300 font-bold tabular-nums">
-                    {isGT
-                      ? `P${p1Qualy?.position ?? '-'}`
-                      : `P${p1Qualy?.position ?? '-'} / P${p2Qualy?.position ?? '-'}`}
+                </div>
+                <div className="py-2 px-2">
+                  <span className="font-headline-md text-[11px] text-white block">EN PISTA</span>
+                  <span className="font-data-mono text-[10px] text-on-surface-variant tabular-nums">
+                    {qualyCarsState.filter((c) => !c.inPit).length}/{qualyCarsState.length}
                   </span>
                 </div>
               </div>
-            </div>
 
-            {/* Controles superiores derechos */}
-            <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-20 flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+              <div className="overflow-y-auto custom-scrollbar divide-y divide-white/[0.05]">
+                {qualyCarsState.map((c) => {
+                  const isPlayer = Boolean(c.driverIndex);
+                  const comp = TYRE_COMPOUND_META[c.compound];
+                  const gap =
+                    c.bestLapSec !== null && poleBest !== null
+                      ? c.bestLapSec - poleBest
+                      : null;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        if (c.driverIndex) {
+                          setQualyFocusDriver(c.driverIndex);
+                          setQualyCamMode('satelite');
+                        }
+                      }}
+                      className={`w-full px-2 py-1 flex items-center gap-1.5 text-left text-[11px] tabular-nums transition-colors ${
+                        isPlayer
+                          ? 'bg-white/[0.15] hover:bg-white/[0.22] cursor-pointer'
+                          : 'hover:bg-white/[0.04]'
+                      } ${c.position === 10 ? 'border-b border-emerald-400/50' : ''}`}
+                    >
+                      <span className="w-4 text-right font-data-mono text-[10px] text-on-surface-variant shrink-0">
+                        {c.position}
+                      </span>
+                      <span
+                        className="w-1 h-3.5 shrink-0"
+                        style={{
+                          backgroundColor:
+                            c.driverIndex === 1
+                              ? '#00f7ff'
+                              : c.driverIndex === 2
+                                ? '#facc15'
+                                : c.teamColor,
+                        }}
+                      />
+                      <span
+                        className={`flex-1 truncate font-medium ${
+                          isPlayer ? 'text-white font-bold' : 'text-on-surface'
+                        }`}
+                      >
+                        {c.shortName}
+                      </span>
+                      <span
+                        className="w-3.5 h-3.5 rounded-full text-[8px] font-bold flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: comp.color, color: comp.textColor }}
+                      >
+                        {c.compound}
+                      </span>
+                      <span className="w-7 text-right font-data-mono text-[10px] text-on-surface-variant shrink-0">
+                        {Math.round(c.tyreWear)}%
+                      </span>
+                      <span
+                        className={`w-14 text-right font-data-mono text-[10px] shrink-0 ${
+                          c.inPit
+                            ? 'text-amber-400 font-bold'
+                            : c.bestLapSec
+                              ? c.position === 1
+                                ? 'text-primary-fixed-dim'
+                                : 'text-white/90'
+                              : 'text-emerald-300'
+                        }`}
+                      >
+                        {c.inPit
+                          ? c.pitPhase === 'exiting'
+                            ? 'OUT'
+                            : 'BOX'
+                          : c.bestLapSec
+                            ? c.position === 1
+                              ? formatLapTimeSec(c.bestLapSec)
+                              : `+${(gap ?? 0).toFixed(2)}`
+                            : 'PISTA'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+          )}
+
+          {/* Barra de control unificada (idéntica a Carrera: 3D/2D, Cámaras, Clima, Play/Pause, Reloj, 1X/2X/4X) */}
+          <div className="relative md:absolute md:bottom-3 md:left-1/2 md:-translate-x-1/2 z-20 w-full md:w-auto md:max-w-[96vw] bg-[#101524]/95 border-y md:border border-outline-variant/50 px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setQualyShowTower((v) => !v)}
+              className="hidden md:flex items-center justify-center w-8 h-8 border border-outline-variant/40 text-on-surface hover:text-primary-fixed-dim cursor-pointer"
+              title="Mostrar u ocultar torre de tiempos"
+            >
+              <span className="material-symbols-outlined text-base">menu</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setQualyShowMobileTower((v) => !v)}
+              className={`flex md:hidden items-center gap-1 px-2.5 h-9 border font-label-caps text-[9px] cursor-pointer ${
+                qualyShowMobileTower
+                  ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
+                  : 'border-outline-variant/40 text-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-sm">format_list_numbered</span>
+              <span>POS</span>
+            </button>
+
+            <div className="flex border border-outline-variant/40 bg-[#090d18]">
               <button
                 type="button"
-                onClick={() => setQualyShowMobileTower((v) => !v)}
-                className="md:hidden px-2.5 py-2 bg-[#080d1a]/94 border border-primary-fixed-dim/50 font-label-caps text-[9px] text-primary-fixed-dim cursor-pointer"
+                onClick={() => setTrackViewMode('3d')}
+                className={`px-2.5 h-9 sm:h-8 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+                  trackViewMode === '3d'
+                    ? 'bg-primary-fixed-dim text-on-primary'
+                    : 'text-on-surface-variant hover:text-white'
+                }`}
               >
-                {qualyShowMobileTower ? 'OCULTAR' : 'TIEMPOS'}
+                3D
+              </button>
+              <button
+                type="button"
+                onClick={() => setTrackViewMode('2d')}
+                className={`px-2.5 h-9 sm:h-8 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+                  trackViewMode === '2d'
+                    ? 'bg-primary-fixed-dim text-on-primary'
+                    : 'text-on-surface-variant hover:text-white'
+                }`}
+              >
+                2D
+              </button>
+            </div>
+
+            {trackViewMode === '3d' && (
+              <div className="flex items-center gap-0.5 sm:gap-1 border border-outline-variant/35 bg-[#090d18] px-1 py-0.5 overflow-x-auto max-w-full">
+                {(
+                  [
+                    { id: 'satelite', label: 'SAT' },
+                    { id: 'seguir', label: isGT ? 'COCHE' : 'P1' },
+                    ...(!isGT ? ([{ id: 'seguir2', label: 'P2' }] as const) : []),
+                    { id: 'helicoptero', label: 'HELI' },
+                    { id: 'libre', label: 'LIBRE' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setQualyCamMode(m.id);
+                      if (m.id === 'satelite') setQualyFocusDriver(isGT ? 1 : 'ambos');
+                    }}
+                    className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+                      qualyCamMode === m.id
+                        ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
+                        : 'text-on-surface-variant hover:text-white'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-[#090d18] border border-outline-variant/30 text-[10px] font-data-mono text-on-surface-variant whitespace-nowrap">
+              <span className="material-symbols-outlined text-sm text-amber-300">wb_sunny</span>
+              <span>Seco</span>
+            </div>
+
+            <div className="flex items-center gap-1 border border-outline-variant/40 bg-[#151c2f] px-1.5 py-0.5">
+              <button
+                type="button"
+                disabled={!qualyRunning}
+                onClick={() => setQualyPaused((p) => !p)}
+                className="w-8 h-8 flex items-center justify-center bg-primary-fixed-dim/20 text-primary-fixed-dim hover:bg-primary-fixed-dim/30 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span className="material-symbols-outlined text-base">
+                  {qualyPaused ? 'play_arrow' : 'pause'}
+                </span>
               </button>
 
-              <div className="flex bg-[#080d1a]/94 border border-outline-variant/45">
+              <span className="font-headline-md text-[11px] text-white px-1.5 whitespace-nowrap tabular-nums">
+                {qualyRunning ? qualyClockStr : 'FIN'}
+              </span>
+
+              {([1, 2, 4] as const).map((spd) => (
                 <button
+                  key={spd}
                   type="button"
-                  onClick={() => setTrackViewMode('3d')}
-                  className={`px-2.5 sm:px-3 py-2 font-label-caps text-[9px] sm:text-[10px] cursor-pointer ${
-                    trackViewMode === '3d'
-                      ? 'bg-primary-fixed-dim text-on-primary'
+                  onClick={() => setQualySpeed(spd)}
+                  className={`px-2 h-8 sm:h-7 font-data-mono text-[10px] font-bold cursor-pointer ${
+                    qualySpeed === spd
+                      ? 'bg-secondary-container text-white'
                       : 'text-on-surface-variant hover:text-white'
                   }`}
                 >
-                  3D
+                  {spd}X
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setTrackViewMode('2d')}
-                  className={`px-2.5 sm:px-3 py-2 font-label-caps text-[9px] sm:text-[10px] cursor-pointer ${
-                    trackViewMode === '2d'
-                      ? 'bg-primary-fixed-dim text-on-primary'
-                      : 'text-on-surface-variant hover:text-white'
-                  }`}
-                >
-                  2D
-                </button>
-              </div>
-
-              {qualyRunning && (
-                <div className="flex bg-[#080d1a]/94 border border-outline-variant/45">
-                  {([1, 5, 10] as const).map((spd) => (
-                    <button
-                      key={spd}
-                      type="button"
-                      onClick={() => setQualySpeed(spd)}
-                      className={`px-2.5 py-2 font-data-mono text-[10px] font-bold cursor-pointer ${
-                        qualySpeed === spd
-                          ? 'bg-secondary-container text-white'
-                          : 'text-on-surface-variant hover:text-white'
-                      }`}
-                    >
-                      {spd}X
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {!qualyRunning && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQualyRunning(false);
-                    setQualyResultOpen(false);
-                  }}
-                  className="px-2.5 sm:px-3.5 py-2 bg-[#080d1a]/94 border border-outline-variant/45 font-label-caps text-[9px] sm:text-[10px] text-on-surface-variant hover:text-white cursor-pointer"
-                >
-                  PADDOCK
-                </button>
-              )}
+              ))}
             </div>
           </div>
 
-          {/* Torre de Tiempos en vivo (Desktop lateral izq / Móvil sección inferior o toggle) */}
-          <aside
-            className={`${
-              qualyShowMobileTower ? 'flex' : 'hidden md:flex'
-            } flex-1 md:flex-none md:absolute md:top-[76px] md:left-3 z-20 w-full md:w-[272px] bg-[#0a0f1c]/95 border-t md:border border-outline-variant/45 flex-col md:max-h-[calc(100%-92px)] overflow-hidden`}
-          >
-            <div className="px-3 py-2 bg-[#12192d] border-b border-white/10 flex items-center justify-between">
-              <span className="font-label-caps text-[9px] text-primary-fixed-dim">
-                TIEMPOS EN VIVO · {isGTDiv1 ? 'DURO (H)' : 'BLANDO (S)'}
-              </span>
-              <span className="font-data-mono text-[10px] text-white/75">
-                {qualyCarsState.filter((c) => !c.inPit).length}/{qualyCarsState.length} EN PISTA
-              </span>
-            </div>
-            <div className="overflow-y-auto custom-scrollbar divide-y divide-white/[0.05] tabular-nums">
-              {qualyCarsState.map((c) => {
-                const isPlayer = Boolean(c.driverIndex);
-                const gap =
-                  c.bestLapSec !== null && poleBest !== null
-                    ? c.bestLapSec - poleBest
-                    : null;
-                return (
-                  <div
-                    key={c.id}
-                    className={`px-2.5 py-1.5 flex items-center gap-2 text-[11px] ${
-                      isPlayer ? 'bg-primary-fixed-dim/18 font-bold' : ''
-                    }`}
-                  >
-                    <span className="w-4 text-right font-data-mono text-[10px] text-primary-fixed-dim shrink-0">
-                      {c.position}
-                    </span>
-                    <span
-                      className="w-1 h-4 shrink-0"
-                      style={{
-                        backgroundColor:
-                          c.driverIndex === 1
-                            ? '#00f7ff'
-                            : c.driverIndex === 2
-                              ? '#facc15'
-                              : c.teamColor,
-                      }}
-                    />
-                    <PersonPortrait
-                      seedKey={c.fullName}
-                      role={isPlayer ? 'driver' : 'rival'}
-                      teamColor={isPlayer ? '#00dce3' : c.teamColor}
-                      size={22}
-                      className="rounded-sm"
-                    />
-                    <span className="flex-1 truncate text-white">{c.shortName}</span>
-                    <span
-                      className={`font-data-mono text-[10px] shrink-0 ${
-                        c.inPit
-                          ? c.pitPhase === 'exiting'
-                            ? 'text-cyan-300'
-                            : 'text-amber-300'
-                          : c.bestLapSec
-                            ? 'text-white'
-                            : 'text-emerald-300'
+          {/* Torre de tiempos móvil desplegable */}
+          {qualyShowMobileTower && (
+            <div className="md:hidden bg-[#0c1120] border-b border-outline-variant/40 px-2.5 py-2">
+              <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto custom-scrollbar">
+                {qualyCarsState.map((c) => {
+                  const isPlayer = Boolean(c.driverIndex);
+                  const comp = TYRE_COMPOUND_META[c.compound];
+                  const gap =
+                    c.bestLapSec !== null && poleBest !== null
+                      ? c.bestLapSec - poleBest
+                      : null;
+                  return (
+                    <div
+                      key={c.id}
+                      className={`flex items-center gap-1.5 px-2 py-1 text-[10px] tabular-nums border ${
+                        isPlayer ? 'bg-cyan-500/15 border-cyan-400/50' : 'bg-[#080c17] border-white/5'
                       }`}
                     >
-                      {c.inPit
-                        ? c.pitPhase === 'exiting'
-                          ? 'SALIENDO'
-                          : c.pitPhase === 'entering' || c.pitPhase === 'braking'
-                            ? 'ENTRANDO'
-                            : 'BOX'
-                        : c.bestLapSec
-                          ? c.position === 1
-                            ? formatLapTimeSec(c.bestLapSec)
-                            : `+${(gap ?? 0).toFixed(3)}`
-                          : 'PISTA'}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </aside>
-
-          {/* Controles de Estrategia en Boxes (Qualy 5:00) */}
-          {qualyRunning && p1Qualy && (
-            <div className="md:absolute md:bottom-4 md:right-3 z-20 bg-[#080d1a]/95 border border-primary-fixed-dim/45 px-3 py-2.5 flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-stretch gap-2.5 md:w-[300px] shrink-0">
-              {isGT ? (
-                <>
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <PersonPortrait
-                        seedKey={gtActiveDrv?.name ?? p1Qualy.fullName}
-                        role="driver"
-                        teamColor={story.livery.primaryColor}
-                        size={30}
-                        className="shrink-0"
+                      <span className="w-4 font-data-mono text-white/75">{c.position}</span>
+                      <span
+                        className="w-1 h-3 shrink-0"
+                        style={{
+                          backgroundColor:
+                            c.driverIndex === 1
+                              ? '#00f7ff'
+                              : c.driverIndex === 2
+                                ? '#facc15'
+                                : c.teamColor,
+                        }}
                       />
-                      <div className="min-w-0">
-                        <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
-                          EN VOLANTE ({gtActiveSlot}/2)
-                        </span>
-                        <span className="text-xs font-semibold text-white block truncate">
-                          {gtActiveDrv?.name ?? p1Qualy.fullName} · RIT {gtActiveDrv?.pace ?? 72}
-                        </span>
-                      </div>
+                      <span className={`flex-1 truncate ${isPlayer ? 'text-white font-bold' : 'text-on-surface'}`}>
+                        {c.shortName}
+                      </span>
+                      <span
+                        className="w-3.5 h-3.5 rounded-full text-[8px] font-bold flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: comp.color, color: comp.textColor }}
+                      >
+                        {c.compound}
+                      </span>
+                      <span className="font-data-mono text-[9px] text-white/75">
+                        {c.inPit
+                          ? 'BOX'
+                          : c.bestLapSec
+                            ? c.position === 1
+                              ? formatLapTimeSec(c.bestLapSec)
+                              : `+${(gap ?? 0).toFixed(1)}`
+                            : 'PISTA'}
+                      </span>
                     </div>
-                    <span className="font-data-mono text-[10px] text-amber-300 shrink-0 tabular-nums">
-                      {p1Qualy.bestLapSec ? formatLapTimeSec(p1Qualy.bestLapSec) : 'SIN CRONO'}
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Paneles laterales derechos estilo Carrera (con stock semanal y selector de compuestos) */}
+          <aside
+            className={`md:absolute md:top-3 md:right-3 z-20 w-full ${
+              isGT
+                ? 'md:w-[292px] grid grid-cols-1 md:flex md:flex-col'
+                : 'md:w-[268px] grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-col'
+            } gap-2.5 p-2.5 md:p-0`}
+          >
+            {weekendStock && (
+              <div className="sm:col-span-2 md:col-span-1 bg-[#101524]/95 border border-primary-fixed-dim/45 px-2.5 py-1.5 flex items-center justify-between gap-2">
+                <span className="font-label-caps text-[8px] text-primary-fixed-dim">
+                  STOCK FINDE
+                </span>
+                <div className="flex items-center gap-1.5 font-data-mono text-[10px]">
+                  {ALL_COMPOUNDS.map((cmp) => (
+                    <span
+                      key={cmp}
+                      className={`px-1.5 py-0.5 border border-white/10 ${
+                        (weekendStock[cmp] ?? 0) === 0 ? 'opacity-40 text-red-300' : 'text-white'
+                      }`}
+                    >
+                      {cmp}:{weekendStock[cmp] ?? 0}
                     </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={
-                      p1Qualy.inPit && p1Qualy.pitPhase !== 'stopped'
-                    }
-                    onClick={() => requestQualyPitStop(1, gtOtherSlot)}
-                    className={`w-full px-3 py-2.5 min-h-[42px] font-headline-md text-[11px] tracking-wider border transition-all cursor-pointer disabled:opacity-50 ${
-                      p1Qualy.pitRequested
-                        ? 'bg-amber-500/20 border-amber-400 text-amber-200 hover:bg-amber-500/30'
-                        : p1Qualy.inPit && p1Qualy.pitPhase === 'stopped'
-                          ? 'bg-primary-fixed-dim text-on-primary border-primary-fixed-dim hover:brightness-110'
-                          : 'bg-secondary-container text-on-secondary-container border-secondary-container hover:brightness-110'
-                    }`}
-                  >
-                    {p1Qualy.inPit
-                      ? p1Qualy.pitPhase === 'stopped'
-                        ? `CAMBIAR A ${gtOtherSurname} Y SALIR`
-                        : p1Qualy.pitPhase === 'exiting'
-                          ? 'SALIENDO DEL PITLANE...'
-                          : `ENTRANDO A BOXES → ${gtOtherSurname}`
-                      : p1Qualy.pitRequested
-                        ? `BOX PEDIDO → ${gtOtherSurname} (CANCELAR)`
-                        : `BOXES · CAMBIAR A ${gtOtherSurname} (RIT ${gtOtherDrv?.pace ?? 70})`}
-                  </button>
-                </>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { idx: 1 as const, car: p1Qualy, label: p1Surname },
-                    { idx: 2 as const, car: p2Qualy, label: p2Surname },
-                  ]
-                    .filter((item) => Boolean(item.car))
-                    .map((item) => {
-                      const qc = item.car!;
-                      return (
-                        <button
-                          key={`pit-btn-${item.idx}`}
-                          type="button"
-                          disabled={qc.inPit && qc.pitPhase !== 'stopped'}
-                          onClick={() => requestQualyPitStop(item.idx)}
-                          className={`px-2.5 py-2 min-h-[42px] font-label-caps text-[10px] border transition-all cursor-pointer disabled:opacity-50 ${
-                            qc.pitRequested
-                              ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                              : qc.inPit && qc.pitPhase === 'stopped'
-                                ? 'bg-primary-fixed-dim text-on-primary border-primary-fixed-dim'
-                                : 'bg-[#101829] border-outline-variant/50 text-white hover:border-primary-fixed-dim'
-                          }`}
-                        >
-                          {qc.inPit
-                            ? qc.pitPhase === 'stopped'
-                              ? `SOLTAR ${item.label}`
-                              : `EN BOX ${item.label}`
-                            : qc.pitRequested
-                              ? `CANCELAR ${item.label}`
-                              : `BOXES ${item.label}`}
-                        </button>
-                      );
-                    })}
+                  ))}
                 </div>
-              )}
-            </div>
-          )}
-
-          {/* En móvil cuando la torre está cerrada, mostrar tarjetas resumidas de tus coches debajo del mapa */}
-          {!qualyShowMobileTower && (
-            <div className="md:hidden flex-1 overflow-y-auto p-3 space-y-2 bg-[#070b14] border-t border-white/10">
-              {mobileSummaryCars.map((qc) => (
-                <div
-                  key={qc.id}
-                  className="bg-[#0d1424] border border-cyan-400/40 p-2.5 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <PersonPortrait
-                      seedKey={qc.fullName}
-                      role="driver"
-                      teamColor={story.livery.primaryColor}
-                      size={36}
-                    />
-                    <div className="min-w-0">
-                      <span className="font-headline-md text-xs text-white block truncate">
-                        {qc.fullName}
-                      </span>
-                      <span className="font-data-mono text-[10px] text-primary-fixed-dim">
-                        {qc.inPit
-                          ? qc.pitPhase === 'exiting'
-                            ? 'Saliendo del pitlane...'
-                            : 'En boxes...'
-                          : qc.pitRequested
-                            ? 'Entrando a boxes al final de vuelta...'
-                            : qc.bestLapSec
-                              ? `Mejor: ${formatLapTimeSec(qc.bestLapSec)}`
-                              : 'En vuelta de lanzamiento...'}
-                      </span>
-                    </div>
-                  </div>
-                  <span className="font-display-lg text-xl text-cyan-300 tabular-nums shrink-0">
-                    P{qc.position}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+              </div>
+            )}
+            {p1Qualy && renderQualyDriverCard(p1Qualy, 1)}
+            {!isGT && p2Qualy && renderQualyDriverCard(p2Qualy, 2)}
+          </aside>
 
           {/* Parrilla de Salida estilo Broadcast TV al concluir los 5 minutos */}
           {qualyResultOpen && phase === 'qualy_done' && (
-            <div className="absolute inset-0 z-30 bg-[#050812]/90 overflow-y-auto p-3 sm:p-6 flex items-start sm:items-center justify-center">
+            <div className="fixed md:absolute inset-0 z-30 bg-[#050812]/90 overflow-y-auto p-3 sm:p-6 flex items-start sm:items-center justify-center">
               <div className="max-w-4xl w-full space-y-4 my-auto animate-broadcast-slide">
                 <BroadcastGridBoard
                   title="PARRILLA DE SALIDA"
-                  subtitle={`GP ${circuit.country.toUpperCase()} · ${isGTDiv1 ? 'COMPUESTO DURO (H)' : 'COMPUESTO BLANDO (S)'}`}
+                  subtitle={`GP ${circuit.country.toUpperCase()} · ${isGTDiv1 ? 'COMPUESTO DURO (H)' : 'CLASIFICACIÓN OFICIAL'}`}
                   mode="grid"
                   entries={qualyTimesheet.map((row) => ({
                     id: row.id,
@@ -1843,7 +2285,7 @@ export function WeekendManagerView({
                       row.position === 1
                         ? formatLapTimeSec(row.lapTimeSec)
                         : `+${row.gapSec.toFixed(3)}s`,
-                    metricSecondary: row.position === 1 ? 'POLE' : isGTDiv1 ? 'H' : 'S',
+                    metricSecondary: row.position === 1 ? 'POLE' : row.compound,
                   }))}
                 />
 
@@ -2217,37 +2659,99 @@ export function WeekendManagerView({
                     </div>
                   </div>
                 ) : (
-                  <div className="px-3 py-2 bg-[#090d18] border border-outline-variant/30 text-[11px] text-on-surface-variant">
-                    Ambos monoplazas salen a pista en prácticas y suman{' '}
-                    <strong className="text-primary-fixed-dim">XP de Simulador y Potencial</strong>.
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+                        SALIDA DE PRÁCTICA EN PISTA
+                      </span>
+                      {story.weekend.tyreStock && (
+                        <span className="font-data-mono text-[10px] text-amber-300">
+                          CONSUMO: {practiceScope === 'both' ? '2 JUEGOS' : '1 JUEGO'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'both', label: 'AMBOS', tag: story.weekend.tyreStock ? '2 JUEGOS' : 'P1 + P2' },
+                          { id: 'p1', label: p1Surname, tag: story.weekend.tyreStock ? '1 JUEGO' : 'SOLO P1' },
+                          { id: 'p2', label: p2Surname, tag: story.weekend.tyreStock ? '1 JUEGO' : 'SOLO P2' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = practiceScope === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setPracticeScope(opt.id);
+                              if (
+                                opt.id === 'both' &&
+                                practiceCompound &&
+                                story.weekend.tyreStock &&
+                                (story.weekend.tyreStock[practiceCompound] ?? 0) < 2
+                              ) {
+                                setPracticeCompound(null);
+                              }
+                            }}
+                            className={`py-2 px-1.5 border text-center cursor-pointer transition-all ${
+                              active
+                                ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 text-primary-fixed-dim'
+                                : 'border-outline-variant/40 bg-[#090d18] text-on-surface-variant hover:text-white'
+                            }`}
+                          >
+                            <span className="font-label-caps text-[9px] block truncate">
+                              {opt.label}
+                            </span>
+                            <span className="font-data-mono text-[9px] opacity-80 block">
+                              {opt.tag}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between text-xs gap-2">
                     <span className="font-label-caps text-[10px] text-primary-fixed-dim">
                       {isGTDiv1 ? 'NEUMÁTICO HOMOLOGADO (DIV 1)' : 'ELEGIR NEUMÁTICO DE PRÁCTICA'}
                     </span>
                     <span className="font-data-mono text-[10px] text-on-surface-variant">
                       {practiceCompound
                         ? `${practiceCompound} · ${TYRE_COMPOUND_META[practiceCompound].label}`
-                        : 'SELECCIÓN OBLIGATORIA'}
+                        : story.weekend.tyreStock
+                          ? 'STOCK FIN DE SEMANA'
+                          : 'SELECCIÓN OBLIGATORIA'}
                     </span>
                   </div>
                   <div className="grid grid-cols-4 gap-2">
                     {ALL_COMPOUNDS.map((cmp) => {
                       const cm = TYRE_COMPOUND_META[cmp];
                       const lockedInDiv1 = isGTDiv1 && cmp !== 'H' && cmp !== 'W';
-                      const selected = practiceCompound === cmp && !lockedInDiv1;
+                      const neededSets = !isSinglePracticeDriver && practiceScope === 'both' ? 2 : 1;
+                      const stockLeft = story.weekend.tyreStock
+                        ? story.weekend.tyreStock[cmp] ?? 0
+                        : null;
+                      const lackStock = stockLeft !== null && stockLeft < neededSets;
+                      const disabled = lockedInDiv1 || lackStock;
+                      const selected = practiceCompound === cmp && !disabled;
                       return (
                         <button
                           key={cmp}
                           type="button"
-                          disabled={lockedInDiv1}
+                          disabled={disabled}
                           onClick={() => setPracticeCompound(cmp)}
-                          title={lockedInDiv1 ? 'Disponible a partir de GT4 (División 2)' : cm.label}
-                          className={`py-2.5 px-2 min-h-[44px] border flex flex-col items-center justify-center gap-1 transition-all ${
+                          title={
                             lockedInDiv1
+                              ? 'Disponible a partir de GT4 (División 2)'
+                              : lackStock
+                                ? `Necesitas ${neededSets} juego(s) y quedan ${stockLeft}`
+                                : cm.label
+                          }
+                          className={`py-2.5 px-2 min-h-[44px] border flex flex-col items-center justify-center gap-1 transition-all ${
+                            disabled
                               ? 'border-outline-variant/20 bg-[#070a12] opacity-35 cursor-not-allowed'
                               : selected
                                 ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 ring-1 ring-primary-fixed-dim cursor-pointer'
@@ -2263,32 +2767,57 @@ export function WeekendManagerView({
                           <span className="font-label-caps text-[9px] text-white">
                             {lockedInDiv1 ? 'BLOQ.' : cm.label}
                           </span>
+                          {stockLeft !== null && (
+                            <span
+                              className={`font-data-mono text-[9px] tabular-nums ${
+                                lackStock ? 'text-red-400' : 'text-primary-fixed-dim'
+                              }`}
+                            >
+                              {stockLeft} DISP.
+                            </span>
+                          )}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={!practiceCompound || (isGTDiv1 && practiceCompound !== 'H' && practiceCompound !== 'W')}
-                  onClick={() => {
-                    if (!practiceCompound) return;
-                    if (isGTDiv1) setSetupDraft({ ...circuit.idealSetup });
-                    practiceProgressRef.current = 0;
-                    practiceCompletedRef.current = false;
-                    setPracticeLapProgress(0);
-                    setShowSetupUI(false);
-                    setPracticeLapRunning(true);
-                  }}
-                  className="w-full py-3.5 min-h-[44px] bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  {practiceCompound
-                    ? isSinglePracticeDriver
-                      ? `SALIR CON ${selectedPracticeSurname} (${TYRE_COMPOUND_META[practiceCompound].label})`
-                      : `SALIR A PISTA CON ${TYRE_COMPOUND_META[practiceCompound].label}`
-                    : 'ELIGE UN NEUMÁTICO PARA SALIR'}
-                </button>
+                {(() => {
+                  const neededSets = !isSinglePracticeDriver && practiceScope === 'both' ? 2 : 1;
+                  const chosenStock =
+                    practiceCompound && story.weekend.tyreStock
+                      ? story.weekend.tyreStock[practiceCompound] ?? 0
+                      : null;
+                  const canExit =
+                    Boolean(practiceCompound) &&
+                    !(isGTDiv1 && practiceCompound !== 'H' && practiceCompound !== 'W') &&
+                    (chosenStock === null || chosenStock >= neededSets);
+
+                  return (
+                    <button
+                      type="button"
+                      disabled={!canExit}
+                      onClick={() => {
+                        if (!practiceCompound || !canExit) return;
+                        if (isGTDiv1) setSetupDraft({ ...circuit.idealSetup });
+                        practiceProgressRef.current = 0;
+                        practiceCompletedRef.current = false;
+                        setPracticeLapProgress(0);
+                        setShowSetupUI(false);
+                        setPracticeLapRunning(true);
+                      }}
+                      className="w-full py-3.5 min-h-[44px] bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      {practiceCompound
+                        ? isSinglePracticeDriver
+                          ? `SALIR CON ${selectedPracticeSurname} (${TYRE_COMPOUND_META[practiceCompound].label})`
+                          : practiceScope === 'both'
+                            ? `SALIR A PISTA CON ${TYRE_COMPOUND_META[practiceCompound].label}`
+                            : `SALIR CON ${practiceScope === 'p1' ? p1Surname : p2Surname} (${TYRE_COMPOUND_META[practiceCompound].label})`
+                        : 'ELIGE UN NEUMÁTICO PARA SALIR'}
+                    </button>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -2574,6 +3103,7 @@ export function WeekendManagerView({
                   setRaceFinishedInfo(null);
                   setLastPracticeReport(null);
                   if (isGTDiv1) setSetupDraft({ ...circuit.idealSetup });
+                  setPracticeScope('both');
                   setPracticeCompound(isGTDiv1 ? 'H' : null);
                   setShowSetupUI(true);
                 }}
@@ -2628,7 +3158,7 @@ export function WeekendManagerView({
               <div className="lg:col-span-8 bg-surface-container-lowest p-3 sm:p-4 border border-outline-variant/30 flex flex-col justify-between gap-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-label-caps text-[10px] text-on-surface-variant">
-                    {calendarViewMode === '3d' ? 'MAQUETA 3D SATÉLITE' : 'TRAZADO 2D DEL CIRCUITO'}
+                    {calendarViewMode === '3d' ? 'PANORÁMICA 3D DEL CIRCUITO' : 'TRAZADO 2D DEL CIRCUITO'}
                   </span>
                   <div className="flex border border-outline-variant/40">
                     <button
@@ -2659,9 +3189,7 @@ export function WeekendManagerView({
                 {calendarViewMode === '3d' ? (
                   <Suspense
                     fallback={
-                      <div className="w-full h-[240px] sm:h-[265px] bg-[#070913] border border-outline-variant/40 flex items-center justify-center font-label-caps text-xs text-primary-fixed-dim">
-                        CARGANDO MAQUETA 3D...
-                      </div>
+                      <div className="w-full h-[240px] sm:h-[265px] bg-[#070913] border border-outline-variant/40" />
                     }
                   >
                     <RaceTrack3D
@@ -2671,7 +3199,7 @@ export function WeekendManagerView({
                       playerLivery={story.livery}
                       playerProgress={0.02}
                       rivalProgress={0.14}
-                      camModeOverride="satelite"
+                      camModeOverride="panoramica"
                       hideCameraDock
                       hideTopBadge
                       className="w-full h-[240px] sm:h-[265px]"

@@ -248,6 +248,7 @@ export interface WeekendState {
   gridPosition: number | null;
   driver2GridPosition: number | null;
   gridResults?: SessionTimesheetRow[];
+  tyreStock?: Record<TyreCompoundId, number>;
 }
 
 export interface CarLivery {

@@ -14,7 +14,13 @@ import {
 import { buildVehicleByDiscipline } from '../three/vehicleBuilders';
 import { loadCustomCarGlb } from '../utils/glbStorage';
 
-export type CameraMode3D = 'satelite' | 'seguir' | 'seguir2' | 'helicoptero' | 'libre';
+export type CameraMode3D =
+  | 'satelite'
+  | 'seguir'
+  | 'seguir2'
+  | 'helicoptero'
+  | 'libre'
+  | 'panoramica';
 
 export interface RaceCar3DInput {
   id: string;
@@ -54,6 +60,10 @@ const _outroGoalCam = new THREE.Vector3();
 const _outroGoalTarget = new THREE.Vector3();
 const _outroBox = new THREE.Box3();
 const _outroSize = new THREE.Vector3();
+const _panStartCam = new THREE.Vector3();
+const _panStartTarget = new THREE.Vector3();
+const _panGoalCam = new THREE.Vector3();
+const _panGoalTarget = new THREE.Vector3();
 
 const RIVAL_LIVERIES: CarLivery[] = [
   { primaryColor: '#e00600', secondaryColor: '#1a1a24', accentColor: '#ffdd50', number: '16', finish: 'brillo' },
@@ -258,6 +268,9 @@ export function RaceTrack3D({
 
     const heliRadius = 26 * trackCamScale;
     const heliHeight = 19 * trackCamScale;
+
+    const panDistOut = circuitRadius * 1.62;
+    const panHeight = circuitRadius * 1.44;
 
     const fogDistScale = THREE.MathUtils.clamp(210 / circuitRadius, 0.48, 1.0);
     const rainSpread = 170 * Math.max(1, trackCamScale * 0.72);
@@ -634,6 +647,14 @@ export function RaceTrack3D({
       camera.position.set(initPt.x + satOffsetX, initPt.y + satOffsetY, initPt.z + satOffsetZ);
       camera.lookAt(initPt);
       controls.target.copy(initPt);
+    } else if (stateRef.current.camMode === 'panoramica') {
+      camera.position.set(
+        initPt.x + satOffsetX * 0.45,
+        initPt.y + satOffsetY * 0.45,
+        initPt.z + satOffsetZ * 0.45
+      );
+      camera.lookAt(initPt);
+      controls.target.copy(initPt);
     } else if (stateRef.current.camMode === 'helicoptero') {
       camera.position.set(initPt.x + heliRadius, initPt.y + heliHeight, initPt.z);
       camera.lookAt(initPt);
@@ -660,6 +681,9 @@ export function RaceTrack3D({
     let outroActive = false;
     let outroElapsed = 0;
     let outroBaseAngle = 0;
+    let panActive = false;
+    let panElapsed = 0;
+    let panBaseAngle = 0;
 
     let lastTag1Html = '';
     let lastTag2Html = '';
@@ -812,11 +836,11 @@ export function RaceTrack3D({
       }
       activeSky.lerp(desiredSky, Math.min(1, dt * 2.5));
       fog.color.copy(activeSky);
-      fog.density = THREE.MathUtils.lerp(
-        fog.density,
-        s.weather === 'lluvia' ? baseFogDensity * 1.55 : baseFogDensity,
-        Math.min(1, dt * 2.2)
-      );
+      const isAerialOverview = s.finishOutroActive || s.camMode === 'panoramica';
+      const targetFog =
+        (s.weather === 'lluvia' ? baseFogDensity * 1.55 : baseFogDensity) *
+        (isAerialOverview ? 0.62 : 1.0);
+      fog.density = THREE.MathUtils.lerp(fog.density, targetFog, Math.min(1, dt * 2.2));
       const dayIntensity = s.flashbackMode
         ? s.weather === 'lluvia'
           ? 1.2
@@ -946,8 +970,9 @@ export function RaceTrack3D({
         });
       }
 
-      // Control de cámara suavizado exponencialmente (o alejamiento cinematográfico post-meta)
+      // Control de cámara suavizado exponencialmente (o alejamiento cinematográfico post-meta / panorámica)
       if (s.finishOutroActive) {
+        panActive = false;
         if (!outroActive) {
           outroActive = true;
           outroElapsed = 0;
@@ -980,12 +1005,48 @@ export function RaceTrack3D({
         camera.position.lerp(_desiredCamPos, Math.min(1, outroBlend + ease * 0.35));
         controls.target.lerp(_desiredTarget, Math.min(1, outroBlend + ease * 0.35));
         camera.lookAt(controls.target);
+      } else if (s.camMode === 'panoramica') {
+        outroActive = false;
+        if (!panActive) {
+          panActive = true;
+          panElapsed = 0;
+          _panStartCam.copy(camera.position);
+          _panStartTarget.copy(controls.target);
+          panBaseAngle = Math.atan2(
+            camera.position.z - circuitCenter.z,
+            camera.position.x - circuitCenter.x
+          );
+          controls.enabled = false;
+        }
+        panElapsed += dt;
+        const u = Math.min(1, panElapsed / 2.8);
+        const ease = u * u * (3 - 2 * u);
+        const angle = panBaseAngle + panElapsed * 0.12;
+        const startDist = Math.max(24, _panStartCam.distanceTo(_panStartTarget));
+        const distOut = THREE.MathUtils.lerp(startDist, panDistOut, ease);
+        const targetY = THREE.MathUtils.lerp(_panStartCam.y, panHeight, ease);
+
+        _panGoalTarget.set(circuitCenter.x, circuitCenter.y + 1.5, circuitCenter.z);
+        _panGoalCam.set(
+          circuitCenter.x + Math.cos(angle) * distOut,
+          targetY,
+          circuitCenter.z + Math.sin(angle) * distOut
+        );
+
+        const panBlend = 1 - Math.exp(-3.8 * dt);
+        _desiredCamPos.copy(_panStartCam).lerp(_panGoalCam, ease);
+        _desiredTarget.copy(_panStartTarget).lerp(_panGoalTarget, ease);
+        camera.position.lerp(_desiredCamPos, Math.min(1, panBlend + ease * 0.35));
+        controls.target.lerp(_desiredTarget, Math.min(1, panBlend + ease * 0.35));
+        camera.lookAt(controls.target);
       } else if (s.camMode === 'libre') {
         outroActive = false;
+        panActive = false;
         controls.enabled = true;
         controls.update();
       } else {
         outroActive = false;
+        panActive = false;
         controls.enabled = false;
         const dampFactor = 1 - Math.exp(-4.2 * dt);
 

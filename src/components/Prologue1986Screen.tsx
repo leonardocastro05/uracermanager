@@ -600,13 +600,7 @@ export function Prologue1986Screen() {
       <div className="relative flex-1 w-full bg-[#070913] overflow-hidden">
         <div className="w-full h-[640px] lg:h-[calc(100vh-56px)] relative">
           {viewMode === '3d' ? (
-            <Suspense
-              fallback={
-                <div className="w-full h-full flex items-center justify-center font-label-caps text-xs text-primary-fixed-dim">
-                  CARGANDO PRÓLOGO {profile.yearLabel} EN 3D SATÉLITE...
-                </div>
-              }
-            >
+            <Suspense fallback={<div className="w-full h-full bg-[#070913]" />}>
               <RaceTrack3D
                 circuit={prologueCircuit}
                 discipline={selectedDiscipline}

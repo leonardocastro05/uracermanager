@@ -7,6 +7,7 @@ import {
   MarketDriver,
   MarketStaff,
   SponsorContract,
+  TyreCompoundId,
 } from '../types';
 
 export const ASSETS = {
@@ -1106,9 +1107,29 @@ export {
   getTyreCliffEffects,
   getTyreCliffThreshold,
   getTyreWearMitigation,
+  getWeekendTyreAllocation,
   HARD_TYRE_CLIFF_PCT,
   TYRE_COMPOUND_META,
+  WEEKEND_TYRE_ALLOCATION,
 } from './tyrePhysics';
+
+export function buildWeekendTyreRulesEmail(
+  tierIndex: number,
+  tierName: string,
+  stock: Record<TyreCompoundId, number>,
+  timestamp: string
+): InboxMessage {
+  const totalSets = stock.S + stock.M + stock.H + stock.W;
+  return {
+    id: `mail-tyrerules-t${tierIndex}-${Date.now()}`,
+    category: 'ingenieria',
+    sender: 'Dirección Técnica FIA · Normativa',
+    subject: `Reglamento ${tierName}: Stock limitado de neumáticos por GP`,
+    body: `Bienvenido a ${tierName}. A partir de esta categoría entra en vigor el límite de juegos de neumáticos por fin de semana, compartido entre tus dos monoplazas durante Prácticas (P1-P3), Clasificación y Carrera (${totalSets} juegos en total). Dotación asignada para cada Gran Premio: ${stock.S} Blandos (S), ${stock.M} Medios (M), ${stock.H} Duros (H) y ${stock.W} de Lluvia (W). Cada juego que consumas en entrenamientos libres o qualy se descontará de tu reserva para la carrera del domingo.`,
+    timestamp,
+    read: false,
+  };
+}
 
 export const BANKRUPTCY_OFFER_EMAIL: InboxMessage = {
   id: 'mail-rescue-2026',

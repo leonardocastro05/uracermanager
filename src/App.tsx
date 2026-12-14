@@ -43,13 +43,7 @@ function AppRouter() {
       {view === 'story_pc' && <VirtualPC />}
       {view === 'online_mode' && <OnlineModeScreen />}
       {view === 'car_customizer' && (
-        <Suspense
-          fallback={
-            <div className="min-h-screen bg-surface flex items-center justify-center font-label-caps text-xs text-primary-fixed-dim">
-              CARGANDO SHOWROOM 3D...
-            </div>
-          }
-        >
+        <Suspense fallback={<div className="min-h-screen bg-surface" />}>
           <CarCustomizer3D />
         </Suspense>
       )}

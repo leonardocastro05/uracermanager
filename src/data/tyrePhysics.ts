@@ -201,3 +201,21 @@ export function formatLapTimeSec(sec: number): string {
   const paddedMs = String(Math.min(999, ms)).padStart(3, '0');
   return `${mins}:${paddedSec}.${paddedMs}`;
 }
+
+export const WEEKEND_TYRE_ALLOCATION: Partial<
+  Record<DisciplineId, Record<number, Record<TyreCompoundId, number>>>
+> = {
+  monoplazas: {
+    1: { S: 5, M: 6, H: 5, W: 4 }, // Continental F2 Series
+    2: { S: 7, M: 6, H: 5, W: 4 }, // Mundial Open Wheel Élite (F1)
+  },
+};
+
+export function getWeekendTyreAllocation(
+  discipline: DisciplineId,
+  seriesTierIndex: number
+): Record<TyreCompoundId, number> | undefined {
+  const template = WEEKEND_TYRE_ALLOCATION[discipline]?.[seriesTierIndex];
+  return template ? { ...template } : undefined;
+}
+
