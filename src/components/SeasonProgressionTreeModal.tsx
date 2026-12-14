@@ -12,6 +12,7 @@ import { DisciplineId, StoryState } from '../types';
 
 interface SeasonProgressionTreeModalProps {
   story: StoryState;
+  isAdmin?: boolean;
   onConfirmSelection: (discipline: DisciplineId, tierIndex: number) => void;
 }
 
@@ -68,6 +69,7 @@ const TREE_ROWS: { id: string; rowLabel: string; hasCrossBridge: boolean; cells:
 
 export function SeasonProgressionTreeModal({
   story,
+  isAdmin = false,
   onConfirmSelection,
 }: SeasonProgressionTreeModalProps) {
   const defaultTarget = useMemo(() => getDefaultSeasonTarget(story), [story]);
@@ -109,19 +111,22 @@ export function SeasonProgressionTreeModal({
     const tierMeta = DISCIPLINES_CONFIG[discipline].tiers[tierIndex];
     if (!tierMeta) return null;
 
+    const isPublicLockedDisc = discipline === 'resistencia' && !isAdmin;
     const isCurrent = discipline === story.discipline && tierIndex === story.seriesTierIndex;
     const isCompleted = completedSet.has(key);
-    const isUnlocked = unlockedSet.has(key);
+    const isUnlocked = !isPublicLockedDisc && unlockedSet.has(key);
     const isSelected = selected.discipline === discipline && selected.tierIndex === tierIndex;
     const racesCount = getSeasonCalendar(discipline, tierIndex).length;
 
-    const statusLabel = isCurrent
-      ? 'Actual'
-      : isCompleted
-        ? 'Completada'
-        : isUnlocked
-          ? 'Disponible'
-          : 'Bloqueada';
+    const statusLabel = isPublicLockedDisc
+      ? 'En rediseño'
+      : isCurrent
+        ? 'Actual'
+        : isCompleted
+          ? 'Completada'
+          : isUnlocked
+            ? 'Disponible'
+            : 'Bloqueada';
 
     const statusIcon = !isUnlocked
       ? 'lock'
@@ -131,13 +136,17 @@ export function SeasonProgressionTreeModal({
           ? 'check_circle'
           : 'arrow_forward';
 
+    const lockHint = isPublicLockedDisc
+      ? 'Modo Resistencia bloqueado al público temporalmente'
+      : getCategoryLockHint(discipline, tierIndex);
+
     return (
       <button
         key={key}
         type="button"
         disabled={!isUnlocked}
         onClick={() => isUnlocked && setSelected({ discipline, tierIndex })}
-        title={!isUnlocked ? getCategoryLockHint(discipline, tierIndex) : tierMeta.name}
+        title={!isUnlocked ? lockHint : tierMeta.name}
         className={`w-full text-left p-3 sm:p-3.5 min-h-[44px] border transition-all duration-150 flex flex-col justify-between gap-2 ${
           !isUnlocked
             ? 'bg-[#070a12]/80 border-outline-variant/25 opacity-45 cursor-not-allowed'
@@ -175,7 +184,7 @@ export function SeasonProgressionTreeModal({
 
         {!isUnlocked && (
           <p className="text-[11px] text-on-surface-variant/85 leading-tight">
-            {getCategoryLockHint(discipline, tierIndex)}
+            {lockHint}
           </p>
         )}
       </button>

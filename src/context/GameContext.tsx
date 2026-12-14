@@ -1030,6 +1030,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   };
 
   const open2026TabletOffer = () => {
+    if (selectedDiscipline === 'resistencia' && !account.isAdmin) {
+      showToast('Modo Resistencia bloqueado al público mientras preparamos sus mejoras.');
+      setView('category_select');
+      return;
+    }
     const teamName = account.teamName?.trim() || 'Scuderia Apex';
     const pending = createStoryState('desafiante', selectedDiscipline, teamName, {
       tabletUnlocked: false,
@@ -1045,6 +1050,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   };
 
   const acceptBankruptcyAndStart = (diff: DifficultyId) => {
+    if (selectedDiscipline === 'resistencia' && !account.isAdmin) {
+      showToast('Modo Resistencia bloqueado al público mientras preparamos sus mejoras.');
+      setView('category_select');
+      return;
+    }
     const teamName = account.teamName?.trim() || 'Scuderia Apex';
     const fresh = createStoryState(diff, selectedDiscipline, teamName, {
       tabletUnlocked: true,
@@ -2493,7 +2503,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const candidateDisc = targetDisciplineOrAscend;
       const maxTier = getMaxTierIndex(candidateDisc);
       const candidateTier = Math.max(0, Math.min(maxTier, targetTierIndex ?? 0));
-      if (isCategoryUnlocked(story, candidateDisc, candidateTier)) {
+      if (candidateDisc === 'resistencia' && !account.isAdmin) {
+        showToast('Modo Resistencia bloqueado al público temporalmente.');
+      } else if (isCategoryUnlocked(story, candidateDisc, candidateTier)) {
         nextDiscipline = candidateDisc;
         nextTier = candidateTier;
       }

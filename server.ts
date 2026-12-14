@@ -509,6 +509,13 @@ async function startServer() {
             ? sanitizeStoryState(bodyStory, user.team_name)
             : currentSave.story;
 
+      if (!user.is_admin && cleanStory?.discipline === 'resistencia') {
+        res.status(403).json({
+          error: 'Modo Resistencia bloqueado al público temporalmente. Solo disponible para Admin.',
+        });
+        return;
+      }
+
       const cleanLivery =
         req.body?.onlineLivery !== undefined
           ? sanitizeLivery(req.body.onlineLivery, currentSave.onlineLivery)

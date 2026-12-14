@@ -56,6 +56,13 @@ function AppRouter() {
 
       <SettingsModal />
 
+      <div
+        aria-hidden="true"
+        className="fixed bottom-2 left-3 z-40 pointer-events-none select-none font-data-mono text-[9px] sm:text-[10px] tracking-[0.26em] uppercase text-white/30 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+      >
+        BETA · URACERMANAGER
+      </div>
+
       {toast && (
         <div
           role="status"

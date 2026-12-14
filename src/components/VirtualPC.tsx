@@ -575,6 +575,7 @@ export function VirtualPC() {
       {!isFullscreenTrack && story.seasonEndPendingChoice && (
         <SeasonProgressionTreeModal
           story={story}
+          isAdmin={Boolean(account.isAdmin)}
           onConfirmSelection={(targetDisc, targetTier) =>
             resolveSeasonEnd(targetDisc, targetTier)
           }
