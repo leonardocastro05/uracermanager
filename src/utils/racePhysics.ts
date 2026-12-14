@@ -120,6 +120,7 @@ export interface W2WCarInput {
   ersEnabled: boolean;
   tyreCompound?: TyreCompoundId;
   tyreWear?: number;
+  finished?: boolean;
   intendedSpeedFactor: number;
 }
 
@@ -156,6 +157,15 @@ export function resolveWheelToWheelStep(
   for (let i = 0; i < sortedCars.length; i++) {
     const car = sortedCars[i];
     if (car.inPit) continue;
+    if (car.finished) {
+      results.set(car.id, {
+        finalSpeedFactor: Math.max(0.5, car.intendedSpeedFactor),
+        targetLateralOffset: car.startGrid % 2 === 0 ? 1.85 : -1.85,
+        isBattling: false,
+        inSlipstream: false,
+      });
+      continue;
+    }
 
     const { curvature, upcomingCurvature, turnSign } = sampleTrackCurvature(
       profile,
@@ -166,9 +176,20 @@ export function resolveWheelToWheelStep(
     const isStraight = curvature < 0.16 && upcomingCurvature < 0.22;
 
     // 1. Rebufo en recta + ataque de frenada + posicionamiento de carril
-    const ahead = i > 0 && !sortedCars[i - 1].inPit ? sortedCars[i - 1] : null;
-    const behind =
-      i + 1 < sortedCars.length && !sortedCars[i + 1].inPit ? sortedCars[i + 1] : null;
+    let ahead: W2WCarInput | null = null;
+    for (let k = i - 1; k >= 0; k--) {
+      if (!sortedCars[k].inPit && !sortedCars[k].finished) {
+        ahead = sortedCars[k];
+        break;
+      }
+    }
+    let behind: W2WCarInput | null = null;
+    for (let k = i + 1; k < sortedCars.length; k++) {
+      if (!sortedCars[k].inPit && !sortedCars[k].finished) {
+        behind = sortedCars[k];
+        break;
+      }
+    }
 
     const distAhead = ahead ? ahead.totalDist - car.totalDist : 99;
     const distBehind = behind ? car.totalDist - behind.totalDist : 99;
@@ -225,7 +246,7 @@ export function resolveWheelToWheelStep(
 
     // 2. Duelo paralelo con vecinos (sin traspasarse ni montarse)
     for (let j = Math.max(0, i - 3); j < Math.min(sortedCars.length, i + 3); j++) {
-      if (i === j || sortedCars[j].inPit) continue;
+      if (i === j || sortedCars[j].inPit || sortedCars[j].finished) continue;
       const other = sortedCars[j];
       const dLong = Math.abs(car.totalDist - other.totalDist);
       if (dLong >= OVERLAP_LONGITUDINAL_WINDOW) continue;

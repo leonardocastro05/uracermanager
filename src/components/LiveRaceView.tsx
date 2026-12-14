@@ -129,6 +129,10 @@ interface SimCarState {
   pitStops: number;
   lastPitLap: number;
   position: number;
+  finished?: boolean;
+  finishTargetLap?: number;
+  finishOrder?: number;
+  finishTimeSec?: number;
 }
 
 function getSurname(fullName: string): string {
@@ -580,8 +584,19 @@ export function LiveRaceView({
   const [weather, setWeather] = useState<WeatherId>(() =>
     rainStartLap ? 'nublado' : 'soleado'
   );
+  const [raceFinishPhase, setRaceFinishPhase] = useState<'racing' | 'chequered' | 'outro'>('racing');
+  const [outroFadeVeil, setOutroFadeVeil] = useState(false);
 
   const finishedRef = useRef(false);
+  const chequeredFlagRef = useRef(false);
+  const outroStartedRef = useRef(false);
+  const finishOrderCounterRef = useRef(0);
+  const raceElapsedSecRef = useRef(0);
+  const leaderFinishSecRef = useRef<number | null>(null);
+  const finalSnapshotRef = useRef<SimCarState[] | null>(null);
+  const outroTimersRef = useRef<number[]>([]);
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
   const speedRef = useRef(speedMult);
   speedRef.current = speedMult;
 
@@ -669,21 +684,49 @@ export function LiveRaceView({
     [totalSimLaps]
   );
 
+  const sortCarsForStandings = (list: SimCarState[]): SimCarState[] => {
+    const getRankDist = (c: SimCarState) =>
+      c.finished && c.finishTargetLap !== undefined ? c.finishTargetLap : c.totalDist;
+    return [...list].sort((a, b) => {
+      if (Boolean(a.dnf) !== Boolean(b.dnf)) return a.dnf ? 1 : -1;
+      const da = getRankDist(a);
+      const db = getRankDist(b);
+      if (Math.abs(db - da) > 1e-6) return db - da;
+      if (a.finished && b.finished) {
+        return (a.finishOrder ?? 999) - (b.finishOrder ?? 999);
+      }
+      return b.totalDist - a.totalDist;
+    });
+  };
+
   const finalizeRace = (snapshot: SimCarState[]) => {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    const sorted = [...snapshot].sort((a, b) => {
-      if (Boolean(a.dnf) !== Boolean(b.dnf)) return a.dnf ? 1 : -1;
-      return b.totalDist - a.totalDist;
-    });
-    const leaderD = sorted[0]?.totalDist ?? 1;
+    const sorted = sortCarsForStandings(snapshot);
+    const finishLineDist = totalSimLaps + 1;
+    const leaderRankDist =
+      sorted[0]?.finished && sorted[0]?.finishTargetLap !== undefined
+        ? sorted[0].finishTargetLap
+        : sorted[0]?.totalDist ?? 1;
+    const leaderTime = leaderFinishSecRef.current;
+
     sorted.forEach((c, idx) => {
       c.position = idx + 1;
-      c.gapToLeaderSec = c.dnf
-        ? 0
-        : idx === 0
-          ? 0
-          : Number(Math.max(0.05, (leaderD - c.totalDist) * 92).toFixed(3));
+      if (c.dnf) {
+        c.gapToLeaderSec = 0;
+      } else if (idx === 0) {
+        c.gapToLeaderSec = 0;
+      } else if (c.finished && leaderTime !== null) {
+        const timeDelta = Math.max(0.05, (c.finishTimeSec ?? leaderTime) - leaderTime);
+        const targetLap = c.finishTargetLap ?? finishLineDist;
+        c.gapToLeaderSec =
+          targetLap < finishLineDist
+            ? Number(((finishLineDist - targetLap) * 88 + timeDelta).toFixed(3))
+            : Number(timeDelta.toFixed(3));
+      } else {
+        const cRankDist = c.finished && c.finishTargetLap !== undefined ? c.finishTargetLap : c.totalDist;
+        c.gapToLeaderSec = Number(Math.max(0.05, (leaderRankDist - cRankDist) * 92).toFixed(3));
+      }
     });
     const p1Final = sorted.find((c) => c.driverIndex === 1)?.position ?? 10;
     const p2Final = isGT
@@ -710,22 +753,41 @@ export function LiveRaceView({
     }, 0);
   };
 
+  const beginPostRaceOutro = (snapshot: SimCarState[]) => {
+    if (outroStartedRef.current || finishedRef.current) return;
+    outroStartedRef.current = true;
+    finalSnapshotRef.current = sortCarsForStandings(snapshot);
+    setRaceFinishPhase('outro');
+
+    const is3D = viewModeRef.current === '3d';
+    const totalMs = is3D ? 3200 : 1650;
+    const veilMs = is3D ? 2350 : 950;
+
+    const veilTimer = window.setTimeout(() => {
+      setOutroFadeVeil(true);
+    }, veilMs);
+    const doneTimer = window.setTimeout(() => {
+      finalizeRace(finalSnapshotRef.current ?? snapshot);
+    }, totalMs);
+    outroTimersRef.current.push(veilTimer, doneTimer);
+  };
+
   useEffect(() => {
     if (!running) return;
     const baseLapRate = isEndurance ? 0.038 : isGT ? 0.044 : 0.041;
 
     const timer = window.setInterval(() => {
       const dtSim = 0.06 * speedRef.current;
+      raceElapsedSecRef.current += dtSim;
+      const finishLineDist = totalSimLaps + 1;
 
       setCars((prev) => {
-        const next = prev.map((c) => ({
+        const next: SimCarState[] = prev.map((c) => ({
           ...c,
           driverHealth: c.driverHealth ? { ...c.driverHealth } : undefined,
         }));
-        next.sort((a, b) => {
-          if (Boolean(a.dnf) !== Boolean(b.dnf)) return a.dnf ? 1 : -1;
-          return b.totalDist - a.totalDist;
-        });
+        const sortedOrder = sortCarsForStandings(next);
+        next.splice(0, next.length, ...sortedOrder);
 
         const leaderDist = next[0].totalDist;
         const leaderLapExact = leaderDist;
@@ -748,15 +810,43 @@ export function LiveRaceView({
               paceMode: car.paceMode,
               drsActive: false,
               ersEnabled: false,
+              finished: false,
               intendedSpeedFactor: 0,
             };
           }
 
-          const carAhead = i > 0 && !next[i - 1].dnf ? next[i - 1] : null;
+          if (car.finished) {
+            car.drsActive = false;
+            car.ersEnabled = false;
+            car.isBattling = false;
+            car.pitRequested = false;
+            return {
+              id: car.id,
+              driverIndex: car.driverIndex,
+              totalDist: car.totalDist,
+              lateralOffset: car.lateralOffset,
+              inPit: false,
+              startGrid: car.startGrid,
+              attack: car.attack,
+              defense: car.defense,
+              paceMode: 'conservar' as const,
+              drsActive: false,
+              ersEnabled: false,
+              finished: true,
+              intendedSpeedFactor: 0.56,
+            };
+          }
+
+          const carAhead = i > 0 && !next[i - 1].dnf && !next[i - 1].finished ? next[i - 1] : null;
           const currentLap = Math.max(1, Math.floor(car.totalDist));
 
           // Estrategia automática de IA: desgaste, lluvia, combustible (litros en GT / % en 24H) y salud en GT
-          if (!car.driverIndex && car.pitPhase === 'none' && !car.pitRequested) {
+          if (
+            !chequeredFlagRef.current &&
+            !car.driverIndex &&
+            car.pitPhase === 'none' &&
+            !car.pitRequested
+          ) {
             const lapsLeft = totalSimLaps - currentLap;
             const needRainPit = isRainingNow && car.compound !== 'W' && lapsLeft >= 2;
             const needDryPit = !isRainingNow && car.compound === 'W' && lapsLeft >= 2;
@@ -966,6 +1056,20 @@ export function LiveRaceView({
             continue;
           }
 
+          if (car.finished) {
+            const w2wCool = w2wMap.get(car.id);
+            const coolRate = baseLapRate * 0.56 * dtSim;
+            car.totalDist += coolRate;
+            car.inPit = false;
+            car.drsActive = false;
+            car.ersEnabled = false;
+            car.isBattling = false;
+            if (w2wCool) {
+              car.lateralOffset = car.lateralOffset * 0.85 + w2wCool.targetLateralOffset * 0.15;
+            }
+            continue;
+          }
+
           const currentLap = Math.max(1, Math.floor(car.totalDist));
 
           // GT: Recuperación continua del piloto que está fuera del coche (incluso durante paradas)
@@ -1100,8 +1204,9 @@ export function LiveRaceView({
           if (isGT) {
             const fuelMult =
               car.paceMode === 'empujar' ? 1.16 : car.paceMode === 'conservar' ? 0.82 : 1.0;
-            car.fuelLiters = Math.max(0, car.fuelLiters - lapInc * gtFuelBurnPerLapBase * fuelMult);
-            if (car.fuelLiters <= 0) {
+            const minFuel = chequeredFlagRef.current ? 0.5 : 0;
+            car.fuelLiters = Math.max(minFuel, car.fuelLiters - lapInc * gtFuelBurnPerLapBase * fuelMult);
+            if (!chequeredFlagRef.current && car.fuelLiters <= 0) {
               car.dnf = true;
               car.dnfReason = 'SIN COMBUSTIBLE (0.0 L)';
               car.inPit = false;
@@ -1120,7 +1225,7 @@ export function LiveRaceView({
                 car.driverHealth[activeSlot] - lapInc * gtHealthLossPerLapBase * healthMult
               );
               const activeH = car.driverHealth[activeSlot];
-              if (activeH < 20) {
+              if (!chequeredFlagRef.current && activeH < 20) {
                 const dangerRatio = (20 - activeH) / 20;
                 const crashProb = (0.025 + dangerRatio * 0.16) * dtSim;
                 if (Math.random() < crashProb) {
@@ -1147,6 +1252,7 @@ export function LiveRaceView({
 
           // Cruce real de la entrada del pitlane en el trazado actual
           if (
+            !chequeredFlagRef.current &&
             car.pitRequested &&
             car.totalDist > 1.25 &&
             didCrossTrackProgress(prevDist, car.totalDist, pitAnchor.entryTrackT)
@@ -1183,45 +1289,89 @@ export function LiveRaceView({
           }
         }
 
-        next.sort((a, b) => {
-          if (Boolean(a.dnf) !== Boolean(b.dnf)) return a.dnf ? 1 : -1;
-          return b.totalDist - a.totalDist;
-        });
-        const newLeaderDist = next[0].totalDist;
+        // Bandera a cuadros cuando el primer piloto cruza la línea de meta
+        if (!chequeredFlagRef.current && next.some((c) => !c.dnf && c.totalDist >= finishLineDist)) {
+          chequeredFlagRef.current = true;
+          leaderFinishSecRef.current = raceElapsedSecRef.current;
+          next.forEach((c) => {
+            if (!c.dnf) {
+              c.finishTargetLap =
+                c.totalDist >= finishLineDist
+                  ? finishLineDist
+                  : Math.min(finishLineDist, Math.floor(c.totalDist) + 1);
+              c.pitRequested = false;
+            }
+          });
+          window.setTimeout(() => setRaceFinishPhase((p) => (p === 'racing' ? 'chequered' : p)), 0);
+        }
+
+        // Registrar cada coche en el instante exacto en que cruza la línea de meta
+        if (chequeredFlagRef.current) {
+          const newlyFinished = next
+            .filter(
+              (c) =>
+                !c.dnf &&
+                !c.finished &&
+                c.pitPhase === 'none' &&
+                c.finishTargetLap !== undefined &&
+                c.totalDist >= c.finishTargetLap
+            )
+            .sort((a, b) => {
+              const lapDiff = (b.finishTargetLap ?? 0) - (a.finishTargetLap ?? 0);
+              if (lapDiff !== 0) return lapDiff;
+              return b.totalDist - a.totalDist;
+            });
+
+          newlyFinished.forEach((c) => {
+            c.finished = true;
+            c.finishOrder = ++finishOrderCounterRef.current;
+            c.finishTimeSec = raceElapsedSecRef.current;
+            c.drsActive = false;
+            c.ersEnabled = false;
+            c.isBattling = false;
+            c.pitRequested = false;
+          });
+        }
+
+        const ranked = sortCarsForStandings(next);
+        next.splice(0, next.length, ...ranked);
+
+        const newLeaderRankDist =
+          next[0]?.finished && next[0]?.finishTargetLap !== undefined
+            ? next[0].finishTargetLap
+            : next[0]?.totalDist ?? 1;
+        const leaderTimeNow = leaderFinishSecRef.current;
+
         next.forEach((c, idx) => {
           c.position = idx + 1;
-          c.gapToLeaderSec = c.dnf
-            ? 0
-            : idx === 0
-              ? 0
-              : Number(Math.max(0.05, (newLeaderDist - c.totalDist) * 92).toFixed(3));
+          if (c.dnf) {
+            c.gapToLeaderSec = 0;
+          } else if (idx === 0) {
+            c.gapToLeaderSec = 0;
+          } else if (c.finished && leaderTimeNow !== null) {
+            const timeDelta = Math.max(0.05, (c.finishTimeSec ?? leaderTimeNow) - leaderTimeNow);
+            const targetLap = c.finishTargetLap ?? finishLineDist;
+            c.gapToLeaderSec =
+              targetLap < finishLineDist
+                ? Number(((finishLineDist - targetLap) * 88 + timeDelta).toFixed(3))
+                : Number(timeDelta.toFixed(3));
+          } else {
+            const cRank =
+              c.finished && c.finishTargetLap !== undefined ? c.finishTargetLap : c.totalDist;
+            c.gapToLeaderSec = Number(Math.max(0.05, (newLeaderRankDist - cRank) * 92).toFixed(3));
+          }
         });
 
-        if (newLeaderDist >= totalSimLaps + 1 && !finishedRef.current) {
-          finishedRef.current = true;
-          const p1Final = next.find((c) => c.driverIndex === 1)?.position ?? 10;
-          const p2Final = isGT
-            ? p1Final
-            : next.find((c) => c.driverIndex === 2)?.position ?? 14;
-          const classification = next.map((c) => ({
-            id: c.id,
-            name:
-              c.isSharedGTCar && c.crewDrivers && c.crewDrivers.length >= 2
-                ? `${c.crewDrivers[0].shortName} / ${c.crewDrivers[1].shortName}`
-                : c.fullName,
-            teamName: c.teamName,
-            position: c.position,
-            teamColor: c.teamColor,
-            gapSec: c.gapToLeaderSec,
-            pitStops: c.pitStops,
-            isPlayer: Boolean(c.driverIndex),
-            dnf: Boolean(c.dnf),
-          }));
-          window.setTimeout(() => {
-            setRunning(false);
-            raceAudioEngine.stop();
-            onRaceCompleteRef.current(p1Final, p2Final, classification);
-          }, 0);
+        // Cuando todos los coches activos han cruzado la meta, iniciar el alejamiento suave de cámara
+        if (
+          chequeredFlagRef.current &&
+          !outroStartedRef.current &&
+          !finishedRef.current &&
+          next.every((c) => c.dnf || c.finished)
+        ) {
+          const frozenSnapshot = next.map((c) => ({ ...c }));
+          const t = window.setTimeout(() => beginPostRaceOutro(frozenSnapshot), 280);
+          outroTimersRef.current.push(t);
         }
 
         return next;
@@ -1274,7 +1424,10 @@ export function LiveRaceView({
     const focusCar =
       camMode === 'seguir2' || (camMode === 'satelite' && focusDriver === 2) ? p2Car : p1Car;
     const curSample = sampleTrackCurvature(curvatureProfile, focusCar?.totalDist ?? 0);
-    const activeRaceAudio = running && (startPhase === 'go' || startPhase === 'racing');
+    const activeRaceAudio =
+      running &&
+      raceFinishPhase !== 'outro' &&
+      (startPhase === 'go' || startPhase === 'racing');
 
     raceAudioEngine.update({
       discipline: activeDiscipline,
@@ -1283,7 +1436,7 @@ export function LiveRaceView({
       muted: !settings.audioEnabled,
       volumePct: settings.sfxVolume,
       speedMult,
-      throttleLoad: curSample.throttleTarget,
+      throttleLoad: focusCar?.finished ? 0.36 : curSample.throttleTarget,
       boostActive: Boolean(focusCar?.drsActive || focusCar?.ersEnabled),
       inPit: Boolean(focusCar?.inPit),
       battling: Boolean(focusCar?.isBattling),
@@ -1292,6 +1445,7 @@ export function LiveRaceView({
   }, [
     activeDiscipline,
     running,
+    raceFinishPhase,
     startPhase,
     settings.audioEnabled,
     settings.sfxVolume,
@@ -1307,6 +1461,8 @@ export function LiveRaceView({
   useEffect(() => {
     return () => {
       raceAudioEngine.stop();
+      outroTimersRef.current.forEach((id) => window.clearTimeout(id));
+      outroTimersRef.current = [];
     };
   }, []);
 
@@ -1358,7 +1514,15 @@ export function LiveRaceView({
         drsActive: c.drsActive,
         tyreCompound: c.compound,
         tyreWear: c.tyreWear,
-        gapText: c.dnf ? 'DNF' : c.position === 1 ? 'LÍDER' : `+${c.gapToLeaderSec.toFixed(3)}`,
+        gapText: c.dnf
+          ? 'DNF'
+          : c.finished
+            ? c.position === 1
+              ? 'META · 1º'
+              : `META +${c.gapToLeaderSec.toFixed(2)}`
+            : c.position === 1
+              ? 'LÍDER'
+              : `+${c.gapToLeaderSec.toFixed(3)}`,
       })),
     [cars]
   );
@@ -1805,38 +1969,42 @@ export function LiveRaceView({
 
           <button
             type="button"
-            disabled={Boolean(car.dnf)}
+            disabled={Boolean(car.dnf) || raceFinishPhase !== 'racing'}
             onClick={() =>
               updatePlayerCar(1, (c) => ({
                 ...c,
                 pitRequested: c.inPit ? false : !c.pitRequested,
               }))
             }
-            className={`flex-1 h-9 sm:h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors disabled:opacity-45 ${
-              car.inPit
-                ? 'bg-amber-500 text-slate-950'
-                : car.pitRequested
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'bg-[#94b828] hover:bg-[#a6ce2e] text-slate-950'
+            className={`flex-1 h-9 sm:h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+              car.finished
+                ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                : car.inPit
+                  ? 'bg-amber-500 text-slate-950'
+                  : car.pitRequested
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-[#94b828] hover:bg-[#a6ce2e] text-slate-950'
             }`}
           >
-            {car.inPit
-              ? car.pitPhase === 'stopped'
-                ? `EN BOX · ${car.pitTimerSec.toFixed(1)}s`
-                : car.pitDoubleStackWait
-                  ? 'ESPERA BOX...'
-                  : car.pitPhase === 'braking'
-                    ? 'FRENANDO AL BOX'
-                    : car.pitPhase === 'exiting'
-                      ? 'SALIENDO A PISTA'
-                      : 'POR PITLANE...'
-              : car.pitRequested
-                ? car.driverSwapRequested
-                  ? 'BOX + RELEVO ✓'
-                  : 'BOXES LISTO ✓'
-                : car.driverSwapRequested
-                  ? 'BOX + RELEVO'
-                  : 'BOX + LITROS'}
+            {car.finished
+              ? 'META CRUZADA ✓'
+              : car.inPit
+                ? car.pitPhase === 'stopped'
+                  ? `EN BOX · ${car.pitTimerSec.toFixed(1)}s`
+                  : car.pitDoubleStackWait
+                    ? 'ESPERA BOX...'
+                    : car.pitPhase === 'braking'
+                      ? 'FRENANDO AL BOX'
+                      : car.pitPhase === 'exiting'
+                        ? 'SALIENDO A PISTA'
+                        : 'POR PITLANE...'
+                : car.pitRequested
+                  ? car.driverSwapRequested
+                    ? 'BOX + RELEVO ✓'
+                    : 'BOXES LISTO ✓'
+                  : car.driverSwapRequested
+                    ? 'BOX + RELEVO'
+                    : 'BOX + LITROS'}
           </button>
         </div>
       </div>
@@ -2107,35 +2275,40 @@ export function LiveRaceView({
 
           <button
             type="button"
+            disabled={Boolean(car.dnf) || raceFinishPhase !== 'racing'}
             onClick={() =>
               updatePlayerCar(slot, (c) => ({
                 ...c,
                 pitRequested: c.inPit ? false : !c.pitRequested,
               }))
             }
-            className={`flex-1 h-9 sm:h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors ${
-              car.inPit
-                ? 'bg-amber-500 text-slate-950'
-                : car.pitRequested
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'bg-[#94b828] hover:bg-[#a6ce2e] text-slate-950'
+            className={`flex-1 h-9 sm:h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+              car.finished
+                ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                : car.inPit
+                  ? 'bg-amber-500 text-slate-950'
+                  : car.pitRequested
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-[#94b828] hover:bg-[#a6ce2e] text-slate-950'
             }`}
           >
-            {car.inPit
-              ? car.pitPhase === 'stopped'
-                ? `EN BOX · ${car.pitTimerSec.toFixed(1)}s`
-                : car.pitDoubleStackWait
-                  ? 'DOBLE PARADA...'
-                  : car.pitPhase === 'braking'
-                    ? 'FRENANDO AL BOX'
-                    : car.pitPhase === 'exiting'
-                      ? 'SALIENDO A PISTA'
-                      : 'POR PITLANE...'
-              : car.pitRequested
-                ? 'BOXES LISTO ✓'
-                : isEndurance
-                  ? 'BOX + REPOSTAR'
-                  : 'BOXES'}
+            {car.finished
+              ? 'META CRUZADA ✓'
+              : car.inPit
+                ? car.pitPhase === 'stopped'
+                  ? `EN BOX · ${car.pitTimerSec.toFixed(1)}s`
+                  : car.pitDoubleStackWait
+                    ? 'DOBLE PARADA...'
+                    : car.pitPhase === 'braking'
+                      ? 'FRENANDO AL BOX'
+                      : car.pitPhase === 'exiting'
+                        ? 'SALIENDO A PISTA'
+                        : 'POR PITLANE...'
+                : car.pitRequested
+                  ? 'BOXES LISTO ✓'
+                  : isEndurance
+                    ? 'BOX + REPOSTAR'
+                    : 'BOXES'}
           </button>
         </div>
       </div>
@@ -2726,6 +2899,40 @@ export function LiveRaceView({
         </div>
       )}
 
+      {/* Banner de Bandera a Cuadros mientras el resto de pilotos cruza la meta */}
+      {raceFinishPhase === 'chequered' && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex items-center gap-3 bg-[#090d16]/95 border border-primary-fixed-dim/75 px-3.5 py-2 shadow-2xl max-w-[94vw]">
+          <span className="material-symbols-outlined text-lg text-primary-fixed-dim shrink-0">
+            sports_score
+          </span>
+          <div className="min-w-0">
+            <span className="font-headline-md text-xs text-white tracking-wider block truncate">
+              BANDERA A CUADROS · {cars[0]?.shortName?.toUpperCase() ?? 'LÍDER'} GANA
+            </span>
+            <span className="font-data-mono text-[10px] text-primary-fixed-dim tabular-nums block">
+              Cruzando meta:{' '}
+              {cars.filter((c) => !c.dnf && c.finished).length}/
+              {cars.filter((c) => !c.dnf).length} pilotos
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => beginPostRaceOutro(cars)}
+            className="px-2.5 py-1.5 border border-outline-variant/50 text-on-surface-variant hover:text-primary-fixed-dim hover:border-primary-fixed-dim font-label-caps text-[9px] cursor-pointer shrink-0"
+          >
+            SALTAR →
+          </button>
+        </div>
+      )}
+
+      {/* Velo suave de transición al final del alejamiento de cámara hacia el post-carrera */}
+      <div
+        aria-hidden="true"
+        className={`fixed md:absolute inset-0 z-40 bg-[#06080f] pointer-events-none transition-opacity duration-700 ${
+          outroFadeVeil ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+
       <div className={fullscreen ? 'w-full h-[38vh] min-h-[220px] md:h-full relative shrink-0' : 'w-full h-[38vh] min-h-[220px] md:h-[640px] lg:h-[700px] relative shrink-0'}>
         {viewMode === '3d' ? (
           <Suspense
@@ -2748,13 +2955,18 @@ export function LiveRaceView({
               focusDriver={focusDriver}
               onFocusDriverChange={setFocusDriver}
               weather={weather}
+              finishOutroActive={raceFinishPhase === 'outro'}
               hideCameraDock
               hideTopBadge
               className="w-full h-full border-0"
             />
           </Suspense>
         ) : (
-          <div className="w-full h-full bg-[#090d17] flex items-center justify-center p-4 lg:px-[280px]">
+          <div
+            className={`w-full h-full bg-[#090d17] flex items-center justify-center p-4 lg:px-[280px] transition-all duration-[1500ms] ease-out ${
+              raceFinishPhase === 'outro' ? 'scale-90 opacity-0' : 'scale-100 opacity-100'
+            }`}
+          >
             <CircuitTrack2D
               circuit={circuit}
               cars={cars2D}
@@ -2766,7 +2978,11 @@ export function LiveRaceView({
       </div>
 
       {showTower && (
-        <aside className="absolute top-3 left-3 z-20 w-[238px] sm:w-[252px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col max-h-[calc(100%-82px)]">
+        <aside
+          className={`absolute top-3 left-3 z-20 w-[238px] sm:w-[252px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col max-h-[calc(100%-82px)] transition-opacity duration-700 ${
+            raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
+        >
           <div className="grid grid-cols-2 border-b border-outline-variant/40 text-center bg-[#141b2d]">
             <div className="py-2 px-2 border-r border-outline-variant/30">
               <span className="font-headline-md text-[11px] text-white block">
@@ -2841,22 +3057,28 @@ export function LiveRaceView({
                     className={`w-12 text-right font-data-mono text-[10px] shrink-0 ${
                       c.dnf
                         ? 'text-red-400 font-bold'
-                        : c.inPit
-                          ? 'text-amber-400 font-bold'
-                          : c.position === 1
-                            ? 'text-primary-fixed-dim'
-                            : 'text-white/90'
+                        : c.finished
+                          ? 'text-emerald-300 font-bold'
+                          : c.inPit
+                            ? 'text-amber-400 font-bold'
+                            : c.position === 1
+                              ? 'text-primary-fixed-dim'
+                              : 'text-white/90'
                     }`}
                   >
                     {c.dnf
                       ? 'DNF'
-                      : c.inPit
-                        ? c.pitPhase === 'stopped'
-                          ? `BOX ${c.pitTimerSec.toFixed(1)}s`
-                          : 'PIT'
-                        : c.position === 1
-                          ? 'Líder'
-                          : `+${c.gapToLeaderSec.toFixed(2)}`}
+                      : c.finished
+                        ? c.position === 1
+                          ? 'META'
+                          : `+${c.gapToLeaderSec.toFixed(2)}`
+                        : c.inPit
+                          ? c.pitPhase === 'stopped'
+                            ? `BOX ${c.pitTimerSec.toFixed(1)}s`
+                            : 'PIT'
+                          : c.position === 1
+                            ? 'Líder'
+                            : `+${c.gapToLeaderSec.toFixed(2)}`}
                   </span>
                   <span
                     className={`w-5 text-right font-data-mono text-[9px] shrink-0 ${
@@ -2877,7 +3099,11 @@ export function LiveRaceView({
       )}
 
       {/* Barra de control unificada */}
-      <div className="relative md:absolute md:bottom-3 md:left-1/2 md:-translate-x-1/2 z-20 w-full md:w-auto md:max-w-[96vw] bg-[#101524]/95 border-y md:border border-outline-variant/50 px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-2xl">
+      <div
+        className={`relative md:absolute md:bottom-3 md:left-1/2 md:-translate-x-1/2 z-20 w-full md:w-auto md:max-w-[96vw] bg-[#101524]/95 border-y md:border border-outline-variant/50 px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-2xl transition-opacity duration-700 ${
+          raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setShowTower((v) => !v)}
@@ -3058,7 +3284,9 @@ export function LiveRaceView({
           isGT
             ? 'md:w-[292px] grid grid-cols-1 md:flex md:flex-col'
             : 'md:w-[268px] grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-col'
-        } gap-2.5 p-2.5 md:p-0`}
+        } gap-2.5 p-2.5 md:p-0 transition-opacity duration-700 ${
+          raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
       >
         {isGT ? (
           renderGTRacePanel(p1Car)

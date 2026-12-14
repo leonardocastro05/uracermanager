@@ -48,6 +48,12 @@ const _right = new THREE.Vector3();
 const _proj = new THREE.Vector3();
 const _satAnchor = new THREE.Vector3();
 const _splashDummy = new THREE.Object3D();
+const _outroStartCam = new THREE.Vector3();
+const _outroStartTarget = new THREE.Vector3();
+const _outroGoalCam = new THREE.Vector3();
+const _outroGoalTarget = new THREE.Vector3();
+const _outroBox = new THREE.Box3();
+const _outroSize = new THREE.Vector3();
 
 const RIVAL_LIVERIES: CarLivery[] = [
   { primaryColor: '#e00600', secondaryColor: '#1a1a24', accentColor: '#ffdd50', number: '16', finish: 'brillo' },
@@ -96,6 +102,7 @@ export function RaceTrack3D({
   onFocusDriverChange,
   weather = 'soleado',
   flashbackMode = false,
+  finishOutroActive = false,
   hideCameraDock = false,
   hideTopBadge = false,
   className = 'w-full h-[360px] sm:h-[430px]',
@@ -117,6 +124,7 @@ export function RaceTrack3D({
   onFocusDriverChange?: (slot: 'ambos' | 1 | 2) => void;
   weather?: 'soleado' | 'nublado' | 'lluvia';
   flashbackMode?: boolean;
+  finishOutroActive?: boolean;
   hideCameraDock?: boolean;
   hideTopBadge?: boolean;
   className?: string;
@@ -148,6 +156,7 @@ export function RaceTrack3D({
     focusDriver,
     weather,
     flashbackMode,
+    finishOutroActive,
     enduranceNightFactor,
     playerLivery,
   });
@@ -160,6 +169,7 @@ export function RaceTrack3D({
   stateRef.current.focusDriver = focusDriver;
   stateRef.current.weather = weather;
   stateRef.current.flashbackMode = flashbackMode;
+  stateRef.current.finishOutroActive = finishOutroActive;
   stateRef.current.enduranceNightFactor = enduranceNightFactor;
   stateRef.current.playerLivery = playerLivery;
 
@@ -600,6 +610,20 @@ export function RaceTrack3D({
     let smoothRivalProgress = stateRef.current.rivalProgress;
     let orbitYaw = 0;
 
+    // Centro y radio del trazado para la animación aérea de alejamiento post-meta
+    const circuitCenter = new THREE.Vector3();
+    _outroBox.makeEmpty();
+    for (let i = 0; i < 64; i++) {
+      _outroBox.expandByPoint(built.curve.getPointAt(i / 64, _pos));
+    }
+    _outroBox.getCenter(circuitCenter);
+    _outroBox.getSize(_outroSize);
+    const circuitRadius = Math.max(68, Math.hypot(_outroSize.x, _outroSize.z) * 0.52);
+
+    let outroActive = false;
+    let outroElapsed = 0;
+    let outroBaseAngle = 0;
+
     let lastTag1Html = '';
     let lastTag2Html = '';
     let lastTag1Comp = '';
@@ -877,11 +901,46 @@ export function RaceTrack3D({
         });
       }
 
-      // Control de cámara suavizado exponencialmente
-      if (s.camMode === 'libre') {
+      // Control de cámara suavizado exponencialmente (o alejamiento cinematográfico post-meta)
+      if (s.finishOutroActive) {
+        if (!outroActive) {
+          outroActive = true;
+          outroElapsed = 0;
+          _outroStartCam.copy(camera.position);
+          _outroStartTarget.copy(controls.target);
+          outroBaseAngle = Math.atan2(
+            camera.position.z - circuitCenter.z,
+            camera.position.x - circuitCenter.x
+          );
+          controls.enabled = false;
+        }
+        outroElapsed += dt;
+        const u = Math.min(1, outroElapsed / 3.2);
+        const ease = u * u * (3 - 2 * u);
+        const angle = outroBaseAngle + outroElapsed * 0.14;
+        const startDist = Math.max(24, _outroStartCam.distanceTo(_outroStartTarget));
+        const distOut = THREE.MathUtils.lerp(startDist, circuitRadius * 2.35, ease);
+        const targetY = THREE.MathUtils.lerp(_outroStartCam.y, circuitRadius * 1.72, ease);
+
+        _outroGoalTarget.set(circuitCenter.x, circuitCenter.y + 1.5, circuitCenter.z);
+        _outroGoalCam.set(
+          circuitCenter.x + Math.cos(angle) * distOut,
+          targetY,
+          circuitCenter.z + Math.sin(angle) * distOut
+        );
+
+        const outroBlend = 1 - Math.exp(-3.6 * dt);
+        _desiredCamPos.copy(_outroStartCam).lerp(_outroGoalCam, ease);
+        _desiredTarget.copy(_outroStartTarget).lerp(_outroGoalTarget, ease);
+        camera.position.lerp(_desiredCamPos, Math.min(1, outroBlend + ease * 0.35));
+        controls.target.lerp(_desiredTarget, Math.min(1, outroBlend + ease * 0.35));
+        camera.lookAt(controls.target);
+      } else if (s.camMode === 'libre') {
+        outroActive = false;
         controls.enabled = true;
         controls.update();
       } else {
+        outroActive = false;
         controls.enabled = false;
         const dampFactor = 1 - Math.exp(-4.2 * dt);
 
@@ -1000,7 +1059,7 @@ export function RaceTrack3D({
       renderer.render(scene, camera);
 
       // Proyectar etiquetas flotantes de Piloto 1 y Piloto 2 directamente al DOM (0 re-renders)
-      if (useMulti) {
+      if (useMulti && !s.finishOutroActive) {
         const res1 = updateFloatingTag(
           tag1Ref.current,
           tag1TextRef.current,

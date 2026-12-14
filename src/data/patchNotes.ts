@@ -15,6 +15,40 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.6',
+    date: '14 Dic 2026',
+    title: 'Nuevo Sonido de Motor en Monoplazas y Open Wheel F3',
+    summary:
+      'Rediseño completo del sintetizador de audio en pista para eliminar vibraciones agudas molestas y ofrecer un sonido de motor más natural y agradable.',
+    changes: [
+      {
+        category: 'MEJORA',
+        text: 'Open Wheel F3 y Monoplazas ahora utilizan síntesis armónica orgánica con cuerpo de escape cálido en lugar de ondas diente de sierra constantes, eliminando el pitido agudo continuo.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Añadida simulación progresiva de marchas (subida en rectas y reducción suave al frenar en curva) para dar ritmo real sin fatiga auditiva.',
+      },
+    ],
+  },
+  {
+    version: 'v0.9.5',
+    date: '14 Dic 2026',
+    title: 'Cruce Completo de Meta y Cámara Final Cinematográfica',
+    summary:
+      'El final de cada Gran Premio ahora respeta la bandera a cuadros para toda la parrilla antes de mostrar los resultados.',
+    changes: [
+      {
+        category: 'MEJORA',
+        text: 'Cuando el líder cruza la meta se activa la Bandera a Cuadros y la carrera espera a que todos los pilotos activos completen su paso por meta mientras los que ya terminaron ruedan en vuelta de honor.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Al cruzar el último piloto, el HUD se oculta y la cámara 3D se eleva y aleja suavemente del circuito antes de fundirse hacia la pantalla de clasificación post-carrera.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.4',
     date: '14 Dic 2026',
     title: 'Prólogo Flashback, Rebalance del Duro y Ritmo de Carrera',
