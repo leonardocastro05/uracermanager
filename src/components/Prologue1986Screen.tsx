@@ -275,7 +275,7 @@ export function Prologue1986Screen() {
 
   const [stage, setStage] = useState<PrologueStage>('race_80s');
   const [cars, setCars] = useState<RetroCar[]>(() => buildRetroGrid(profile));
-  const [speedMult, setSpeedMult] = useState<1 | 2 | 4>(1);
+  const [speedMult, setSpeedMult] = useState<1 | 3>(1);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [camMode, setCamMode] = useState<CameraMode3D>('satelite');
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -338,11 +338,19 @@ export function Prologue1986Screen() {
           const paceBonus =
             car.paceMode === 'empujar' ? 0.016 : car.paceMode === 'conservar' ? -0.012 : 0;
           const boostBonus = car.isPlayer && car.batteryActive && car.batteryCharge > 3 ? 0.02 : 0;
+          const hardCliffPenalty =
+            car.compound === 'H' && car.tyreWear < 50
+              ? -0.055 * ((50 - car.tyreWear) / 40)
+              : 0;
 
           const lapInc =
-            baseLapRate * (1 + skillFactor + comp.paceBonus + paceBonus + boostBonus) * dtSim;
+            baseLapRate *
+            Math.max(0.65, 1 + skillFactor + comp.paceBonus + paceBonus + boostBonus + hardCliffPenalty) *
+            dtSim;
           car.totalDist += lapInc;
-          car.tyreWear = Math.max(12, car.tyreWear - lapInc * comp.wearPerLap);
+          const hardCliffWearMult =
+            car.compound === 'H' && car.tyreWear < 50 ? 1.45 : 1.0;
+          car.tyreWear = Math.max(12, car.tyreWear - lapInc * comp.wearPerLap * hardCliffWearMult);
           car.condition = Math.max(40, car.condition - lapInc * 1.1);
         }
 
@@ -604,6 +612,7 @@ export function Prologue1986Screen() {
                 discipline={selectedDiscipline}
                 seriesTierIndex={0}
                 weather={profile.weather}
+                flashbackMode
                 enduranceNightFactor={profile.nightFactor}
                 playerLivery={profile.livery}
                 playerProgress={((playerCar.totalDist % 1) + 1) % 1}
@@ -620,7 +629,7 @@ export function Prologue1986Screen() {
               />
             </Suspense>
           ) : (
-            <div className="w-full h-full bg-[#090d17] flex items-center justify-center p-4 lg:px-[280px]">
+            <div className="w-full h-full bg-[#130b06] flex items-center justify-center p-4 lg:px-[280px]">
               <CircuitTrack2D
                 circuit={prologueCircuit}
                 cars={cars2D}
@@ -629,6 +638,14 @@ export function Prologue1986Screen() {
               />
             </div>
           )}
+          {/* Veladura cálida naranja de flashback temporal */}
+          <div
+            className="pointer-events-none absolute inset-0 z-10"
+            style={{
+              background:
+                'radial-gradient(ellipse at 50% 45%, rgba(251,146,60,0.06) 35%, rgba(194,65,12,0.22) 100%), linear-gradient(180deg, rgba(249,115,22,0.18) 0%, rgba(245,158,11,0.04) 42%, rgba(67,20,7,0.14) 100%)',
+            }}
+          />
         </div>
 
         {/* Torre de clasificación izquierda */}
@@ -897,7 +914,7 @@ export function Prologue1986Screen() {
           )}
 
           <div className="flex items-center gap-1 border border-outline-variant/40 bg-[#151c2f] px-2 py-1">
-            {([1, 2, 4] as const).map((spd) => (
+            {([1, 3] as const).map((spd) => (
               <button
                 key={spd}
                 type="button"

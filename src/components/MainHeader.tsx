@@ -1,7 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ASSETS } from '../data/gameData';
+import { LATEST_PATCH_VERSION } from '../data/patchNotes';
 import { useGame } from '../context/GameContext';
 import { ImageWithFallback } from './ImageWithFallback';
+import { PatchNotesModal } from './PatchNotesModal';
+
+const PATCH_SEEN_KEY = 'uracer_seen_patch_version';
 
 export function MainHeader({ onBack }: { onBack?: () => void }) {
   const {
@@ -14,6 +18,25 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
     setView,
   } = useGame();
   const xpInLevel = account.xp % 100;
+
+  const [patchOpen, setPatchOpen] = useState(false);
+  const [hasUnreadPatch, setHasUnreadPatch] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(PATCH_SEEN_KEY) !== LATEST_PATCH_VERSION;
+    } catch {
+      return true;
+    }
+  });
+
+  const handleOpenPatchNotes = () => {
+    setPatchOpen(true);
+    setHasUnreadPatch(false);
+    try {
+      localStorage.setItem(PATCH_SEEN_KEY, LATEST_PATCH_VERSION);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 w-full h-14 sm:h-16 bg-[#0f1016]/95 border-b border-outline-variant/40 px-2.5 sm:px-8 flex items-center justify-between gap-2 sm:gap-4 shadow-[0_0_24px_rgba(245,158,11,0.08)]">
@@ -55,7 +78,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
         </button>
       </div>
 
-      {/* Derecha: Cuenta, Bonus HQ (Admin), Audio, Ajustes y Cerrar Sesión */}
+      {/* Derecha: Cuenta, Sobre Notas del Parche, Bonus HQ (Admin), Audio, Ajustes y Cerrar Sesión */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {account.isAdmin && (
           <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-primary-fixed-dim/12 border border-primary-fixed-dim/40">
@@ -94,6 +117,31 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
             </div>
           </div>
         </div>
+
+        {/* Sobre de Notas del Parche */}
+        <button
+          type="button"
+          onClick={handleOpenPatchNotes}
+          className={`relative p-1.5 sm:p-2 min-w-[36px] min-h-[36px] flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
+            hasUnreadPatch
+              ? 'border-primary-fixed-dim/70 bg-primary-fixed-dim/10 text-primary-fixed-dim hover:bg-primary-fixed-dim/20'
+              : 'border-outline-variant/40 text-on-surface-variant hover:text-primary-fixed-dim hover:border-primary-fixed-dim'
+          }`}
+          title={`Notas del parche (${LATEST_PATCH_VERSION})`}
+          aria-label={`Abrir notas del parche ${LATEST_PATCH_VERSION}`}
+        >
+          <span className="material-symbols-outlined text-lg block">
+            {hasUnreadPatch ? 'mark_email_unread' : 'mail'}
+          </span>
+          {hasUnreadPatch && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-secondary border border-[#0f1016]"
+            />
+          )}
+        </button>
+
+        <PatchNotesModal open={patchOpen} onClose={() => setPatchOpen(false)} />
 
         {/* Toggle rápido de Audio */}
         <button

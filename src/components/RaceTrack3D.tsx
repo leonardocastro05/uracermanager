@@ -95,6 +95,7 @@ export function RaceTrack3D({
   focusDriver = 'ambos',
   onFocusDriverChange,
   weather = 'soleado',
+  flashbackMode = false,
   hideCameraDock = false,
   hideTopBadge = false,
   className = 'w-full h-[360px] sm:h-[430px]',
@@ -115,6 +116,7 @@ export function RaceTrack3D({
   focusDriver?: 'ambos' | 1 | 2;
   onFocusDriverChange?: (slot: 'ambos' | 1 | 2) => void;
   weather?: 'soleado' | 'nublado' | 'lluvia';
+  flashbackMode?: boolean;
   hideCameraDock?: boolean;
   hideTopBadge?: boolean;
   className?: string;
@@ -145,6 +147,7 @@ export function RaceTrack3D({
     camMode,
     focusDriver,
     weather,
+    flashbackMode,
     enduranceNightFactor,
     playerLivery,
   });
@@ -156,6 +159,7 @@ export function RaceTrack3D({
   stateRef.current.camMode = camMode;
   stateRef.current.focusDriver = focusDriver;
   stateRef.current.weather = weather;
+  stateRef.current.flashbackMode = flashbackMode;
   stateRef.current.enduranceNightFactor = enduranceNightFactor;
   stateRef.current.playerLivery = playerLivery;
 
@@ -197,7 +201,7 @@ export function RaceTrack3D({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.98;
+    renderer.toneMappingExposure = flashbackMode ? 1.08 : 0.98;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(viewW, viewH);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -213,30 +217,39 @@ export function RaceTrack3D({
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const built = buildCircuit3DWorld(circuit, maxAniso, { trackSkin });
-    const baseSkyColor = built.skyColor.clone();
-    const cloudSkyColor = new THREE.Color(built.isNight ? 0x060a14 : 0x263140);
-    const rainSkyColor = new THREE.Color(built.isNight ? 0x040710 : 0x1a2330);
-    const duskSkyColor = new THREE.Color(0x3a1c28);
-    const nightEnduranceColor = new THREE.Color(0x050814);
+    const baseSkyColor = flashbackMode
+      ? new THREE.Color(0xd66a22)
+      : built.skyColor.clone();
+    const cloudSkyColor = new THREE.Color(
+      flashbackMode ? 0xb3521c : built.isNight ? 0x060a14 : 0x263140
+    );
+    const rainSkyColor = new THREE.Color(
+      flashbackMode ? 0x8d4119 : built.isNight ? 0x040710 : 0x1a2330
+    );
+    const duskSkyColor = new THREE.Color(flashbackMode ? 0x8f3412 : 0x3a1c28);
+    const nightEnduranceColor = new THREE.Color(flashbackMode ? 0x5c230e : 0x050814);
     const activeSky = baseSkyColor.clone();
     scene.background = activeSky;
-    const fog = new THREE.FogExp2(activeSky.getHex(), built.isNight ? 0.0026 : 0.0017);
+    const fog = new THREE.FogExp2(
+      activeSky.getHex(),
+      flashbackMode ? 0.0024 : built.isNight ? 0.0026 : 0.0017
+    );
     scene.fog = fog;
     scene.add(built.worldGroup);
 
-    // Iluminación balanceada sin sobreexponer texturas claras del GLB
+    // Iluminación balanceada (cálida naranja flashback en prólogo histórico)
     const hemi = new THREE.HemisphereLight(
-      built.isNight ? 0x60a5fa : 0xcce8ff,
-      built.isNight ? 0x111827 : 0x243326,
-      built.isNight ? 0.65 : 0.78
+      flashbackMode ? 0xffbf7a : built.isNight ? 0x60a5fa : 0xcce8ff,
+      flashbackMode ? 0x4d2814 : built.isNight ? 0x111827 : 0x243326,
+      flashbackMode ? 0.95 : built.isNight ? 0.65 : 0.78
     );
     scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(
-      built.isNight ? 0xcbd5e1 : 0xfff5e4,
-      built.isNight ? 1.25 : 1.55
+      flashbackMode ? 0xffab52 : built.isNight ? 0xcbd5e1 : 0xfff5e4,
+      flashbackMode ? 1.7 : built.isNight ? 1.25 : 1.55
     );
-    sun.position.set(85, 115, 65);
+    sun.position.set(85, flashbackMode ? 78 : 115, 65);
     if (!isSoftwareGl) {
       sun.castShadow = true;
       sun.shadow.mapSize.set(1024, 1024);
@@ -252,9 +265,35 @@ export function RaceTrack3D({
     }
     scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(trackSkin === 'galactic' ? 0xc084fc : 0x00dce3, 0.55);
+    const rim = new THREE.DirectionalLight(
+      flashbackMode ? 0xff701f : trackSkin === 'galactic' ? 0xc084fc : 0x00dce3,
+      flashbackMode ? 0.78 : 0.55
+    );
     rim.position.set(-90, 40, -70);
     scene.add(rim);
+
+    // Sol cálido y halo naranja en el horizonte durante el flashback del prólogo
+    if (flashbackMode) {
+      const sunOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(24, 24, 16),
+        new THREE.MeshBasicMaterial({ color: 0xffc36b, fog: false })
+      );
+      sunOrb.position.set(-165, 64, -185);
+      scene.add(sunOrb);
+
+      const sunHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(48, 24, 16),
+        new THREE.MeshBasicMaterial({
+          color: 0xff7b24,
+          transparent: true,
+          opacity: 0.28,
+          fog: false,
+          depthWrite: false,
+        })
+      );
+      sunHalo.position.copy(sunOrb.position);
+      scene.add(sunHalo);
+    }
 
     const camera = new THREE.PerspectiveCamera(46, viewW / viewH, 0.5, 950);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -707,14 +746,19 @@ export function RaceTrack3D({
       }
       activeSky.lerp(desiredSky, Math.min(1, dt * 2.5));
       fog.color.copy(activeSky);
-      const baseFogDensity = built.isNight ? 0.0026 : 0.0017;
+      const baseFogDensity = s.flashbackMode ? 0.0024 : built.isNight ? 0.0026 : 0.0017;
       fog.density = THREE.MathUtils.lerp(
         fog.density,
-        s.weather === 'lluvia' ? baseFogDensity * 1.65 : baseFogDensity,
+        s.weather === 'lluvia' ? baseFogDensity * 1.55 : baseFogDensity,
         Math.min(1, dt * 2.2)
       );
-      const dayIntensity =
-        s.weather === 'lluvia'
+      const dayIntensity = s.flashbackMode
+        ? s.weather === 'lluvia'
+          ? 1.2
+          : s.weather === 'nublado'
+            ? 1.4
+            : 1.7
+        : s.weather === 'lluvia'
           ? built.isNight
             ? 0.9
             : 0.95
@@ -725,7 +769,7 @@ export function RaceTrack3D({
               : 1.55;
       sun.intensity = THREE.MathUtils.lerp(
         sun.intensity,
-        dayIntensity * (1 - nf * 0.52),
+        dayIntensity * (1 - nf * (s.flashbackMode ? 0.35 : 0.52)),
         Math.min(1, dt * 2.5)
       );
 
@@ -1053,7 +1097,7 @@ export function RaceTrack3D({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [circuit.id, discipline, seriesTierIndex, trackSkin]);
+  }, [circuit.id, discipline, seriesTierIndex, trackSkin, flashbackMode]);
 
   return (
     <div className={`relative bg-[#070913] border border-outline-variant/40 overflow-hidden ${className}`}>

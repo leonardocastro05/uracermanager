@@ -45,11 +45,11 @@ export const DISCIPLINES_CONFIG: Record<
     image: ASSETS.carBlueprint,
     description:
       'Asciende desde la categoría formativa de monoplazas hasta la élite mundial con gestión milimétrica de DRS, batería ERS y aerodinámica pura.',
-    highlightNote: 'Categoría base clásica: carreras rápidas de 12–18 vueltas y alta exigencia aerodinámica.',
+    highlightNote: 'Categoría base clásica: carreras de 11–13 vueltas que escalan exponencialmente al ascender.',
     tiers: [
-      { name: 'Open Wheel F3 Nacional', badge: 'TIER 1 · BASE', lapMultiplier: 0.9, prizeMultiplier: 0.9 },
-      { name: 'Continental F2 Series', badge: 'TIER 2 · INTERMEDIA', lapMultiplier: 1.0, prizeMultiplier: 1.25 },
-      { name: 'Mundial Open Wheel Élite', badge: 'TIER 3 · ÉLITE', lapMultiplier: 1.15, prizeMultiplier: 1.75 },
+      { name: 'Open Wheel F3 Nacional', badge: 'TIER 1 · BASE', lapMultiplier: 1.0, prizeMultiplier: 0.9 },
+      { name: 'Continental F2 Series', badge: 'TIER 2 · INTERMEDIA', lapMultiplier: 1.42, prizeMultiplier: 1.25 },
+      { name: 'Mundial Open Wheel Élite', badge: 'TIER 3 · ÉLITE', lapMultiplier: 2.05, prizeMultiplier: 1.75 },
     ],
   },
   gt: {
@@ -61,10 +61,10 @@ export const DISCIPLINES_CONFIG: Record<
       'Competiciones de carrocería cerrada con equilibrio BoP, duelos cuerpo a cuerpo constantes y mayor exigencia en frenos y chasis.',
     highlightNote: 'Progresión completa por 4 divisiones: Turismos -> GT4 -> GT3 -> GT2 Pro.',
     tiers: [
-      { name: 'Copa Nacional Turismos', badge: 'TIER 1 · BASE', lapMultiplier: 0.95, prizeMultiplier: 0.88 },
-      { name: 'Campeonato GT4 Europeo', badge: 'TIER 2 · GT4', lapMultiplier: 1.05, prizeMultiplier: 1.15 },
-      { name: 'GT3 World Challenge', badge: 'TIER 3 · GT3', lapMultiplier: 1.15, prizeMultiplier: 1.45 },
-      { name: 'Super GT2 Championship', badge: 'TIER 4 · ÉLITE GT', lapMultiplier: 1.25, prizeMultiplier: 1.8 },
+      { name: 'Copa Nacional Turismos', badge: 'TIER 1 · BASE', lapMultiplier: 1.0, prizeMultiplier: 0.88 },
+      { name: 'Campeonato GT4 Europeo', badge: 'TIER 2 · GT4', lapMultiplier: 1.38, prizeMultiplier: 1.15 },
+      { name: 'GT3 World Challenge', badge: 'TIER 3 · GT3', lapMultiplier: 1.92, prizeMultiplier: 1.45 },
+      { name: 'Super GT2 Championship', badge: 'TIER 4 · ÉLITE GT', lapMultiplier: 2.65, prizeMultiplier: 1.8 },
     ],
   },
   resistencia: {
@@ -74,11 +74,11 @@ export const DISCIPLINES_CONFIG: Record<
     image: ASSETS.onlineCardBg,
     description:
       'Carreras de larga distancia donde la fiabilidad mecánica, el ahorro energético y las paradas estratégicas deciden la victoria.',
-    highlightNote: 'Carreras más largas (1.5x vueltas), mayor desgaste por stint y máxima importancia del Ingeniero Técnico.',
+    highlightNote: 'Carreras de resistencia que escalan exponencialmente de distancia en categorías superiores.',
     tiers: [
-      { name: 'Copa Endurance LMP3', badge: 'TIER 1 · BASE', lapMultiplier: 1.35, prizeMultiplier: 1.05 },
-      { name: 'World Endurance LMP2', badge: 'TIER 2 · LMP2', lapMultiplier: 1.5, prizeMultiplier: 1.45 },
-      { name: 'Hypercar 24H World Series', badge: 'TIER 3 · ÉLITE 24H', lapMultiplier: 1.7, prizeMultiplier: 2.0 },
+      { name: 'Copa Endurance LMP3', badge: 'TIER 1 · BASE', lapMultiplier: 1.18, prizeMultiplier: 1.05 },
+      { name: 'World Endurance LMP2', badge: 'TIER 2 · LMP2', lapMultiplier: 1.68, prizeMultiplier: 1.45 },
+      { name: 'Hypercar 24H World Series', badge: 'TIER 3 · ÉLITE 24H', lapMultiplier: 2.42, prizeMultiplier: 2.0 },
     ],
   },
 };
@@ -1097,11 +1097,16 @@ export {
 } from './circuitsCalendar';
 export {
   ALL_COMPOUNDS,
+  DEFAULT_TYRE_CLIFF_PCT,
   estimateTyreStintLaps,
   formatLapTimeSec,
   getActualRaceLaps,
   getDisciplineWearMult,
+  getTierAiSkillBoost,
+  getTyreCliffEffects,
+  getTyreCliffThreshold,
   getTyreWearMitigation,
+  HARD_TYRE_CLIFF_PCT,
   TYRE_COMPOUND_META,
 } from './tyrePhysics';
 

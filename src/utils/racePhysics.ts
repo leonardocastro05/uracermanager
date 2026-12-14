@@ -1,4 +1,6 @@
 // Motor de físicas Wheel-to-Wheel (W2W) y muestreo de curvatura del circuito
+import { getTyreCliffEffects } from '../data/tyrePhysics';
+import type { TyreCompoundId } from '../types';
 
 export interface TrackCurvatureSample {
   curvature: number; // 0 = recta pura, 1 = horquilla cerrada
@@ -116,6 +118,8 @@ export interface W2WCarInput {
   paceMode: 'conservar' | 'normal' | 'empujar';
   drsActive: boolean;
   ersEnabled: boolean;
+  tyreCompound?: TyreCompoundId;
+  tyreWear?: number;
   intendedSpeedFactor: number;
 }
 
@@ -248,6 +252,14 @@ export function resolveWheelToWheelStep(
       }
     }
 
+    // Pérdida física de tracción en curva y aceleración en recta al caer bajo el cliff (especialmente DURO < 50%)
+    if (car.tyreCompound && typeof car.tyreWear === 'number') {
+      const cliff = getTyreCliffEffects(car.tyreCompound, car.tyreWear, curvature, isStraight);
+      if (cliff.inCliff) {
+        adjSpeed[i] -= cliff.cornerTractionLoss + cliff.straightTractionLoss;
+      }
+    }
+
     // Limitar dentro del ancho útil de la pista
     targetLat[i] = Math.max(-TRACK_LATERAL_LIMIT, Math.min(TRACK_LATERAL_LIMIT, desiredLane));
 
@@ -263,7 +275,7 @@ export function resolveWheelToWheelStep(
     }
 
     results.set(car.id, {
-      finalSpeedFactor: Math.max(0.66, adjSpeed[i]),
+      finalSpeedFactor: Math.max(0.55, adjSpeed[i]),
       targetLateralOffset: targetLat[i],
       isBattling: battling[i],
       inSlipstream: slipstream[i],

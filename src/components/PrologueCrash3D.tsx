@@ -48,31 +48,31 @@ export function PrologueCrash3D({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(isGT ? 0x16202e : isEndurance ? 0x03050b : 0x07080d);
+    scene.background = new THREE.Color(isGT ? 0x3b1f10 : isEndurance ? 0x1e0e07 : 0x451f0b);
     scene.fog = new THREE.FogExp2(
-      isGT ? 0x1b2636 : isEndurance ? 0x040710 : 0x090a10,
-      isGT ? 0.042 : 0.032
+      isGT ? 0x4a2613 : isEndurance ? 0x261208 : 0x57260d,
+      isGT ? 0.038 : 0.028
     );
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = isGT ? 0.72 : isEndurance ? 0.45 : 0.65;
+    scene.environmentIntensity = isGT ? 0.72 : isEndurance ? 0.48 : 0.68;
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 160);
     camera.position.set(8.5, 4.2, 9.5);
     camera.lookAt(0, 0.7, 0);
 
-    // Iluminación ambiental diferenciada por prólogo
+    // Iluminación cálida de flashback retro por prólogo
     scene.add(
       new THREE.AmbientLight(
-        isGT ? 0x52657d : isEndurance ? 0x1e2c48 : 0x283044,
-        isGT ? 1.1 : isEndurance ? 0.65 : 0.85
+        isGT ? 0x8a5130 : isEndurance ? 0x522a14 : 0x8f4c22,
+        isGT ? 1.15 : isEndurance ? 0.75 : 0.95
       )
     );
     const keyDir = new THREE.DirectionalLight(
-      isGT ? 0xcbd5e1 : isEndurance ? 0x7dd3fc : 0x9fb8ff,
-      isGT ? 1.25 : isEndurance ? 0.9 : 1.1
+      isGT ? 0xfdba74 : isEndurance ? 0xf59e0b : 0xffb36b,
+      isGT ? 1.35 : isEndurance ? 1.05 : 1.28
     );
     keyDir.position.set(-10, 14, 8);
     scene.add(keyDir);

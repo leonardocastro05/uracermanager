@@ -168,7 +168,7 @@ export interface RaceEngineAudioParams {
   isRacing: boolean;
   muted: boolean;
   volumePct: number;
-  speedMult: 1 | 2 | 4;
+  speedMult: 1 | 2 | 3 | 4;
   throttleLoad: number; // 0.35 .. 1.0
   boostActive: boolean;
   inPit: boolean;
@@ -455,12 +455,13 @@ class RaceAudioEngine {
 
     // Simular escalonamiento de marchas realista cuando acelera por recta
     const rawLoad = params.inPit ? 0.24 : Math.max(0.32, Math.min(1, params.throttleLoad));
-    const speedFactor = params.speedMult === 4 ? 1.07 : params.speedMult === 2 ? 1.03 : 1.0;
+    const speedFactor =
+      params.speedMult >= 4 ? 1.07 : params.speedMult === 3 ? 1.05 : params.speedMult === 2 ? 1.03 : 1.0;
     const gearSaw = params.inPit
       ? 0.28
       : params.discipline === 'gt'
-        ? 0.68 + ((now * (params.speedMult === 4 ? 1.15 : 0.62)) % 1) * 0.32
-        : 0.72 + ((now * (params.speedMult === 4 ? 1.45 : 0.75)) % 1) * 0.28;
+        ? 0.68 + ((now * (params.speedMult >= 3 ? 0.98 : 0.62)) % 1) * 0.32
+        : 0.72 + ((now * (params.speedMult >= 3 ? 1.2 : 0.75)) % 1) * 0.28;
     this.virtualGearRatio = this.virtualGearRatio * 0.72 + (rawLoad * 0.78 + gearSaw * 0.22) * 0.28;
 
     const rpmNorm = Math.max(
@@ -491,7 +492,8 @@ class RaceAudioEngine {
     }
     if (this.aeroGain) {
       const battleBoost = params.battling ? 1.3 : 1.0;
-      const speedAero = params.speedMult === 4 ? 1.35 : params.speedMult === 2 ? 1.15 : 1.0;
+      const speedAero =
+        params.speedMult >= 4 ? 1.35 : params.speedMult === 3 ? 1.24 : params.speedMult === 2 ? 1.15 : 1.0;
       this.aeroGain.gain.setTargetAtTime(prof.aeroLevel * rawLoad * battleBoost * speedAero, now, 0.08);
     }
 
@@ -512,7 +514,8 @@ class RaceAudioEngine {
 
     // Nivel maestro con mayor protagonismo para el motor, velocidad y gotas
     const volScale = Math.max(0, Math.min(1, params.volumePct / 100));
-    const speedMasterBoost = params.speedMult === 4 ? 1.16 : params.speedMult === 2 ? 1.08 : 1.0;
+    const speedMasterBoost =
+      params.speedMult >= 4 ? 1.16 : params.speedMult === 3 ? 1.11 : params.speedMult === 2 ? 1.08 : 1.0;
     const disciplineGain = params.discipline === 'gt' ? 1.18 : 1.0;
     const targetMaster =
       volScale *

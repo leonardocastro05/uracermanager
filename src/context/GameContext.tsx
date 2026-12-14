@@ -7,6 +7,7 @@ import {
   getDisciplineCircuits,
   getDisciplinePostAcceptEmails,
   getSeasonCalendar,
+  getTierAiSkillBoost,
   INITIAL_CAR_PARTS,
   INITIAL_HQ_MODULES,
   RIVAL_TEAMS_DATA,
@@ -1661,10 +1662,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
 
     const aiCompounds: TyreCompoundId[] = isGTDiv1 ? ['H'] : ['S', 'M', 'H'];
+    const tierAiBoost = getTierAiSkillBoost(story?.seriesTierIndex ?? 0);
     RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
       rt.drivers.forEach((drv, dIdx) => {
         const aiComp = aiCompounds[(tIdx + dIdx + phaseIdx) % aiCompounds.length];
-        const aiSkillDelta = (drv.skill - 76) * 0.085;
+        const aiSkillDelta = (drv.skill + tierAiBoost - 76) * 0.085;
         const microVar = (((tIdx * 7 + dIdx * 3 + phaseIdx * 5) % 9) - 4) * 0.045;
         rawRows.push({
           id: drv.id,

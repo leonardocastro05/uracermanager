@@ -34,8 +34,7 @@ export function CategorySelectScreen() {
             Elige tu categoría
           </h1>
           <p className="text-sm text-on-surface-variant mt-2 max-w-2xl">
-            Empieza siempre desde la división base de tu disciplina tras el prólogo de 1986 y
-            compite por ascender de categoría temporada tras temporada.
+            Revive el peor día de tu vida como piloto y lucha por recuperar tu status como mánager.
           </p>
         </div>
 
@@ -135,7 +134,7 @@ export function CategorySelectScreen() {
                           MODO BLOQUEADO · PRÓXIMAMENTE
                         </>
                       ) : (
-                        `ELEGIR ${cat.title} · PRÓLOGO 1986`
+                        `${cat.title}`
                       )}
                     </button>
                   </div>

@@ -46,15 +46,81 @@ export const TYRE_COMPOUND_META: Record<TyreCompoundId, TyreCompoundMeta> = {
 
 export const ALL_COMPOUNDS: TyreCompoundId[] = ['S', 'M', 'H', 'W'];
 
+export const HARD_TYRE_CLIFF_PCT = 50;
+export const DEFAULT_TYRE_CLIFF_PCT = 24;
+
+export function getTyreCliffThreshold(compound: TyreCompoundId): number {
+  return compound === 'H' ? HARD_TYRE_CLIFF_PCT : DEFAULT_TYRE_CLIFF_PCT;
+}
+
+/**
+ * Penalizaciones progresivas cuando el neumático entra en zona de caída ("cliff"):
+ * - DURO (H): por debajo del 50% pierde velocidad punta, tracción en curvas y aceleración en rectas rápidamente,
+ *   además de acelerar su desgaste para obligar a pasar por boxes.
+ * - Resto (S/M/W): cliff clásico por debajo del 24%.
+ */
+export function getTyreCliffEffects(
+  compound: TyreCompoundId,
+  tyreWear: number,
+  curvature = 0,
+  isStraight = false
+): {
+  inCliff: boolean;
+  speedPenalty: number;
+  cornerTractionLoss: number;
+  straightTractionLoss: number;
+  wearMultiplier: number;
+} {
+  const threshold = getTyreCliffThreshold(compound);
+  if (tyreWear >= threshold) {
+    return {
+      inCliff: false,
+      speedPenalty: 0,
+      cornerTractionLoss: 0,
+      straightTractionLoss: 0,
+      wearMultiplier: 1,
+    };
+  }
+
+  if (compound === 'H') {
+    const cliffDepth = Math.max(0, Math.min(1, (HARD_TYRE_CLIFF_PCT - tyreWear) / 42));
+    const speedPenalty = -(0.022 * cliffDepth + 0.068 * Math.pow(cliffDepth, 1.35));
+    const cornerTractionLoss =
+      curvature > 0.12
+        ? curvature * (0.045 * cliffDepth + 0.085 * Math.pow(cliffDepth, 1.25))
+        : 0;
+    const straightTractionLoss =
+      (0.032 * cliffDepth + 0.052 * Math.pow(cliffDepth, 1.2)) * (isStraight ? 1.0 : 0.65);
+    const wearMultiplier = 1 + cliffDepth * 0.65;
+    return {
+      inCliff: true,
+      speedPenalty,
+      cornerTractionLoss,
+      straightTractionLoss,
+      wearMultiplier,
+    };
+  }
+
+  const ratio = Math.max(0, Math.min(1, 1 - tyreWear / DEFAULT_TYRE_CLIFF_PCT));
+  return {
+    inCliff: true,
+    speedPenalty: -0.028 * ratio,
+    cornerTractionLoss: curvature > 0.2 ? curvature * 0.025 * ratio : 0,
+    straightTractionLoss: isStraight ? 0.014 * ratio : 0,
+    wearMultiplier: 1 + ratio * 0.2,
+  };
+}
+
 const TIER_LAP_MULTIPLIERS: Record<DisciplineId, number[]> = {
-  monoplazas: [0.9, 1.0, 1.15],
-  gt: [1.0, 1.1, 1.2, 1.3],
-  resistencia: [1.15, 1.3, 1.5],
+  monoplazas: [1.0, 1.42, 2.05],
+  gt: [1.0, 1.38, 1.92, 2.65],
+  resistencia: [1.18, 1.68, 2.42],
 };
 
 /**
- * Fuente única de verdad para el número real de vueltas de cada carrera
- * (usada tanto en el Calendario como en la Simulación en vivo).
+ * Fuente única de verdad para el número real de vueltas de cada carrera:
+ * - Categoría base (Tier 0): 11–13 vueltas según longitud del circuito.
+ * - Ascensos de categoría: escalado exponencial de vueltas.
  */
 export function getActualRaceLaps(
   circuit: CircuitSpec,
@@ -65,12 +131,21 @@ export function getActualRaceLaps(
   if (typeof totalLapsOverride === 'number' && totalLapsOverride > 0) {
     return totalLapsOverride;
   }
-  const baseSimLaps = Math.min(14, Math.max(8, Math.round(circuit.laps * 0.24)));
+  const clampedCircuitLaps = Math.max(30, Math.min(59, circuit.laps));
+  const baseSimLaps = Math.round(11 + ((clampedCircuitLaps - 30) / 29) * 2);
   const multList = TIER_LAP_MULTIPLIERS[discipline] ?? TIER_LAP_MULTIPLIERS.monoplazas;
   const clampedIdx = Math.max(0, Math.min(multList.length - 1, seriesTierIndex));
   const lapMult = multList[clampedIdx] ?? 1.0;
-  const minLaps = discipline === 'resistencia' ? 12 : discipline === 'gt' ? 10 : 8;
+  const minLaps = discipline === 'resistencia' ? 13 : 11;
   return Math.max(minLaps, Math.round(baseSimLaps * lapMult));
+}
+
+/**
+ * Escalado exponencial de competitividad de la IA al ascender de categoría/tier.
+ */
+export function getTierAiSkillBoost(seriesTierIndex: number): number {
+  if (seriesTierIndex <= 0) return 0;
+  return Number(((Math.pow(1.95, seriesTierIndex) - 1) * 3.2).toFixed(1));
 }
 
 export function getDisciplineWearMult(discipline: DisciplineId): number {
@@ -82,8 +157,8 @@ export function getTyreWearMitigation(reliabilityLvl: number, tyresLvl: number):
 }
 
 /**
- * Calculador aproximado de durabilidad de neumático en vueltas útiles (hasta el cliff del 24%)
- * y vueltas máximas totales (hasta el 10%).
+ * Calculador aproximado de durabilidad de neumático en vueltas útiles
+ * (hasta el cliff: 50% en DURO 'H', 24% en el resto) y vueltas máximas totales.
  */
 export function estimateTyreStintLaps(
   compound: TyreCompoundId,
@@ -105,8 +180,9 @@ export function estimateTyreStintLaps(
   const surfaceMult =
     compound === 'W' ? (opts.isRaining ? 0.72 : 1.65) : 1.0;
   const lossPerLap = Math.max(2.0, meta.wearPerLap * discMult * hqMitigation * surfaceMult);
+  const cliffPct = getTyreCliffThreshold(compound);
 
-  const usableLaps = Math.max(2, Math.round(((100 - 24) / lossPerLap) * 10) / 10);
+  const usableLaps = Math.max(2, Math.round(((100 - cliffPct) / lossPerLap) * 10) / 10);
   const maxLaps = Math.max(3, Math.round(((100 - 10) / lossPerLap) * 10) / 10);
   return {
     usableLaps,

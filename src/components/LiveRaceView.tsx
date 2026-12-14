@@ -7,6 +7,9 @@ import {
   estimateTyreStintLaps,
   getActualRaceLaps,
   getDisciplineWearMult,
+  getTierAiSkillBoost,
+  getTyreCliffEffects,
+  getTyreCliffThreshold,
   getTyreWearMitigation,
   RIVAL_TEAMS_DATA,
   TYRE_COMPOUND_META,
@@ -371,7 +374,9 @@ function buildInitialGrid(
             : aiIdx % 3 === 1
               ? 'M'
               : 'H';
-      const rawSkill = drv.skill + diffOffset;
+      const tierAiBoost = onlineConfig ? 0 : getTierAiSkillBoost(effectiveTier);
+      const aiAggressionBoost = onlineConfig ? 0 : effectiveTier * 2.5;
+      const rawSkill = drv.skill + diffOffset + tierAiBoost;
       const balancedSkill = isGT ? 76 + (rawSkill - 76) * 0.55 : rawSkill;
       const aiName = customLeagueMember
         ? `${customLeagueMember.managerName.split(' ')[0]} ${drv.short}`
@@ -388,8 +393,8 @@ function buildInitialGrid(
               fullName: aiName,
               shortName: customLeagueMember ? customLeagueMember.teamName.slice(0, 9) : drv.short,
               baseSkill: balancedSkill,
-              attack: Math.min(96, Math.max(58, Math.round(balancedSkill + 2))),
-              defense: Math.min(96, Math.max(58, Math.round(balancedSkill))),
+              attack: Math.min(99, Math.max(58, Math.round(balancedSkill + 2 + aiAggressionBoost))),
+              defense: Math.min(99, Math.max(58, Math.round(balancedSkill + aiAggressionBoost))),
             },
             {
               slot: 2,
@@ -397,8 +402,8 @@ function buildInitialGrid(
               fullName: `${drv.short} Co-Piloto`,
               shortName: `${drv.short.slice(0, 6)}·B`,
               baseSkill: balancedSkill - 0.8 + (dIdx % 2),
-              attack: Math.min(96, Math.max(58, Math.round(balancedSkill))),
-              defense: Math.min(96, Math.max(58, Math.round(balancedSkill + 1))),
+              attack: Math.min(99, Math.max(58, Math.round(balancedSkill + aiAggressionBoost))),
+              defense: Math.min(99, Math.max(58, Math.round(balancedSkill + 1 + aiAggressionBoost))),
             },
           ]
         : undefined;
@@ -423,8 +428,8 @@ function buildInitialGrid(
         number: drv.num,
         startGrid: grid,
         baseSkill: balancedSkill,
-        attack: Math.min(96, Math.max(58, Math.round(balancedSkill + (aiIdx % 3 === 0 ? 4 : -2)))),
-        defense: Math.min(96, Math.max(58, Math.round(balancedSkill + (aiIdx % 2 === 0 ? 3 : -3)))),
+        attack: Math.min(99, Math.max(58, Math.round(balancedSkill + aiAggressionBoost + (aiIdx % 3 === 0 ? 4 : -2)))),
+        defense: Math.min(99, Math.max(58, Math.round(balancedSkill + aiAggressionBoost + (aiIdx % 2 === 0 ? 3 : -3)))),
         totalDist: 1.0 - (grid - 1) * 0.0085,
         lateralOffset: grid % 2 === 1 ? -1.4 : 1.4,
         compound: startComp,
@@ -551,7 +556,7 @@ export function LiveRaceView({
   const [gtRefuelLiters, setGtRefuelLiters] = useState<number>(100);
   const [litLights, setLitLights] = useState<number>(0);
   const [running, setRunning] = useState(false);
-  const [speedMult, setSpeedMult] = useState<1 | 2 | 4>(1);
+  const [speedMult, setSpeedMult] = useState<1 | 3>(1);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [camMode, setCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
   const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>(isGT ? 1 : 'ambos');
@@ -656,11 +661,11 @@ export function LiveRaceView({
   }, [startPhase]);
 
   const gtFuelBurnPerLapBase = useMemo(
-    () => Math.max(5.8, Math.min(9.4, 126 / Math.max(10, totalSimLaps))),
+    () => Math.max(5.2, Math.min(9.6, 122 / Math.max(10, totalSimLaps))),
     [totalSimLaps]
   );
   const gtHealthLossPerLapBase = useMemo(
-    () => Math.max(6.8, Math.min(11.2, 130 / Math.max(10, totalSimLaps))),
+    () => Math.max(5.8, Math.min(11.2, 132 / Math.max(10, totalSimLaps))),
     [totalSimLaps]
   );
 
@@ -760,16 +765,19 @@ export function LiveRaceView({
             const activeAiSlot = car.activeDriverSlot ?? 1;
             const aiActiveHealth = car.driverHealth?.[activeAiSlot] ?? 100;
             const needGTHealth = isGT && aiActiveHealth < 27 && lapsLeft >= 2;
+            const undercutUpper = car.compound === 'H' ? 56 : 43;
+            const undercutLower = car.compound === 'H' ? 44 : 26;
+            const aiCliffTrigger = car.compound === 'H' ? 48 : 30;
             const undercutWindow =
               !isGTDiv1 &&
               Boolean(carAhead) &&
               car.gapAheadSec < 1.8 &&
-              car.tyreWear < 43 &&
-              car.tyreWear > 26 &&
+              car.tyreWear < undercutUpper &&
+              car.tyreWear > undercutLower &&
               lapsLeft >= 4 &&
               !carAhead?.inPit &&
               car.lastPitLap + 3 < currentLap;
-            const needTyrePit = car.tyreWear < 30 && lapsLeft >= 2;
+            const needTyrePit = car.tyreWear < aiCliffTrigger && lapsLeft >= 2;
             if (
               (needRainPit ||
                 needDryPit ||
@@ -778,7 +786,7 @@ export function LiveRaceView({
                 needGTHealth ||
                 needTyrePit ||
                 undercutWindow) &&
-              car.pitStops < 4
+              car.pitStops < 6
             ) {
               car.pitRequested = true;
               if (isGT) {
@@ -794,9 +802,11 @@ export function LiveRaceView({
                   ? 'H'
                   : undercutWindow
                     ? 'S'
-                    : lapsLeft > 7
+                    : lapsLeft > 8.5
                       ? 'H'
-                      : 'M';
+                      : lapsLeft > 5.2
+                        ? 'M'
+                        : 'S';
             }
           }
 
@@ -873,7 +883,7 @@ export function LiveRaceView({
             (!isGT && car.drsActive ? (car.driverIndex ? drsExtraSpeed : 0.012) : 0);
           const freshTyreBoost =
             car.freshTyreBonusTimer > 0 && (!isRainingNow || car.compound === 'W') ? 0.013 : 0;
-          const cliffPenalty = car.tyreWear < 24 ? -0.025 * (1 - car.tyreWear / 24) : 0;
+          const cliffPenalty = getTyreCliffEffects(car.compound, car.tyreWear).speedPenalty;
           const fuelLimpPenalty = isEndurance && car.fuelPct < 5 ? -0.085 : 0;
 
           // GT: Rendimiento ligado a la salud del piloto activo (caída severa bajo 20%) + peso del combustible
@@ -905,7 +915,7 @@ export function LiveRaceView({
             !isGT && approxGapAheadSec < 0.32 && !car.drsActive ? -0.005 : 0;
 
           const intendedSpeed = Math.max(
-            0.55,
+            0.52,
             1.0 +
               skillNorm +
               compMeta.paceBonus +
@@ -932,6 +942,8 @@ export function LiveRaceView({
             paceMode: car.paceMode,
             drsActive: car.drsActive,
             ersEnabled: car.ersEnabled,
+            tyreCompound: car.compound,
+            tyreWear: car.tyreWear,
             intendedSpeedFactor: intendedSpeed,
           };
         });
@@ -1069,10 +1081,12 @@ export function LiveRaceView({
           const compMeta = TYRE_COMPOUND_META[car.compound];
           const wetSurfaceWearMult =
             car.compound === 'W' ? (isRainingNow ? 0.72 : 1.65) : 1.0;
+          const cliffWearMult = getTyreCliffEffects(car.compound, car.tyreWear).wearMultiplier;
           const wearFactor =
             (car.paceMode === 'empujar' ? 1.32 : car.paceMode === 'conservar' ? 0.72 : 1.0) *
             discWearMult *
             wetSurfaceWearMult *
+            cliffWearMult *
             (car.driverIndex ? tyreWearMitigation : 1.0);
           car.tyreWear = Math.max(8, car.tyreWear - lapInc * compMeta.wearPerLap * wearFactor);
 
@@ -1380,10 +1394,12 @@ export function LiveRaceView({
       tyreWearMitigation *
       (car.compound === 'W' ? (weather === 'lluvia' ? 0.72 : 1.65) : 1.0) *
       (car.paceMode === 'empujar' ? 1.32 : car.paceMode === 'conservar' ? 0.72 : 1.0);
+    const gtCliffPct = getTyreCliffThreshold(car.compound);
     const tyreLapsLeft = Math.max(
       0,
-      Math.max(0, car.tyreWear - 24) / Math.max(1.5, actualLossPerLap)
+      Math.max(0, car.tyreWear - gtCliffPct) / Math.max(1.5, actualLossPerLap)
     );
+    const isGtTyreCritical = car.tyreWear <= gtCliffPct + 2;
     const fuelMult =
       car.paceMode === 'empujar' ? 1.16 : car.paceMode === 'conservar' ? 0.82 : 1.0;
     const fuelLapsLeft = Math.max(0, car.fuelLiters / Math.max(1, gtFuelBurnPerLapBase * fuelMult));
@@ -1618,7 +1634,11 @@ export function LiveRaceView({
         </div>
 
         {/* Neumático actual */}
-        <div className="flex items-center justify-between bg-[#090d18] border border-outline-variant/30 px-2.5 py-1.5">
+        <div
+          className={`flex items-center justify-between bg-[#090d18] border px-2.5 py-1.5 ${
+            isGtTyreCritical ? 'border-red-500/80 bg-red-950/20' : 'border-outline-variant/30'
+          }`}
+        >
           <div className="flex items-center gap-2">
             <span
               className="w-6 h-6 rounded-full font-data-mono text-xs font-extrabold flex items-center justify-center shrink-0"
@@ -1627,16 +1647,25 @@ export function LiveRaceView({
               {car.compound}
             </span>
             <div>
-              <span className="font-data-mono text-sm font-bold text-white block tabular-nums">
+              <span
+                className={`font-data-mono text-sm font-bold block tabular-nums ${
+                  isGtTyreCritical ? 'text-red-400' : 'text-white'
+                }`}
+              >
                 {Math.round(car.tyreWear)}%
               </span>
               <span className="font-label-caps text-[8px] text-on-surface-variant">
                 {comp.label}
+                {car.compound === 'H' && car.tyreWear < 50 ? ' · CLIFF' : ''}
               </span>
             </div>
           </div>
           <div className="text-right">
-            <span className="font-data-mono text-xs text-primary-fixed-dim block tabular-nums">
+            <span
+              className={`font-data-mono text-xs block tabular-nums ${
+                isGtTyreCritical ? 'text-amber-300 font-bold' : 'text-primary-fixed-dim'
+              }`}
+            >
               {tyreLapsLeft.toFixed(1)} VUELTAS
             </span>
             <span className="font-data-mono text-[10px] text-on-surface-variant tabular-nums">
@@ -1823,10 +1852,12 @@ export function LiveRaceView({
       tyreWearMitigation *
       (car.compound === 'W' ? (weather === 'lluvia' ? 0.72 : 1.65) : 1.0) *
       (car.paceMode === 'empujar' ? 1.32 : car.paceMode === 'conservar' ? 0.72 : 1.0);
+    const cliffPct = getTyreCliffThreshold(car.compound);
     const lapsRemaining = Math.max(
       0,
-      Math.max(0, car.tyreWear - 24) / Math.max(1.5, actualLossPerLap)
+      Math.max(0, car.tyreWear - cliffPct) / Math.max(1.5, actualLossPerLap)
     );
+    const isTyreCritical = car.tyreWear <= cliffPct + 2;
     const isFocused =
       (camMode === 'satelite' && focusDriver === slot) ||
       (slot === 1 && camMode === 'seguir') ||
@@ -1922,7 +1953,11 @@ export function LiveRaceView({
           </div>
         )}
 
-        <div className="flex items-center justify-between bg-[#090d18] border border-outline-variant/30 px-2.5 py-1.5">
+        <div
+          className={`flex items-center justify-between bg-[#090d18] border px-2.5 py-1.5 ${
+            isTyreCritical ? 'border-red-500/80 bg-red-950/20' : 'border-outline-variant/30'
+          }`}
+        >
           <div className="flex items-center gap-2">
             <span
               className="w-6 h-6 rounded-full font-data-mono text-xs font-extrabold flex items-center justify-center shrink-0"
@@ -1931,16 +1966,25 @@ export function LiveRaceView({
               {car.compound}
             </span>
             <div>
-              <span className="font-data-mono text-sm font-bold text-white block tabular-nums">
+              <span
+                className={`font-data-mono text-sm font-bold block tabular-nums ${
+                  isTyreCritical ? 'text-red-400' : 'text-white'
+                }`}
+              >
                 {Math.round(car.tyreWear)}%
               </span>
               <span className="font-label-caps text-[8px] text-on-surface-variant">
                 {comp.label}
+                {car.compound === 'H' && car.tyreWear < 50 ? ' · CLIFF' : ''}
               </span>
             </div>
           </div>
           <div className="text-right">
-            <span className="font-data-mono text-xs text-primary-fixed-dim block tabular-nums">
+            <span
+              className={`font-data-mono text-xs block tabular-nums ${
+                isTyreCritical ? 'text-amber-300 font-bold' : 'text-primary-fixed-dim'
+              }`}
+            >
               {lapsRemaining.toFixed(1)} VUELTAS
             </span>
             <span className="font-data-mono text-[10px] text-on-surface-variant tabular-nums">
@@ -2936,7 +2980,7 @@ export function LiveRaceView({
             V{leaderLap}/{totalSimLaps}
           </span>
 
-          {([1, 2, 4] as const).map((spd) => (
+          {([1, 3] as const).map((spd) => (
             <button
               key={spd}
               type="button"

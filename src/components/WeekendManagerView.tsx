@@ -6,6 +6,7 @@ import {
   formatLapTimeSec,
   getActualRaceLaps,
   getSeasonCalendar,
+  getTierAiSkillBoost,
   RIVAL_TEAMS_DATA,
   TYRE_COMPOUND_META,
 } from '../data/gameData';
@@ -351,6 +352,7 @@ export function WeekendManagerView({
 
     const rivalBoxSlots = [0, 1, 3, 4, 5, 6, 7, 8, 9];
     let idxCounter = isGTMode ? 1 : 2;
+    const tierAiBoost = getTierAiSkillBoost(activeStory.seriesTierIndex);
     RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
       const slotIdx = rivalBoxSlots[tIdx % rivalBoxSlots.length];
       const boxT = 0.22 + (slotIdx / 9) * 0.56;
@@ -367,7 +369,7 @@ export function WeekendManagerView({
           secondaryColor: rt.secondary,
           accentColor: rt.accent,
           number: drv.num,
-          skill: drv.skill + diffMod,
+          skill: drv.skill + diffMod + tierAiBoost,
           pitSlotIndex: slotIdx,
           pitBoxT: boxT,
           inPit: true,
@@ -684,13 +686,14 @@ export function WeekendManagerView({
     const poleSec = Number(((circuit.baseLapSec ?? 82.4) - 1.15).toFixed(3));
     const cmp: TyreCompoundId = isGTD1 ? 'H' : 'S';
 
+    const tierAiBoost = getTierAiSkillBoost(story.seriesTierIndex);
     const aiList = RIVAL_TEAMS_DATA.flatMap((rt) =>
       rt.drivers.map((drv) => ({
         id: drv.id,
         name: drv.name,
         teamName: rt.team,
         teamColor: rt.primary,
-        skill: drv.skill,
+        skill: drv.skill + tierAiBoost,
       }))
     ).sort((a, b) => b.skill - a.skill);
 
