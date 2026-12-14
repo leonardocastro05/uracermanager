@@ -227,6 +227,43 @@ export function RaceTrack3D({
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const built = buildCircuit3DWorld(circuit, maxAniso, { trackSkin });
+
+    // Métricas espaciales reales del circuito para escalar cámaras, niebla, sombras y lluvia proporcionalmente
+    const circuitCenter = new THREE.Vector3();
+    _outroBox.makeEmpty();
+    for (let i = 0; i < 64; i++) {
+      _outroBox.expandByPoint(built.curve.getPointAt(i / 64, _pos));
+    }
+    _outroBox.getCenter(circuitCenter);
+    _outroBox.getSize(_outroSize);
+    const circuitRadius = Math.max(115, Math.hypot(_outroSize.x, _outroSize.z) * 0.52);
+    const trackLength = Math.max(400, built.curve.getLength());
+    const lengthScale = THREE.MathUtils.clamp(trackLength / 780, 1.35, 2.65);
+    const radiusScale = THREE.MathUtils.clamp(circuitRadius / 160, 1.35, 2.55);
+    const widthScale = built.trackHalfWidth / 2.7;
+    const trackCamScale = THREE.MathUtils.clamp(
+      radiusScale * 0.45 + lengthScale * 0.30 + widthScale * 0.25,
+      1.45,
+      2.45
+    );
+
+    const satOffsetX = 20 * trackCamScale;
+    const satOffsetY = 42 * trackCamScale;
+    const satOffsetZ = 34 * trackCamScale;
+    const duoFrameDist = 50 * trackCamScale;
+
+    const chaseBack = 8.4 + built.trackHalfWidth * 0.72 + trackCamScale * 0.85;
+    const chaseHeight = 3.1 + built.trackHalfWidth * 0.52 + trackCamScale * 0.55;
+    const chaseLookAhead = 10 + trackCamScale * 5.2;
+
+    const heliRadius = 26 * trackCamScale;
+    const heliHeight = 19 * trackCamScale;
+
+    const fogDistScale = THREE.MathUtils.clamp(210 / circuitRadius, 0.48, 1.0);
+    const rainSpread = 170 * Math.max(1, trackCamScale * 0.72);
+    const rainCeiling = Math.max(48, satOffsetY * 0.85);
+    const splashSpread = 105 * Math.max(1, trackCamScale * 0.72);
+
     const baseSkyColor = flashbackMode
       ? new THREE.Color(0xd66a22)
       : built.skyColor.clone();
@@ -240,10 +277,9 @@ export function RaceTrack3D({
     const nightEnduranceColor = new THREE.Color(flashbackMode ? 0x5c230e : 0x050814);
     const activeSky = baseSkyColor.clone();
     scene.background = activeSky;
-    const fog = new THREE.FogExp2(
-      activeSky.getHex(),
-      flashbackMode ? 0.0024 : built.isNight ? 0.0026 : 0.0017
-    );
+    const baseFogDensity =
+      (flashbackMode ? 0.0012 : built.isNight ? 0.0013 : 0.00085) * fogDistScale;
+    const fog = new THREE.FogExp2(activeSky.getHex(), baseFogDensity);
     scene.fog = fog;
     scene.add(built.worldGroup);
 
@@ -259,13 +295,13 @@ export function RaceTrack3D({
       flashbackMode ? 0xffab52 : built.isNight ? 0xcbd5e1 : 0xfff5e4,
       flashbackMode ? 1.7 : built.isNight ? 1.25 : 1.55
     );
-    sun.position.set(85, flashbackMode ? 78 : 115, 65);
+    sun.position.set(165, flashbackMode ? 135 : 195, 130);
     if (!isSoftwareGl) {
       sun.castShadow = true;
       sun.shadow.mapSize.set(1024, 1024);
-      sun.shadow.camera.near = 10;
-      sun.shadow.camera.far = 320;
-      const d = 145;
+      sun.shadow.camera.near = 15;
+      sun.shadow.camera.far = Math.max(720, circuitRadius * 2.4);
+      const d = Math.min(420, Math.max(290, circuitRadius * 1.02));
       sun.shadow.camera.left = -d;
       sun.shadow.camera.right = d;
       sun.shadow.camera.top = d;
@@ -279,20 +315,20 @@ export function RaceTrack3D({
       flashbackMode ? 0xff701f : trackSkin === 'galactic' ? 0xc084fc : 0x00dce3,
       flashbackMode ? 0.78 : 0.55
     );
-    rim.position.set(-90, 40, -70);
+    rim.position.set(-190, 70, -160);
     scene.add(rim);
 
     // Sol cálido y halo naranja en el horizonte durante el flashback del prólogo
     if (flashbackMode) {
       const sunOrb = new THREE.Mesh(
-        new THREE.SphereGeometry(24, 24, 16),
+        new THREE.SphereGeometry(42, 24, 16),
         new THREE.MeshBasicMaterial({ color: 0xffc36b, fog: false })
       );
-      sunOrb.position.set(-165, 64, -185);
+      sunOrb.position.set(-340, 128, -390);
       scene.add(sunOrb);
 
       const sunHalo = new THREE.Mesh(
-        new THREE.SphereGeometry(48, 24, 16),
+        new THREE.SphereGeometry(84, 24, 16),
         new THREE.MeshBasicMaterial({
           color: 0xff7b24,
           transparent: true,
@@ -305,13 +341,18 @@ export function RaceTrack3D({
       scene.add(sunHalo);
     }
 
-    const camera = new THREE.PerspectiveCamera(46, viewW / viewH, 0.5, 950);
+    const camera = new THREE.PerspectiveCamera(
+      46,
+      viewW / viewH,
+      0.5,
+      Math.max(2400, circuitRadius * 6.0)
+    );
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI / 2 - 0.06;
-    controls.minDistance = 8;
-    controls.maxDistance = 260;
+    controls.minDistance = Math.max(7, built.trackHalfWidth * 1.9);
+    controls.maxDistance = Math.max(680, circuitRadius * 2.5);
     controls.enabled = false;
 
     // ---------------------------------------------------------
@@ -321,13 +362,13 @@ export function RaceTrack3D({
     rainGroup.visible = false;
     scene.add(rainGroup);
 
-    const RAIN_DROP_COUNT = 440;
+    const RAIN_DROP_COUNT = 520;
     const rainPositions = new Float32Array(RAIN_DROP_COUNT * 6);
     const rainSeeds = new Float32Array(RAIN_DROP_COUNT * 4); // relX, y, relZ, speed
     for (let i = 0; i < RAIN_DROP_COUNT; i++) {
-      const rx = (((i * 73) % 1000) / 1000 - 0.5) * 145;
-      const ry = ((i * 211) % 1000) / 1000 * 44;
-      const rz = (((i * 389) % 1000) / 1000 - 0.5) * 145;
+      const rx = (((i * 73) % 1000) / 1000 - 0.5) * rainSpread;
+      const ry = (((i * 211) % 1000) / 1000) * rainCeiling;
+      const rz = (((i * 389) % 1000) / 1000 - 0.5) * rainSpread;
       const spd = 38 + (i % 7) * 2.8;
       rainSeeds[i * 4] = rx;
       rainSeeds[i * 4 + 1] = ry;
@@ -361,8 +402,8 @@ export function RaceTrack3D({
     splashInst.frustumCulled = false;
     const splashData = new Float32Array(SPLASH_COUNT * 4); // relX, relZ, phase, rate
     for (let i = 0; i < SPLASH_COUNT; i++) {
-      splashData[i * 4] = (((i * 127) % 1000) / 1000 - 0.5) * 120;
-      splashData[i * 4 + 1] = (((i * 313) % 1000) / 1000 - 0.5) * 120;
+      splashData[i * 4] = (((i * 127) % 1000) / 1000 - 0.5) * splashSpread;
+      splashData[i * 4 + 1] = (((i * 313) % 1000) / 1000 - 0.5) * splashSpread;
       splashData[i * 4 + 2] = (i % SPLASH_COUNT) / SPLASH_COUNT;
       splashData[i * 4 + 3] = 2.1 + (i % 5) * 0.35;
     }
@@ -586,18 +627,24 @@ export function RaceTrack3D({
       });
     }
 
-    // Posición inicial de cámara según modo por defecto
+    // Posición inicial de cámara proporcional al trazado según modo por defecto
     const initPt = built.curve.getPointAt(built.startT);
     const initTan = built.curve.getTangentAt(built.startT).normalize();
     if (stateRef.current.camMode === 'satelite') {
-      camera.position.set(initPt.x + 38, initPt.y + 92, initPt.z + 74);
+      camera.position.set(initPt.x + satOffsetX, initPt.y + satOffsetY, initPt.z + satOffsetZ);
+      camera.lookAt(initPt);
+      controls.target.copy(initPt);
+    } else if (stateRef.current.camMode === 'helicoptero') {
+      camera.position.set(initPt.x + heliRadius, initPt.y + heliHeight, initPt.z);
       camera.lookAt(initPt);
       controls.target.copy(initPt);
     } else {
-      camera.position.copy(initPt).addScaledVector(initTan, -18);
-      camera.position.y += 9;
-      camera.lookAt(initPt);
-      controls.target.copy(initPt);
+      camera.position.copy(initPt).addScaledVector(initTan, -chaseBack);
+      camera.position.y += chaseHeight;
+      _look.copy(initPt).addScaledVector(initTan, chaseLookAhead);
+      _look.y += 1.05;
+      camera.lookAt(_look);
+      controls.target.copy(_look);
     }
 
     if (!isSoftwareGl) {
@@ -609,16 +656,6 @@ export function RaceTrack3D({
     let smoothPlayerProgress = stateRef.current.playerProgress;
     let smoothRivalProgress = stateRef.current.rivalProgress;
     let orbitYaw = 0;
-
-    // Centro y radio del trazado para la animación aérea de alejamiento post-meta
-    const circuitCenter = new THREE.Vector3();
-    _outroBox.makeEmpty();
-    for (let i = 0; i < 64; i++) {
-      _outroBox.expandByPoint(built.curve.getPointAt(i / 64, _pos));
-    }
-    _outroBox.getCenter(circuitCenter);
-    _outroBox.getSize(_outroSize);
-    const circuitRadius = Math.max(68, Math.hypot(_outroSize.x, _outroSize.z) * 0.52);
 
     let outroActive = false;
     let outroElapsed = 0;
@@ -634,14 +671,19 @@ export function RaceTrack3D({
       tNorm: number,
       lateralOffset: number,
       wheelSpinRad: number,
-      wheels: THREE.Object3D[]
+      wheels: THREE.Object3D[],
+      lateralVelLead = 0
     ) => {
       const t = ((tNorm % 1) + 1) % 1;
       built.curve.getPointAt(t, _pos);
       built.curve.getTangentAt(t, _tang).normalize();
       _right.crossVectors(_tang, _up).normalize();
       obj.position.copy(_pos).addScaledVector(_right, lateralOffset);
-      _look.copy(obj.position).add(_tang);
+      const clampedLead = Math.max(-2.6, Math.min(2.6, lateralVelLead));
+      _look
+        .copy(obj.position)
+        .addScaledVector(_tang, 9.5)
+        .addScaledVector(_right, clampedLead);
       obj.lookAt(_look);
       for (let i = 0; i < wheels.length; i++) {
         wheels[i].rotation.x += wheelSpinRad;
@@ -770,7 +812,6 @@ export function RaceTrack3D({
       }
       activeSky.lerp(desiredSky, Math.min(1, dt * 2.5));
       fog.color.copy(activeSky);
-      const baseFogDensity = s.flashbackMode ? 0.0024 : built.isNight ? 0.0026 : 0.0017;
       fog.density = THREE.MathUtils.lerp(
         fog.density,
         s.weather === 'lluvia' ? baseFogDensity * 1.55 : baseFogDensity,
@@ -816,7 +857,7 @@ export function RaceTrack3D({
       let p2Input: RaceCar3DInput | undefined;
 
       if (useMulti && multiCars) {
-        const wheelSpinBase = dt * 22;
+        const wheelSpinBase = dt * 26;
         for (let i = 0; i < multiCars.length; i++) {
           const mc = multiCars[i];
           const entry = getOrCreateManagedCar(mc);
@@ -835,7 +876,7 @@ export function RaceTrack3D({
               entry.smoothPitProgress = THREE.MathUtils.lerp(
                 entry.smoothPitProgress,
                 targetPitP,
-                Math.min(1, dt * 11)
+                Math.min(1, dt * 12)
               );
             }
             const pitSpin =
@@ -853,18 +894,21 @@ export function RaceTrack3D({
             );
             entry.smoothProgress = mc.progress;
           } else {
+            let lateralVelLead = 0;
             if (entry.wasInPit) {
               entry.smoothProgress = mc.progress;
               entry.smoothLateral = mc.lateralOffset ?? 0;
               entry.wasInPit = false;
             } else {
               const pDelta = shortestWrapDelta(entry.smoothProgress, mc.progress);
-              entry.smoothProgress = (entry.smoothProgress + pDelta * Math.min(1, dt * 9) + 1) % 1;
+              entry.smoothProgress = (entry.smoothProgress + pDelta * Math.min(1, dt * 12) + 1) % 1;
+              const prevLat = entry.smoothLateral;
               entry.smoothLateral = THREE.MathUtils.lerp(
                 entry.smoothLateral,
                 mc.lateralOffset ?? 0,
-                Math.min(1, dt * 6.5)
+                Math.min(1, dt * 9.5)
               );
+              lateralVelLead = ((entry.smoothLateral - prevLat) / Math.max(0.005, dt)) * 0.28;
             }
             const spin = wheelSpinBase * (mc.drsActive ? 1.28 : 1.0);
             placeCarOnCurve(
@@ -872,7 +916,8 @@ export function RaceTrack3D({
               entry.smoothProgress,
               entry.smoothLateral,
               spin,
-              entry.wheelMeshes
+              entry.wheelMeshes,
+              lateralVelLead
             );
           }
 
@@ -945,19 +990,21 @@ export function RaceTrack3D({
         const dampFactor = 1 - Math.exp(-4.2 * dt);
 
         if (s.camMode === 'satelite') {
+          let duoZoom = 1;
           if (useMulti && p1Entry) {
             if (s.focusDriver === 2 && p2Entry) {
               _satAnchor.copy(p2Entry.container.position);
             } else if (s.focusDriver === 1) {
               _satAnchor.copy(p1Entry.container.position);
             } else if (p2Entry) {
-              // Modo 'ambos': encuadra punto medio si los dos coches van relativamente cerca (<55m)
+              // Modo 'ambos': encuadra punto medio si los dos coches van dentro del radio proporcional
               const dist = p1Entry.container.position.distanceTo(p2Entry.container.position);
-              if (dist <= 58) {
+              if (dist <= duoFrameDist) {
                 _satAnchor
                   .copy(p1Entry.container.position)
                   .add(p2Entry.container.position)
                   .multiplyScalar(0.5);
+                duoZoom = 1 + (dist / duoFrameDist) * 0.25;
               } else {
                 _satAnchor.copy(p1Entry.container.position);
               }
@@ -968,14 +1015,18 @@ export function RaceTrack3D({
             built.curve.getPointAt(smoothPlayerProgress, _satAnchor);
           }
 
-          // Cámara aérea satélite elevada (estilo Broadcast / Motorsport Manager)
-          _desiredCamPos.set(_satAnchor.x + 38, _satAnchor.y + 92, _satAnchor.z + 74);
+          // Cámara aérea satélite con altura y distancia proporcionales al circuito
+          _desiredCamPos.set(
+            _satAnchor.x + satOffsetX * duoZoom,
+            _satAnchor.y + satOffsetY * duoZoom,
+            _satAnchor.z + satOffsetZ * duoZoom
+          );
           _desiredTarget.copy(_satAnchor);
           camera.position.lerp(_desiredCamPos, Math.min(1, dampFactor * 0.85));
           controls.target.lerp(_desiredTarget, dampFactor);
           camera.lookAt(controls.target);
         } else {
-          // Cámaras de seguimiento por piloto o helicóptero
+          // Cámaras de seguimiento por piloto o helicóptero proporcionales al trazado
           const followCar =
             useMulti && s.camMode === 'seguir2' && p2Entry
               ? p2Entry
@@ -993,18 +1044,19 @@ export function RaceTrack3D({
           }
 
           if (s.camMode === 'seguir' || s.camMode === 'seguir2') {
-            _desiredCamPos.copy(_pos).addScaledVector(_tang, -11.5);
-            _desiredCamPos.y += 4.6;
-            _desiredTarget.copy(_pos).addScaledVector(_tang, 10);
-            _desiredTarget.y += 1.1;
+            _desiredCamPos.copy(_pos).addScaledVector(_tang, -chaseBack);
+            _desiredCamPos.y += chaseHeight;
+            _desiredTarget.copy(_pos).addScaledVector(_tang, chaseLookAhead);
+            _desiredTarget.y += 1.05;
           } else {
             orbitYaw += dt * 0.28;
             _desiredCamPos.set(
-              _pos.x + Math.cos(orbitYaw) * 32,
-              _pos.y + 24,
-              _pos.z + Math.sin(orbitYaw) * 32
+              _pos.x + Math.cos(orbitYaw) * heliRadius,
+              _pos.y + heliHeight,
+              _pos.z + Math.sin(orbitYaw) * heliRadius
             );
             _desiredTarget.copy(_pos);
+            _desiredTarget.y += 1.4;
           }
 
           camera.position.lerp(_desiredCamPos, dampFactor);
@@ -1023,7 +1075,7 @@ export function RaceTrack3D({
           const base = i * 4;
           let ry = rainSeeds[base + 1] - rainSeeds[base + 3] * dt;
           if (ry < 0) {
-            ry += 44;
+            ry += rainCeiling;
           }
           rainSeeds[base + 1] = ry;
           const x = cx + rainSeeds[base];
@@ -1043,8 +1095,10 @@ export function RaceTrack3D({
           let phase = splashData[base + 2] + splashData[base + 3] * dt;
           if (phase >= 1) {
             phase -= 1;
-            splashData[base] = (((i * 97 + Math.floor(elapsed * 43)) % 1000) / 1000 - 0.5) * 120;
-            splashData[base + 1] = (((i * 193 + Math.floor(elapsed * 71)) % 1000) / 1000 - 0.5) * 120;
+            splashData[base] =
+              (((i * 97 + Math.floor(elapsed * 43)) % 1000) / 1000 - 0.5) * splashSpread;
+            splashData[base + 1] =
+              (((i * 193 + Math.floor(elapsed * 71)) % 1000) / 1000 - 0.5) * splashSpread;
           }
           splashData[base + 2] = phase;
           const sc = (0.35 + phase * 1.45) * (1 - phase * 0.65);

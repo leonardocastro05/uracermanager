@@ -17,7 +17,12 @@ import {
   useGame,
 } from '../context/GameContext';
 import { CarSetup, PracticeSessionReport, SessionTimesheetRow, TyreCompoundId } from '../types';
-import { computePitLaneAnchor } from '../utils/racePhysics';
+import {
+  buildCircuitCurvatureProfile,
+  computePitLaneAnchor,
+  getCircuitLateralLimit,
+  sampleTrackCurvature,
+} from '../utils/racePhysics';
 import { BroadcastGridBoard } from './BroadcastGridBoard';
 import { CircuitTrack2D } from './CircuitTrack2D';
 import { LiveRaceView } from './LiveRaceView';
@@ -244,6 +249,15 @@ export function WeekendManagerView({
       circuit
         ? computePitLaneAnchor(circuit.svg.trackPath, circuit.svg.pitPath)
         : { entryTrackT: 0.86, exitTrackT: 0.04, trackSpan: 0.18 },
+    [circuit]
+  );
+
+  const qualyCurvatureProfile = useMemo(
+    () => (circuit ? buildCircuitCurvatureProfile(circuit.svg.trackPath) : null),
+    [circuit]
+  );
+  const qualyLateralLimit = useMemo(
+    () => (circuit ? getCircuitLateralLimit(circuit.id, circuit.characteristics) : 3.4),
     [circuit]
   );
 
@@ -504,11 +518,38 @@ export function WeekendManagerView({
           return nextCar;
         }
 
-        // En pista dando vueltas continuas
+        // En pista dando vueltas continuas siguiendo trazada real y frenadas en curva
+        const curv = qualyCurvatureProfile
+          ? sampleTrackCurvature(qualyCurvatureProfile, nextCar.progress)
+          : null;
         const skillFactor = (nextCar.skill - 75) * 0.0022;
-        const lapRate = (0.044 + skillFactor * 0.12) * dtSim;
+        const paceMod = curv ? curv.paceSpeedMult : 1.0;
+        const lapRate = (0.044 + skillFactor * 0.12) * paceMod * dtSim;
         const prevProg = nextCar.progress;
         const rawNextProg = prevProg + lapRate;
+
+        if (curv) {
+          let desiredQualyLat = curv.racingLineNorm * qualyLateralLimit;
+          // Apartarse suavemente si un rival rápido se acerca o va en vuelta de lanzamiento
+          for (let qj = 0; qj < qualyCarsRef.current.length; qj++) {
+            const other = qualyCarsRef.current[qj];
+            if (other.id === nextCar.id || other.inPit) continue;
+            let dWrap = other.progress - nextCar.progress;
+            if (dWrap > 0.5) dWrap -= 1;
+            if (dWrap < -0.5) dWrap += 1;
+            if (Math.abs(dWrap) < 0.008 && Math.abs(desiredQualyLat - other.lateralOffset) < 2.25) {
+              desiredQualyLat += desiredQualyLat >= other.lateralOffset ? 1.25 : -1.25;
+              desiredQualyLat = Math.max(
+                -qualyLateralLimit,
+                Math.min(qualyLateralLimit, desiredQualyLat)
+              );
+              break;
+            }
+          }
+          const qBlend = Math.min(0.65, 1 - Math.exp(-5.0 * dtSim));
+          nextCar.lateralOffset =
+            nextCar.lateralOffset * (1 - qBlend) + desiredQualyLat * qBlend;
+        }
 
         // Comprobar entrada a boxes solicitada
         const entryT = qualyPitAnchor.entryTrackT;
@@ -620,7 +661,7 @@ export function WeekendManagerView({
     }, 50);
 
     return () => window.clearInterval(intervalId);
-  }, [qualyRunning, circuit, qualyPitAnchor]);
+  }, [qualyRunning, circuit, qualyPitAnchor, qualyCurvatureProfile, qualyLateralLimit]);
 
   // Motor de audio procedural activo también en Prácticas y Qualy
   useEffect(() => {
@@ -1440,6 +1481,7 @@ export function WeekendManagerView({
       const qualyCars2D = qualyCarsState.map((c) => ({
         id: `q2d-${c.id}`,
         progress: c.progress,
+        lateralOffset: c.lateralOffset,
         pitProgress: c.inPit ? c.pitProgress : undefined,
         inPit: c.inPit,
         color:
@@ -1557,16 +1599,18 @@ export function WeekendManagerView({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setQualyRunning(false);
-                  setQualyResultOpen(false);
-                }}
-                className="px-2.5 sm:px-3.5 py-2 bg-[#080d1a]/94 border border-outline-variant/45 font-label-caps text-[9px] sm:text-[10px] text-on-surface-variant hover:text-white cursor-pointer"
-              >
-                PADDOCK
-              </button>
+              {!qualyRunning && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQualyRunning(false);
+                    setQualyResultOpen(false);
+                  }}
+                  className="px-2.5 sm:px-3.5 py-2 bg-[#080d1a]/94 border border-outline-variant/45 font-label-caps text-[9px] sm:text-[10px] text-on-surface-variant hover:text-white cursor-pointer"
+                >
+                  PADDOCK
+                </button>
+              )}
             </div>
           </div>
 

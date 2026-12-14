@@ -15,6 +15,57 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.9',
+    date: '14 Dic 2026',
+    title: 'Cámaras 3D Proporcionales al Tamaño de Pista',
+    summary:
+      'Calibración dinámica de la altura, distancia y encuadre de todas las cámaras 3D para adaptarse proporcionalmente a la nueva escala de los circuitos.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Las vistas Satélite, Helicóptero, Seguir Piloto y Cámara Libre ajustan automáticamente su altura, retroceso y horizonte según el largo, radio y anchura real de cada circuito.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'El modo Satélite para dos pilotos amplía dinámicamente el encuadre cuando ambos coches ruedan cerca, manteniendo claras las trazadas y duelos 2-3 wide sin recortes de niebla.',
+      },
+    ],
+  },
+  {
+    version: 'v0.9.8',
+    date: '14 Dic 2026',
+    title: 'Circuitos Ampliados, Trazadas Reales y Wheel-to-Wheel Auténtico',
+    summary:
+      'Rediseño profundo de la escala de los circuitos y del motor de físicas en pista para ofrecer duelos reales rueda a rueda, trazadas clásicas y tráfico realista.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'Circuitos 2,4× más largos y grandes en 3D con anchura calibrada para 2–3 coches máximo en paralelo (y 2 coches máximo en trazados urbanos estrechos).',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Trazada real automática en carrera y clasificación: los coches se abren al exterior en frenada, atacan el vértice interior y salen al piano exterior girando el morro de forma natural.',
+      },
+      {
+        category: 'BALANCE',
+        text: 'Adelantamientos basados en huecos reales: solo es posible pasar si se abre un espacio lateral; si el rival defiende y cierra la puerta, el perseguidor queda bloqueado sufriendo atrás en aire sucio y con mayor desgaste de gomas.',
+      },
+    ],
+  },
+  {
+    version: 'v0.9.7',
+    date: '14 Dic 2026',
+    title: 'Bloqueo de Salida al Paddock en Clasificación y Carrera',
+    summary:
+      'Para garantizar una competición justa sin reinicios de sesión, ya no es posible regresar al Paddock una vez comienzan la clasificación o la carrera.',
+    changes: [
+      {
+        category: 'BALANCE',
+        text: 'Eliminado el botón PADDOCK durante la clasificación en vivo y en la barra de control de carrera tras apagar el semáforo, evitando reiniciar la sesión ante un mal resultado.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.6',
     date: '14 Dic 2026',
     title: 'Nuevo Sonido de Motor en Monoplazas y Open Wheel F3',

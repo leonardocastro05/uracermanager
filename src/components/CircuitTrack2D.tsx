@@ -4,6 +4,7 @@ import { CircuitSpec } from '../types';
 export interface TrackCarMarker {
   id: string;
   progress: number; // 0..1 along circuit path
+  lateralOffset?: number;
   pitProgress?: number; // 0..1 along pit lane path
   color: string;
   label?: string;
@@ -69,7 +70,12 @@ export function CircuitTrack2D({
 
   const { svg } = circuit;
 
-  const getPoint = (progress: number, inPit?: boolean, pitProgress?: number) => {
+  const getPoint = (
+    progress: number,
+    inPit?: boolean,
+    pitProgress?: number,
+    lateralOffset?: number
+  ) => {
     if (inPit && sampledPitPoints.length > 0) {
       const pNorm = Math.max(0, Math.min(1, pitProgress ?? 0.5));
       const idx = Math.min(
@@ -81,9 +87,23 @@ export function CircuitTrack2D({
     if (sampledPoints.length === 0) {
       return { x: svg.startLine.x1, y: svg.startLine.y1 };
     }
+    const n = sampledPoints.length;
     const norm = ((progress % 1) + 1) % 1;
-    const idx = Math.floor(norm * sampledPoints.length) % sampledPoints.length;
-    return sampledPoints[idx];
+    const idx = Math.floor(norm * n) % n;
+    const base = sampledPoints[idx];
+    if (!lateralOffset || Math.abs(lateralOffset) < 0.05) {
+      return base;
+    }
+    const prev = sampledPoints[(idx - 1 + n) % n];
+    const next = sampledPoints[(idx + 1) % n];
+    const tx = next.x - prev.x;
+    const ty = next.y - prev.y;
+    const tLen = Math.hypot(tx, ty) || 1;
+    // Normal derecha coherente con el mundo 3D: (-ty, tx)
+    const nx = -ty / tLen;
+    const ny = tx / tLen;
+    const svgShift = Math.max(-8.5, Math.min(8.5, lateralOffset * 1.9));
+    return { x: base.x + nx * svgShift, y: base.y + ny * svgShift };
   };
 
   // Dibujar primero rivales y encima los pilotos del jugador
@@ -308,7 +328,7 @@ export function CircuitTrack2D({
       {/* Coches animados siguiendo la longitud real del trazado */}
       {sampledPoints.length > 0 &&
         sortedCars.map((car) => {
-          const pt = getPoint(car.progress, car.inPit, car.pitProgress);
+          const pt = getPoint(car.progress, car.inPit, car.pitProgress, car.lateralOffset);
           const r = car.radius ?? (car.isPlayer ? 9.5 : 6.5);
           return (
             <g key={car.id}>

@@ -30,6 +30,7 @@ import {
   computeDrsZoneRange,
   computePitLaneAnchor,
   didCrossTrackProgress,
+  getCircuitLateralLimit,
   isProgressInDrsZone,
   resolveWheelToWheelStep,
   sampleTrackCurvature,
@@ -635,6 +636,10 @@ export function LiveRaceView({
     () => buildCircuitCurvatureProfile(circuit.svg.trackPath),
     [circuit.svg.trackPath]
   );
+  const trackLateralLimit = useMemo(
+    () => getCircuitLateralLimit(circuit.id, circuit.characteristics),
+    [circuit.id, circuit.characteristics]
+  );
   const pitAnchor = useMemo(
     () => computePitLaneAnchor(circuit.svg.trackPath, circuit.svg.pitPath),
     [circuit.svg.trackPath, circuit.svg.pitPath]
@@ -1044,7 +1049,8 @@ export function LiveRaceView({
           curvatureProfile,
           activeDiscipline,
           baseLapRate,
-          dtSim
+          dtSim,
+          trackLateralLimit
         );
 
         for (let i = 0; i < next.length; i++) {
@@ -1186,11 +1192,13 @@ export function LiveRaceView({
           const wetSurfaceWearMult =
             car.compound === 'W' ? (isRainingNow ? 0.72 : 1.65) : 1.0;
           const cliffWearMult = getTyreCliffEffects(car.compound, car.tyreWear).wearMultiplier;
+          const dirtyAirWearMult = w2w?.inDirtyAir ? 1.16 : 1.0;
           const wearFactor =
             (car.paceMode === 'empujar' ? 1.32 : car.paceMode === 'conservar' ? 0.72 : 1.0) *
             discWearMult *
             wetSurfaceWearMult *
             cliffWearMult *
+            dirtyAirWearMult *
             (car.driverIndex ? tyreWearMitigation : 1.0);
           car.tyreWear = Math.max(8, car.tyreWear - lapInc * compMeta.wearPerLap * wearFactor);
 
@@ -1247,7 +1255,9 @@ export function LiveRaceView({
           car.condition = Math.max(25, car.condition - staminaLoss);
 
           if (w2w) {
-            car.lateralOffset = car.lateralOffset * 0.76 + w2w.targetLateralOffset * 0.24;
+            const latBlend = Math.min(0.68, 1 - Math.exp(-5.4 * dtSim));
+            car.lateralOffset =
+              car.lateralOffset * (1 - latBlend) + w2w.targetLateralOffset * latBlend;
           }
 
           // Cruce real de la entrada del pitlane en el trazado actual
@@ -1532,6 +1542,7 @@ export function LiveRaceView({
       cars.map((c) => ({
         id: c.id,
         progress: ((c.totalDist % 1) + 1) % 1,
+        lateralOffset: c.lateralOffset,
         pitProgress: c.pitProgress,
         color: c.dnf
           ? '#ef4444'
@@ -3221,17 +3232,6 @@ export function LiveRaceView({
             </button>
           ))}
         </div>
-
-        {onExitPaddock && (
-          <button
-            type="button"
-            onClick={onExitPaddock}
-            className="px-2.5 h-9 sm:h-8 border border-outline-variant/40 text-on-surface-variant hover:text-white font-label-caps text-[9px] cursor-pointer whitespace-nowrap"
-            title="Volver al paddock en la tablet"
-          >
-            PADDOCK
-          </button>
-        )}
       </div>
 
       {/* Torre de tiempos móvil desplegable */}
