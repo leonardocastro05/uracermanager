@@ -351,14 +351,29 @@ export async function connectDatabase(): Promise<void> {
     throw new Error('MONGODB_URI must be configured before starting the server.');
   }
 
-  try {
-    useSqliteFallback = false;
-    client = new MongoClient(uri, {
-      serverSelectionTimeoutMS: 7000,
-      connectTimeoutMS: 7000,
+  let activeClient: MongoClient | null = null;
+  let timedOut = false;
+
+  const connectMongo = async (): Promise<void> => {
+    const timeoutMs = allowLocalFallback ? 2000 : 10000;
+    const mongoClient = new MongoClient(uri, {
+      serverSelectionTimeoutMS: timeoutMs,
+      connectTimeoutMS: timeoutMs,
     });
-    await client.connect();
-    db = client.db(process.env.MONGODB_DB_NAME?.trim() || 'uracermanager');
+    activeClient = mongoClient;
+    mongoClient.on('error', () => {
+      // Prevent unhandled 'error' events during background topology/TLS failures
+    });
+
+    await mongoClient.connect();
+    if (timedOut) {
+      await mongoClient.close().catch(() => {});
+      return;
+    }
+
+    client = mongoClient;
+    useSqliteFallback = false;
+    db = mongoClient.db(process.env.MONGODB_DB_NAME?.trim() || 'uracermanager');
     users = db.collection<UserDocument>('users');
     gameSaves = db.collection<GameSaveDocument>('game_saves');
     publicLeagues = db.collection<LeagueDocument>('public_leagues');
@@ -381,11 +396,35 @@ export async function connectDatabase(): Promise<void> {
 
     await migrateLegacySqlite();
     await seedInitialSharedWorld();
-  } catch (err) {
-    if (client) {
-      await client.close().catch(() => {});
-      client = null;
+  };
+
+  try {
+    if (allowLocalFallback) {
+      let timerId: ReturnType<typeof setTimeout> | undefined;
+      const attempt = connectMongo().catch((err) => {
+        if (timedOut) return;
+        throw err;
+      });
+      await Promise.race([
+        attempt,
+        new Promise<never>((_, reject) => {
+          timerId = setTimeout(() => {
+            timedOut = true;
+            reject(new Error('MongoDB connection timed out in local preview'));
+          }, 2800);
+        }),
+      ]).finally(() => {
+        if (timerId) clearTimeout(timerId);
+      });
+    } else {
+      await connectMongo();
     }
+  } catch (err) {
+    timedOut = true;
+    if (activeClient) {
+      await (activeClient as MongoClient).close().catch(() => {});
+    }
+    client = null;
     const msg = err instanceof Error ? err.message : String(err);
     if (/alert number 80|tlsv1 alert|SSL routines/i.test(msg)) {
       console.warn(

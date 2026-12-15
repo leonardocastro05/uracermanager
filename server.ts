@@ -221,7 +221,16 @@ function sanitizeLivery(raw: unknown, fallback = DEFAULT_ONLINE_LIVERY) {
 }
 
 async function startServer() {
-  await connectDatabase();
+  const useProdStatic = IS_PROD && fs.existsSync(path.resolve(process.cwd(), 'dist'));
+  const [, viteDevServer] = await Promise.all([
+    connectDatabase(),
+    useProdStatic
+      ? Promise.resolve(null)
+      : createViteServer({
+          server: { middlewareMode: true },
+          appType: 'spa',
+        }),
+  ]);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -1237,22 +1246,18 @@ async function startServer() {
   // -------------------------------------------------------------------------
   // VITE DEV MIDDLEWARE OR PRODUCTION STATIC DIST
   // -------------------------------------------------------------------------
-  if (IS_PROD && fs.existsSync(path.resolve(process.cwd(), 'dist'))) {
+  if (useProdStatic) {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
-  } else {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
+  } else if (viteDevServer) {
+    app.use(viteDevServer.middlewares);
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    // Server listening cleanly on port 3000
+    console.log(`[Server] Listening on http://0.0.0.0:${PORT}`);
   });
 }
 
