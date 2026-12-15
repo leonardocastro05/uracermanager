@@ -59,13 +59,13 @@ export const DISCIPLINES_CONFIG: Record<
     subtitle: 'TURISMOS · GT4 · GT3 · GT2',
     image: ASSETS.loadingBg,
     description:
-      'Competiciones de carrocería cerrada con equilibrio BoP, duelos cuerpo a cuerpo constantes y mayor exigencia en frenos y chasis.',
-    highlightNote: 'Progresión completa por 4 divisiones: Turismos -> GT4 -> GT3 -> GT2 Pro.',
+      'Competiciones de carrocería cerrada con 1 coche compartido por 2 pilotos, duelos cuerpo a cuerpo constantes y tráfico multiclase junto a Hypercars desde GT3.',
+    highlightNote: 'Progresión por 4 divisiones: Turismos -> GT4 -> GT3 (Multiclase 40 coches) -> GT2 Pro.',
     tiers: [
       { name: 'Copa Nacional Turismos', badge: 'TIER 1 · BASE', lapMultiplier: 1.0, prizeMultiplier: 0.88 },
       { name: 'Campeonato GT4 Europeo', badge: 'TIER 2 · GT4', lapMultiplier: 1.38, prizeMultiplier: 1.15 },
-      { name: 'GT3 World Challenge', badge: 'TIER 3 · GT3', lapMultiplier: 1.92, prizeMultiplier: 1.45 },
-      { name: 'Super GT2 Championship', badge: 'TIER 4 · ÉLITE GT', lapMultiplier: 2.65, prizeMultiplier: 1.8 },
+      { name: 'GT3 World Challenge', badge: 'TIER 3 · GT3 MULTICLASE', lapMultiplier: 1.92, prizeMultiplier: 1.45 },
+      { name: 'Super GT2 Championship', badge: 'TIER 4 · ÉLITE GT MULTICLASE', lapMultiplier: 2.65, prizeMultiplier: 1.8 },
     ],
   },
   resistencia: {
@@ -74,12 +74,12 @@ export const DISCIPLINES_CONFIG: Record<
     subtitle: 'LMP3 · LMP2 · HYPERCAR 24H',
     image: ASSETS.onlineCardBg,
     description:
-      'Carreras de larga distancia donde la fiabilidad mecánica, el ahorro energético y las paradas estratégicas deciden la victoria.',
-    highlightNote: 'Carreras de resistencia que escalan exponencialmente de distancia en categorías superiores.',
+      'Carreras por tiempo (10–15 min) con 3 pilotos compartiendo un mismo prototipo. Todos deben salir a pista obligatoriamente, gestionando salud (mín. 20%) y repostajes discretos.',
+    highlightNote: 'Calendarios de 6, 8 y 10 circuitos amplios. En Hypercar 24H: parrilla multiclase de 40 coches (HYP + GT).',
     tiers: [
-      { name: 'Copa Endurance LMP3', badge: 'TIER 1 · BASE', lapMultiplier: 1.18, prizeMultiplier: 1.05 },
-      { name: 'World Endurance LMP2', badge: 'TIER 2 · LMP2', lapMultiplier: 1.68, prizeMultiplier: 1.45 },
-      { name: 'Hypercar 24H World Series', badge: 'TIER 3 · ÉLITE 24H', lapMultiplier: 2.42, prizeMultiplier: 2.0 },
+      { name: 'Copa Endurance LMP3', badge: 'TIER 1 · 6 CITAS · 10 MIN', lapMultiplier: 1.18, prizeMultiplier: 1.1 },
+      { name: 'World Endurance LMP2', badge: 'TIER 2 · 8 CITAS · 12 MIN', lapMultiplier: 1.68, prizeMultiplier: 1.55 },
+      { name: 'Hypercar 24H World Series', badge: 'TIER 3 · 10 CITAS · 15 MIN MULTICLASE', lapMultiplier: 2.42, prizeMultiplier: 2.15 },
     ],
   },
 };
@@ -994,6 +994,243 @@ export const RIVAL_TEAMS_DATA: {
   },
 ];
 
+// Décima escudería rival para completar parrillas multiclase de 20 coches en la categoría del jugador (1 + 19 IA)
+export const EXTRA_CLASS_RIVAL_TEAM: {
+  team: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  drivers: { id: string; name: string; short: string; num: string; skill: number }[];
+} = {
+  team: 'Iberia Motorsport',
+  primary: '#f97316',
+  secondary: '#18181b',
+  accent: '#fde047',
+  drivers: [
+    { id: 'ai-iberia-1', name: 'A. Soler', short: 'Soler', num: '37', skill: 74 },
+  ],
+};
+
+// 20 Prototipos Hypercar para carreras multiclase cuando el jugador compite en GT3 / GT2
+export const MULTICLASS_HYP_TEAMS: {
+  team: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  drivers: { id: string; name: string; short: string; num: string; skill: number }[];
+}[] = [
+  {
+    team: 'Toyota Gazoo Proto',
+    primary: '#dc2626',
+    secondary: '#111827',
+    accent: '#f8fafc',
+    drivers: [
+      { id: 'mc-hyp-1', name: 'K. Nakajima', short: 'Nakajima', num: '7', skill: 92 },
+      { id: 'mc-hyp-2', name: 'B. Hartley', short: 'Hartley', num: '8', skill: 90 },
+    ],
+  },
+  {
+    team: 'Maranelo AF Corse',
+    primary: '#b91c1c',
+    secondary: '#1c1917',
+    accent: '#facc15',
+    drivers: [
+      { id: 'mc-hyp-3', name: 'A. Pier Guidi', short: 'Pier Guidi', num: '51', skill: 91 },
+      { id: 'mc-hyp-4', name: 'A. Fuoco', short: 'Fuoco', num: '50', skill: 89 },
+    ],
+  },
+  {
+    team: 'Stuttgart Penske',
+    primary: '#f1f5f9',
+    secondary: '#991b1b',
+    accent: '#111827',
+    drivers: [
+      { id: 'mc-hyp-5', name: 'K. Estre', short: 'Estre', num: '5', skill: 90 },
+      { id: 'mc-hyp-6', name: 'L. Vanthoor', short: 'Vanthoor', num: '6', skill: 88 },
+    ],
+  },
+  {
+    team: 'Detroit V-Series',
+    primary: '#eab308',
+    secondary: '#0f172a',
+    accent: '#38bdf8',
+    drivers: [
+      { id: 'mc-hyp-7', name: 'E. Bamber', short: 'Bamber', num: '2', skill: 87 },
+      { id: 'mc-hyp-8', name: 'S. Bourdais', short: 'Bourdais', num: '3', skill: 86 },
+    ],
+  },
+  {
+    team: 'Alpine Endurance',
+    primary: '#2563eb',
+    secondary: '#0f172a',
+    accent: '#f43f5e',
+    drivers: [
+      { id: 'mc-hyp-9', name: 'C. Milesi', short: 'Milesi', num: '35', skill: 85 },
+      { id: 'mc-hyp-10', name: 'M. Schumacher', short: 'Schumacher', num: '36', skill: 84 },
+    ],
+  },
+  {
+    team: 'Munich M Hybrid',
+    primary: '#1d4ed8',
+    secondary: '#f8fafc',
+    accent: '#ef4444',
+    drivers: [
+      { id: 'mc-hyp-11', name: 'D. Vanthoor', short: 'D. Vanthoor', num: '15', skill: 85 },
+      { id: 'mc-hyp-12', name: 'R. Rast', short: 'Rast', num: '20', skill: 84 },
+    ],
+  },
+  {
+    team: 'Lion TotalEnergies',
+    primary: '#475569',
+    secondary: '#1e293b',
+    accent: '#a3e635',
+    drivers: [
+      { id: 'mc-hyp-13', name: 'J. Vergne', short: 'Vergne', num: '93', skill: 83 },
+      { id: 'mc-hyp-14', name: 'M. Jensen', short: 'Jensen', num: '94', skill: 82 },
+    ],
+  },
+  {
+    team: 'Silverstone Valkyrie',
+    primary: '#059669',
+    secondary: '#064e3b',
+    accent: '#d9f99d',
+    drivers: [
+      { id: 'mc-hyp-15', name: 'H. Tincknell', short: 'Tincknell', num: '007', skill: 82 },
+      { id: 'mc-hyp-16', name: 'M. Sorensen', short: 'Sorensen', num: '009', skill: 80 },
+    ],
+  },
+  {
+    team: 'Sant Agata Iron',
+    primary: '#65a30d',
+    secondary: '#111827',
+    accent: '#facc15',
+    drivers: [
+      { id: 'mc-hyp-17', name: 'M. Bortolotti', short: 'Bortolotti', num: '63', skill: 81 },
+      { id: 'mc-hyp-18', name: 'E. Mortara', short: 'Mortara', num: '19', skill: 79 },
+    ],
+  },
+  {
+    team: 'Jota Hertz Gold',
+    primary: '#d97706',
+    secondary: '#18181b',
+    accent: '#fef08a',
+    drivers: [
+      { id: 'mc-hyp-19', name: 'W. Stevens', short: 'Stevens', num: '12', skill: 83 },
+      { id: 'mc-hyp-20', name: 'N. Nato', short: 'Nato', num: '38', skill: 80 },
+    ],
+  },
+];
+
+// 20 coches GT3 para carreras multiclase cuando el jugador compite en Hypercar 24H
+export const MULTICLASS_GT_TEAMS: {
+  team: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  drivers: { id: string; name: string; short: string; num: string; skill: number }[];
+}[] = [
+  {
+    team: 'Manthey PureRxcing',
+    primary: '#eab308',
+    secondary: '#18181b',
+    accent: '#22c55e',
+    drivers: [
+      { id: 'mc-gt-1', name: 'K. Bachler', short: 'Bachler', num: '92', skill: 88 },
+      { id: 'mc-gt-2', name: 'R. Lietz', short: 'Lietz', num: '91', skill: 87 },
+    ],
+  },
+  {
+    team: 'WRT M4 GT3',
+    primary: '#2563eb',
+    secondary: '#0f172a',
+    accent: '#38bdf8',
+    drivers: [
+      { id: 'mc-gt-3', name: 'V. Rossi', short: 'Rossi', num: '46', skill: 86 },
+      { id: 'mc-gt-4', name: 'A. Farfus', short: 'Farfus', num: '31', skill: 87 },
+    ],
+  },
+  {
+    team: 'Vista GT Red',
+    primary: '#dc2626',
+    secondary: '#1e293b',
+    accent: '#facc15',
+    drivers: [
+      { id: 'mc-gt-5', name: 'D. Rigon', short: 'Rigon', num: '54', skill: 86 },
+      { id: 'mc-gt-6', name: 'A. Rovera', short: 'Rovera', num: '55', skill: 85 },
+    ],
+  },
+  {
+    team: 'Iron Dames Pink',
+    primary: '#ec4899',
+    secondary: '#1e1b4b',
+    accent: '#f8fafc',
+    drivers: [
+      { id: 'mc-gt-7', name: 'S. Bovy', short: 'Bovy', num: '85', skill: 84 },
+      { id: 'mc-gt-8', name: 'M. Gatting', short: 'Gatting', num: '83', skill: 83 },
+    ],
+  },
+  {
+    team: 'United Orange GT',
+    primary: '#f97316',
+    secondary: '#0f172a',
+    accent: '#00f7ff',
+    drivers: [
+      { id: 'mc-gt-9', name: 'N. Pino', short: 'Pino', num: '95', skill: 84 },
+      { id: 'mc-gt-10', name: 'G. Saucy', short: 'Saucy', num: '59', skill: 83 },
+    ],
+  },
+  {
+    team: 'Heart of Racing',
+    primary: '#0284c7',
+    secondary: '#111827',
+    accent: '#22d3ee',
+    drivers: [
+      { id: 'mc-gt-11', name: 'D. Mancinelli', short: 'Mancinelli', num: '27', skill: 82 },
+      { id: 'mc-gt-12', name: 'A. Riberas', short: 'Riberas', num: '23', skill: 84 },
+    ],
+  },
+  {
+    team: 'TF Sport Corvette',
+    primary: '#facc15',
+    secondary: '#171717',
+    accent: '#ef4444',
+    drivers: [
+      { id: 'mc-gt-13', name: 'C. Eastwood', short: 'Eastwood', num: '81', skill: 83 },
+      { id: 'mc-gt-14', name: 'D. Juncadella', short: 'Juncadella', num: '82', skill: 85 },
+    ],
+  },
+  {
+    team: 'Akkodis ASP Lexus',
+    primary: '#14b8a6',
+    secondary: '#0f172a',
+    accent: '#fde047',
+    drivers: [
+      { id: 'mc-gt-15', name: 'K. van der Linde', short: 'van der Linde', num: '78', skill: 85 },
+      { id: 'mc-gt-16', name: 'J. Hawksworth', short: 'Hawksworth', num: '87', skill: 82 },
+    ],
+  },
+  {
+    team: 'Proton Mustang GT',
+    primary: '#3b82f6',
+    secondary: '#1e293b',
+    accent: '#f8fafc',
+    drivers: [
+      { id: 'mc-gt-17', name: 'B. Barker', short: 'Barker', num: '77', skill: 81 },
+      { id: 'mc-gt-18', name: 'D. Olsen', short: 'Olsen', num: '88', skill: 82 },
+    ],
+  },
+  {
+    team: 'D Station Aston',
+    primary: '#10b981',
+    secondary: '#064e3b',
+    accent: '#f8fafc',
+    drivers: [
+      { id: 'mc-gt-19', name: 'M. Sorensen', short: 'M. Sorensen', num: '777', skill: 80 },
+      { id: 'mc-gt-20', name: 'T. Fujii', short: 'Fujii', num: '778', skill: 78 },
+    ],
+  },
+];
+
 const SPONSOR_BRANDS_BY_TIER = {
   low: [
     'Taller Ibérico Motorsport',
@@ -1100,15 +1337,20 @@ export {
   ALL_COMPOUNDS,
   DEFAULT_TYRE_CLIFF_PCT,
   estimateTyreStintLaps,
+  formatCountdownSec,
   formatLapTimeSec,
   getActualRaceLaps,
   getDisciplineWearMult,
+  getEnduranceRaceDurationSec,
+  getRequiredDriverCount,
   getTierAiSkillBoost,
   getTyreCliffEffects,
   getTyreCliffThreshold,
   getTyreWearMitigation,
   getWeekendTyreAllocation,
   HARD_TYRE_CLIFF_PCT,
+  isMulticlassRace,
+  isSharedCarDiscipline,
   TYRE_COMPOUND_META,
   WEEKEND_TYRE_ALLOCATION,
 } from './tyrePhysics';
@@ -1197,8 +1439,22 @@ export function getDisciplinePostAcceptEmails(discipline: DisciplineId): InboxMe
         id: 'mail-gt-reglamento',
         category: 'ingenieria',
         sender: 'Reglamento Copa Nacional Turismos',
-        subject: 'Normativa División 1: Setup Fijo, 1 Coche / 2 Pilotos y Neumáticos Duros',
-        body: 'Bienvenido a la División 1 de GT & Turismos. Toda la parrilla corre con reglajes homologados fijos y compuestos Duros (H) en seco o Lluvia (W). Tus dos pilotos compartirán un mismo coche: vigila su barra de salud (si baja del 20% el riesgo de accidente se dispara), gestiona los litros de combustible y pulsa al piloto en reposo antes de entrar a boxes cuando quieras relevarlo.',
+        subject: 'Normativa División 1: Setup Fijo, 1 Coche / 2 Pilotos y Salud Mínima 20%',
+        body: 'Bienvenido a la División 1 de GT & Turismos. Toda la parrilla corre con reglajes homologados fijos y compuestos Duros (H) en seco o Lluvia (W). Tus dos pilotos compartirán un mismo coche: vigila su barra de salud (su límite físico mínimo es 20%, perdiendo ritmo al acercarse al límite), gestiona los litros de combustible y releva en boxes cuando corresponda. Además, a partir de GT3 competirás en parrillas multiclase de 40 coches junto a los Hypercars.',
+        timestamp: '2026 · Hoy',
+        read: false,
+      },
+      ...POST_ACCEPT_EMAILS,
+    ];
+  }
+  if (discipline === 'resistencia') {
+    return [
+      {
+        id: 'mail-endurance-reglamento',
+        category: 'ingenieria',
+        sender: 'Comisión Mundial de Resistencia (WEC)',
+        subject: 'Normativa Resistencia: 3 Pilotos Obligatorios, Carreras por Tiempo y Repostaje',
+        body: 'Bienvenido al Mundial de Prototipos y Resistencia. Cada equipo ficha 3 pilotos titulares que comparten 1 prototipo en carreras cronometradas (10 min en LMP3 · 6 citas, 12 min en LMP2 · 8 citas y 15 min en Hypercar 24H · 10 citas, con selector 1X/2X/4X). Es OBLIGATORIO que los 3 pilotos salgan a pista al menos una vez o el equipo será descalificado (DSQ). La salud del piloto no baja del 20% (compartido con GT), podrás repostar 100%, 80%, 60%, 40%, 20% o 0%, y en Hypercar 24H compartirás pista en formato multiclase de 40 coches (20 Hypercars + 20 GT).',
         timestamp: '2026 · Hoy',
         read: false,
       },

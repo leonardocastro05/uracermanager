@@ -995,46 +995,38 @@ const SEASON_PATTERNS: Record<DisciplineId, string[][]> = {
     ],
   ],
   resistencia: [
-    // Nivel más bajo (Resistencia Nacional): máximo 8 carreras (<= 10)
+    // Nivel 1 (Copa Endurance LMP3): 6 carreras largas en circuitos amplios
     [
-      'espana',
-      'portugal_sur',
+      'italia',
+      'belgica',
+      'eeuu_este',
+      'reino_unido',
       'alemania_eifel',
+      'francia_24h',
+    ],
+    // Nivel 2 (World Endurance LMP2): 8 carreras internacionales
+    [
+      'barein',
       'italia',
       'belgica',
       'reino_unido',
       'eeuu_este',
-      'francia_24h',
-    ],
-    // Mundial LMP2: 10 carreras
-    [
-      'barein',
       'alemania_eifel',
-      'italia',
-      'belgica',
-      'eeuu_costa',
-      'eeuu_este',
-      'francia_24h',
-      'reino_unido',
-      'japon',
-      'brasil',
-    ],
-    // Hypercar 24H: 14 carreras
-    [
-      'barein',
       'malasia',
-      'alemania_eifel',
-      'alemania_estadio',
+      'francia_24h',
+    ],
+    // Nivel 3 (Hypercar 24H World Series): 10 carreras multiclase (40 coches HYP + GT)
+    [
+      'barein',
       'italia',
-      'espana',
-      'portugal_sur',
       'belgica',
       'reino_unido',
-      'eeuu_costa',
+      'portugal_sur',
+      'alemania_eifel',
       'eeuu_este',
-      'francia_24h',
+      'malasia',
       'japon',
-      'brasil',
+      'francia_24h',
     ],
   ],
 };

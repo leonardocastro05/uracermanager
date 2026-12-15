@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ASSETS, DISCIPLINES_CONFIG } from '../data/gameData';
+import { ASSETS, DISCIPLINES_CONFIG, getRequiredDriverCount } from '../data/gameData';
 import { isRosterComplete, useGame } from '../context/GameContext';
 import { StoryTab } from '../types';
 import { HQ3DView } from './HQ3DView';
@@ -430,7 +430,7 @@ export function VirtualPC() {
                             {!installed
                               ? 'Se instala al aceptar oferta'
                               : isCalLocked
-                                ? 'Requiere 2 pilotos y 3 técnicos'
+                                ? `Requiere ${getRequiredDriverCount(story.discipline)} pilotos y 3 técnicos`
                                 : app.subtitle}
                           </p>
                         </div>
@@ -603,9 +603,10 @@ export function VirtualPC() {
                 Neumáticos (se abre tras completar 1 temporada y ser Nivel 10 de cuenta).
               </p>
               <p>
-                <strong className="text-primary">Plantilla y Mercado:</strong> Contrata 2 Pilotos y
-                3 Especialistas en el Despacho negociando salario, importancia, bono de objetivos y
-                duración. Al empezar en la división base, las estrellas Élite rechazarán bajar.
+                <strong className="text-primary">Plantilla y Mercado:</strong> Contrata{' '}
+                {getRequiredDriverCount(story.discipline)} Pilotos y 3 Especialistas en el Despacho
+                negociando salario, importancia, bono de objetivos y duración. Al empezar en la
+                división base, las estrellas Élite rechazarán bajar.
               </p>
               <p>
                 <strong className="text-primary">Patrocinadores y Email:</strong> Firma patrocinio

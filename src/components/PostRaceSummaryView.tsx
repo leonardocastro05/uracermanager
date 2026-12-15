@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RaceCompletionSummary } from '../context/GameContext';
+import { isSharedCarDiscipline } from '../data/gameData';
 import { StoryState } from '../types';
 import { BroadcastBoardEntry, BroadcastGridBoard } from './BroadcastGridBoard';
 import { MoralRepMeters } from './MoralRepMeters';
@@ -17,7 +18,8 @@ export function PostRaceSummaryView({
   summary: { p1Pos: number; p2Pos: number } & RaceCompletionSummary;
   onClose: () => void;
 }) {
-  const isGT = story.discipline === 'gt';
+  const isSharedCar = isSharedCarDiscipline(story.discipline);
+  const isGT = isSharedCar;
   const visibleSteps = useMemo<{ id: PostRaceStep; shortLabel: string; label: string }[]>(
     () =>
       isGT
@@ -68,14 +70,21 @@ export function PostRaceSummaryView({
         teamName: row.teamName,
         teamColor: row.teamColor,
         isPlayer: row.isPlayer,
-        metricPrimary: row.dnf
-          ? 'DNF'
-          : row.position === 1
-            ? 'LÍDER'
-            : `+${row.gapSec.toFixed(3)}s`,
-        metricSecondary: row.dnf
-          ? `Abandono · ${row.pitStops}P`
-          : `${row.pointsEarned > 0 ? `+${row.pointsEarned} PTS · ` : ''}${row.pitStops}P`,
+        carClass: row.carClass,
+        metricPrimary: row.dsqReason
+          ? 'DSQ'
+          : row.dnf
+            ? 'DNF'
+            : row.position === 1
+              ? 'LÍDER'
+              : `+${row.gapSec.toFixed(3)}s`,
+        metricSecondary: row.dsqReason
+          ? `${row.dsqReason} · ${row.pitStops}P`
+          : row.dnf
+            ? `Abandono · ${row.pitStops}P`
+            : `${row.classPosition ? `C${row.classPosition} · ` : ''}${
+                row.pointsEarned > 0 ? `+${row.pointsEarned} PTS · ` : ''
+              }${row.pitStops}P`,
         showPortrait: true,
       })),
     [summary.classification]
@@ -227,10 +236,14 @@ export function PostRaceSummaryView({
                 <span>{summary.circuitName}</span>
               </div>
               <h1 className="font-display-lg text-xl sm:text-3xl text-white mt-0.5">
-                {story.discipline === 'gt'
-                  ? summary.classification.some((r) => r.isPlayer && r.dnf)
-                    ? 'ABANDONO (DNF)'
-                    : `P${summary.p1Pos} · GT`
+                {isSharedCar
+                  ? summary.classification.some((r) => r.isPlayer && r.dsqReason)
+                    ? 'DESCALIFICADO (DSQ · RELEVO)'
+                    : summary.classification.some((r) => r.isPlayer && r.dnf)
+                      ? 'ABANDONO (DNF)'
+                      : `P${summary.p1Pos} · ${
+                          story.discipline === 'resistencia' ? 'RESISTENCIA' : 'GT'
+                        }`
                   : `P${summary.p1Pos} · P${summary.p2Pos}`}
               </h1>
             </div>

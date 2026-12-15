@@ -6,17 +6,13 @@ import { ImageWithFallback } from './ImageWithFallback';
 import { MainHeader } from './MainHeader';
 
 export function CategorySelectScreen() {
-  const { account, setView, selectedDiscipline, setSelectedDiscipline, showToast } = useGame();
+  const { setView, selectedDiscipline, setSelectedDiscipline } = useGame();
 
   const categories = (['monoplazas', 'gt', 'resistencia'] as DisciplineId[]).map(
     (id) => DISCIPLINES_CONFIG[id]
   );
 
   const handleSelectDiscipline = (id: DisciplineId) => {
-    if (id === 'resistencia' && !account.isAdmin) {
-      showToast('Modo Resistencia bloqueado al público mientras preparamos sus mejoras.');
-      return;
-    }
     setSelectedDiscipline(id);
     setView('prologue_1986');
   };
@@ -40,27 +36,23 @@ export function CategorySelectScreen() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 min-h-[500px]">
           {categories.map((cat) => {
-            const isLocked = cat.id === 'resistencia' && !account.isAdmin;
-            const isActive = selectedDiscipline === cat.id && !isLocked;
+            const isLocked = false;
+            const isActive = selectedDiscipline === cat.id;
 
             return (
               <section
                 key={cat.id}
                 className={`glass-panel relative overflow-hidden flex flex-col justify-end border transition-all ${
-                  isLocked
-                    ? 'border-secondary-container/45 opacity-90'
-                    : isActive
-                      ? 'border-primary-fixed-dim shadow-[0_0_28px_rgba(245,158,11,0.2)]'
-                      : 'border-outline-variant/45 hover:border-primary-fixed-dim/70'
+                  isActive
+                    ? 'border-primary-fixed-dim shadow-[0_0_28px_rgba(245,158,11,0.2)]'
+                    : 'border-outline-variant/45 hover:border-primary-fixed-dim/70'
                 }`}
               >
                 <div className="absolute inset-0 z-0">
                   <ImageWithFallback
                     src={cat.image}
                     alt={cat.title}
-                    className={`w-full h-full object-cover ${
-                      isLocked ? 'opacity-20 saturate-50' : 'opacity-40'
-                    }`}
+                    className="w-full h-full object-cover opacity-40"
                     fallbackIcon="speed"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-surface-container-lowest via-surface/85 to-surface/35" />
@@ -71,22 +63,10 @@ export function CategorySelectScreen() {
                     <span className="font-data-mono text-xs text-primary-fixed-dim">
                       {cat.subtitle}
                     </span>
-                    <span
-                      className={`material-symbols-outlined text-2xl ${
-                        isLocked ? 'text-secondary' : 'text-primary-fixed-dim'
-                      }`}
-                    >
-                      {isLocked ? 'lock' : 'lock_open'}
+                    <span className="material-symbols-outlined text-2xl text-primary-fixed-dim">
+                      lock_open
                     </span>
                   </div>
-
-                  {isLocked && (
-                    <div className="mt-4 flex items-center gap-2.5 border-l-2 border-secondary-container pl-3 py-1">
-                      <span className="font-label-caps text-[10px] tracking-[0.2em] text-secondary">
-                        BLOQUEADO AL PÚBLICO · EN REDISEÑO
-                      </span>
-                    </div>
-                  )}
 
                   <div className="space-y-4 mt-8">
                     <h2 className="font-display-lg text-2xl sm:text-3xl text-white">

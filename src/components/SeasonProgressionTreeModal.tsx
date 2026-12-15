@@ -69,7 +69,7 @@ const TREE_ROWS: { id: string; rowLabel: string; hasCrossBridge: boolean; cells:
 
 export function SeasonProgressionTreeModal({
   story,
-  isAdmin = false,
+  isAdmin: _isAdmin = false,
   onConfirmSelection,
 }: SeasonProgressionTreeModalProps) {
   const defaultTarget = useMemo(() => getDefaultSeasonTarget(story), [story]);
@@ -111,22 +111,19 @@ export function SeasonProgressionTreeModal({
     const tierMeta = DISCIPLINES_CONFIG[discipline].tiers[tierIndex];
     if (!tierMeta) return null;
 
-    const isPublicLockedDisc = discipline === 'resistencia' && !isAdmin;
     const isCurrent = discipline === story.discipline && tierIndex === story.seriesTierIndex;
     const isCompleted = completedSet.has(key);
-    const isUnlocked = !isPublicLockedDisc && unlockedSet.has(key);
+    const isUnlocked = unlockedSet.has(key);
     const isSelected = selected.discipline === discipline && selected.tierIndex === tierIndex;
     const racesCount = getSeasonCalendar(discipline, tierIndex).length;
 
-    const statusLabel = isPublicLockedDisc
-      ? 'En rediseño'
-      : isCurrent
-        ? 'Actual'
-        : isCompleted
-          ? 'Completada'
-          : isUnlocked
-            ? 'Disponible'
-            : 'Bloqueada';
+    const statusLabel = isCurrent
+      ? 'Actual'
+      : isCompleted
+        ? 'Completada'
+        : isUnlocked
+          ? 'Disponible'
+          : 'Bloqueada';
 
     const statusIcon = !isUnlocked
       ? 'lock'
@@ -136,9 +133,7 @@ export function SeasonProgressionTreeModal({
           ? 'check_circle'
           : 'arrow_forward';
 
-    const lockHint = isPublicLockedDisc
-      ? 'Modo Resistencia bloqueado al público temporalmente'
-      : getCategoryLockHint(discipline, tierIndex);
+    const lockHint = getCategoryLockHint(discipline, tierIndex);
 
     return (
       <button

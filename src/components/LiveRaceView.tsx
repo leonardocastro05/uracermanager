@@ -5,15 +5,24 @@ import { useGame } from '../context/GameContext';
 import {
   ALL_COMPOUNDS,
   estimateTyreStintLaps,
+  EXTRA_CLASS_RIVAL_TEAM,
   getActualRaceLaps,
   getDisciplineWearMult,
   getTierAiSkillBoost,
   getTyreCliffEffects,
   getTyreCliffThreshold,
   getTyreWearMitigation,
+  MULTICLASS_GT_TEAMS,
+  MULTICLASS_HYP_TEAMS,
   RIVAL_TEAMS_DATA,
   TYRE_COMPOUND_META,
 } from '../data/gameData';
+import {
+  formatCountdownSec,
+  getEnduranceRaceDurationSec,
+  isMulticlassRace,
+  isSharedCarDiscipline,
+} from '../data/tyrePhysics';
 import {
   CarLivery,
   CircuitSpec,
@@ -64,7 +73,7 @@ export interface OnlineRaceOverride {
 }
 
 interface GTCrewMember {
-  slot: 1 | 2;
+  slot: 1 | 2 | 3;
   id: string;
   fullName: string;
   shortName: string;
@@ -73,19 +82,28 @@ interface GTCrewMember {
   defense: number;
 }
 
+type EnduranceFuelOption = 0 | 20 | 40 | 60 | 80 | 100;
+
 interface SimCarState {
   id: string;
   driverIndex?: 1 | 2;
+  carClass?: 'HYP' | 'GT';
+  vehicleDiscipline?: DisciplineId;
+  vehicleTierIndex?: number;
   isSharedGTCar?: boolean;
-  activeDriverSlot?: 1 | 2;
+  activeDriverSlot?: 1 | 2 | 3;
   crewDrivers?: GTCrewMember[];
-  driverHealth?: { 1: number; 2: number };
+  driverHealth?: { 1: number; 2: number; 3: number };
+  driverDriveTimeSec?: { 1: number; 2: number; 3: number };
   driverSwapRequested?: boolean;
+  driverSwapTargetSlot?: 1 | 2 | 3;
   fuelLiters: number;
   maxFuelLiters: number;
   refuelTargetLiters: number;
+  fuelAddPct?: EnduranceFuelOption;
   dnf?: boolean;
   dnfReason?: string;
+  dsqReason?: string;
   fullName: string;
   shortName: string;
   teamName: string;
@@ -150,23 +168,29 @@ function buildInitialGrid(
 ): SimCarState[] {
   const isGT = discipline === 'gt';
   const isEndurance = discipline === 'resistencia';
+  const isSharedCar = isSharedCarDiscipline(discipline);
   const effectiveTier = seriesTierIndex ?? story?.seriesTierIndex ?? (onlineConfig ? 2 : 0);
   const isGTDiv1 = isGT && effectiveTier === 0;
-  const maxGridSize = isGT ? 19 : 20;
+  const isMulti = !onlineConfig && isMulticlassRace(discipline, effectiveTier);
+  const playerClass: 'HYP' | 'GT' | undefined = isMulti ? (isGT ? 'GT' : 'HYP') : undefined;
+  const classSize = isMulti ? 20 : isGT ? 19 : 20;
 
-  const p1Grid = onlineConfig
+  const p1ClassGrid = onlineConfig
     ? Math.max(2, Math.min(14, 10 - Math.floor(onlineConfig.hqStats.engineLvl / 3)))
-    : Math.max(1, Math.min(maxGridSize, story?.weekend.gridPosition ?? 9));
+    : Math.max(1, Math.min(classSize, story?.weekend.gridPosition ?? 9));
+  const p1Grid = isMulti && playerClass === 'GT' ? 20 + p1ClassGrid : p1ClassGrid;
   const rawP2Grid = onlineConfig
-    ? Math.min(20, p1Grid + 2)
-    : Math.max(1, Math.min(20, story?.weekend.driver2GridPosition ?? p1Grid + 3));
+    ? Math.min(20, p1ClassGrid + 2)
+    : Math.max(1, Math.min(20, story?.weekend.driver2GridPosition ?? p1ClassGrid + 3));
   const p2Grid = rawP2Grid === p1Grid ? (p1Grid < 20 ? p1Grid + 1 : 19) : rawP2Grid;
 
   let p1Name = 'Piloto 1';
   let p2Name = 'Piloto 2';
+  let p3Name = 'Piloto 3';
   let p1BaseSkill = 74;
   let p2BaseSkill = 71;
-  let livery: CarLivery = onlineConfig
+  let p3BaseSkill = 70;
+  const livery: CarLivery = onlineConfig
     ? onlineConfig.livery
     : story?.livery ?? {
         primaryColor: '#00dce3',
@@ -175,24 +199,29 @@ function buildInitialGrid(
         number: '21',
         finish: 'carbono',
       };
-  let teamName = onlineConfig ? onlineConfig.teamName : story?.teamName ?? 'Escudería';
+  const teamName = onlineConfig ? onlineConfig.teamName : story?.teamName ?? 'Escudería';
 
   if (onlineConfig) {
     const d1 = onlineConfig.drivers[0];
     const d2 = onlineConfig.drivers[1];
+    const d3 = onlineConfig.drivers[2];
     p1Name = d1?.name ?? 'Piloto Titular #1';
     p2Name = d2?.name ?? 'Piloto Titular #2';
+    p3Name = d3?.name ?? 'Piloto Titular #3';
     const hqBoost =
       (onlineConfig.hqStats.engineLvl - 1) * 0.45 +
       (onlineConfig.hqStats.aeroLvl - 1) * 0.38 +
       (onlineConfig.hqStats.chassisLvl - 1) * 0.25;
     p1BaseSkill = 58 + (d1?.pace ?? 55) * 0.36 + hqBoost;
     p2BaseSkill = 56 + (d2?.pace ?? 50) * 0.36 + hqBoost;
+    p3BaseSkill = 55 + (d3?.pace ?? 50) * 0.36 + hqBoost;
   } else if (story) {
     const d1: HiredDriver | undefined = story.drivers[0];
     const d2: HiredDriver | undefined = story.drivers[1];
+    const d3: HiredDriver | undefined = story.drivers[2];
     p1Name = d1?.name ?? 'Piloto 1';
     p2Name = d2?.name ?? 'Piloto 2';
+    p3Name = d3?.name ?? 'Piloto 3';
 
     const getLvl = (id: string) => story.hqModules.find((m) => m.id === id)?.level ?? 1;
     const hqBoost =
@@ -207,10 +236,12 @@ function buildInitialGrid(
       : 0;
     const d1PatienceMod = d1 && d1.patience < 40 ? -2.4 : d1 && d1.patience > 75 ? 1.0 : 0;
     const d2PatienceMod = d2 && d2.patience < 40 ? -2.4 : d2 && d2.patience > 75 ? 1.0 : 0;
+    const d3PatienceMod = d3 && d3.patience < 40 ? -2.4 : d3 && d3.patience > 75 ? 1.0 : 0;
     const setupBoost = ((story.weekend.p3Score ?? story.weekend.p1Score ?? 72) - 70) * 0.14;
 
     p1BaseSkill = (d1?.pace ?? 74) + hqBoost + setupBoost + techBonus + wearPenalty + d1PatienceMod;
     p2BaseSkill = (d2?.pace ?? 71) + hqBoost + setupBoost + techBonus + wearPenalty + d2PatienceMod;
+    p3BaseSkill = (d3?.pace ?? 70) + hqBoost + setupBoost + techBonus + wearPenalty + d3PatienceMod;
   }
 
   // En GT & Turismos aplicamos Balance of Performance (BoP): parrilla más igualada
@@ -241,20 +272,40 @@ function buildInitialGrid(
       defense: story?.drivers[1]?.defense ?? 72,
     },
   ];
+  const hasThirdDriver =
+    isEndurance &&
+    ((onlineConfig && onlineConfig.drivers.length >= 3) || (!onlineConfig && Boolean(story?.drivers[2])));
+  if (hasThirdDriver || (isEndurance && !onlineConfig)) {
+    gtCrew.push({
+      slot: 3,
+      id: onlineConfig?.drivers[2]?.id ?? story?.drivers[2]?.id ?? 'p3',
+      fullName: p3Name,
+      shortName: getSurname(p3Name),
+      baseSkill: p3BaseSkill,
+      attack: story?.drivers[2]?.attack ?? 71,
+      defense: story?.drivers[2]?.defense ?? 73,
+    });
+  }
 
   const p1Car: SimCarState = {
-    id: isGT
-      ? 'gt-shared'
+    id: isSharedCar
+      ? `${discipline}-shared`
       : onlineConfig?.drivers[0]?.id ?? story?.drivers[0]?.id ?? 'p1',
     driverIndex: 1,
-    isSharedGTCar: isGT,
+    carClass: playerClass,
+    vehicleDiscipline: discipline,
+    vehicleTierIndex: effectiveTier,
+    isSharedGTCar: isSharedCar,
     activeDriverSlot: 1,
-    crewDrivers: isGT ? gtCrew : undefined,
-    driverHealth: { 1: 100, 2: 100 },
+    crewDrivers: isSharedCar ? gtCrew : undefined,
+    driverHealth: { 1: 100, 2: 100, 3: 100 },
+    driverDriveTimeSec: { 1: 0, 2: 0, 3: 0 },
     driverSwapRequested: false,
+    driverSwapTargetSlot: 2,
     fuelLiters: isGT ? 75 : 100,
     maxFuelLiters: 100,
     refuelTargetLiters: 100,
+    fuelAddPct: 100,
     dnf: false,
     fullName: p1Name,
     shortName: getSurname(p1Name),
@@ -267,7 +318,7 @@ function buildInitialGrid(
     baseSkill: p1BaseSkill,
     attack: story?.drivers[0]?.attack ?? 76,
     defense: story?.drivers[0]?.defense ?? 74,
-    totalDist: 1.0 - (p1Grid - 1) * 0.0085,
+    totalDist: 1.0 - (p1Grid - 1) * 0.0072,
     lateralOffset: p1Grid % 2 === 1 ? -1.4 : 1.4,
     compound: isGTDiv1 ? 'H' : isEndurance ? 'M' : 'S',
     nextCompound: isGTDiv1 ? 'H' : isEndurance ? 'H' : 'M',
@@ -304,6 +355,8 @@ function buildInitialGrid(
   const p2Car: SimCarState = {
     id: onlineConfig?.drivers[1]?.id ?? story?.drivers[1]?.id ?? 'p2',
     driverIndex: 2,
+    vehicleDiscipline: discipline,
+    vehicleTierIndex: effectiveTier,
     isSharedGTCar: false,
     fuelLiters: 100,
     maxFuelLiters: 100,
@@ -320,7 +373,7 @@ function buildInitialGrid(
     baseSkill: p2BaseSkill,
     attack: story?.drivers[1]?.attack ?? 72,
     defense: story?.drivers[1]?.defense ?? 72,
-    totalDist: 1.0 - (p2Grid - 1) * 0.0085,
+    totalDist: 1.0 - (p2Grid - 1) * 0.0072,
     lateralOffset: p2Grid % 2 === 1 ? -1.4 : 1.4,
     compound: 'M',
     nextCompound: 'H',
@@ -328,7 +381,7 @@ function buildInitialGrid(
     condition: 98,
     fuelPct: 100,
     stintNumber: 1,
-    p2pCharges: isGT ? 6 : 0,
+    p2pCharges: 0,
     paceMode: 'normal',
     ersEnabled: false,
     ersCharge: 100,
@@ -355,19 +408,68 @@ function buildInitialGrid(
   };
 
   const cars: SimCarState[] = [];
-  const freeSlots: number[] = [];
-  for (let s = 1; s <= maxGridSize; s++) {
-    if (s !== p1Grid && (isGT || s !== p2Grid)) freeSlots.push(s);
+  const classGridOffset = isMulti && playerClass === 'GT' ? 20 : 0;
+  const freeClassSlots: number[] = [];
+  for (let s = 1; s <= classSize; s++) {
+    const absSlot = classGridOffset + s;
+    if (absSlot !== p1Grid && (isSharedCar || absSlot !== p2Grid)) {
+      freeClassSlots.push(absSlot);
+    }
   }
 
   let aiIdx = 0;
   const leagueAiMembers = onlineConfig?.leagueMembers?.filter((m) => !m.isPlayer) ?? [];
+  const classRivalTeams = isMulti ? [...RIVAL_TEAMS_DATA, EXTRA_CLASS_RIVAL_TEAM] : RIVAL_TEAMS_DATA;
 
-  RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
+  const makeAiCrew = (
+    drvId: string,
+    drvName: string,
+    drvShort: string,
+    balancedSkill: number,
+    aggBoost: number,
+    dIdx: number,
+    carDiscipline: DisciplineId,
+    threeDrivers: boolean
+  ): GTCrewMember[] | undefined => {
+    if (!isSharedCarDiscipline(carDiscipline)) return undefined;
+    const crew: GTCrewMember[] = [
+      {
+        slot: 1,
+        id: drvId,
+        fullName: drvName,
+        shortName: drvShort,
+        baseSkill: balancedSkill,
+        attack: Math.min(99, Math.max(58, Math.round(balancedSkill + 2 + aggBoost))),
+        defense: Math.min(99, Math.max(58, Math.round(balancedSkill + aggBoost))),
+      },
+      {
+        slot: 2,
+        id: `${drvId}-co2`,
+        fullName: `${drvShort} Relevista B`,
+        shortName: `${drvShort.slice(0, 6)}·B`,
+        baseSkill: balancedSkill - 0.8 + (dIdx % 2),
+        attack: Math.min(99, Math.max(58, Math.round(balancedSkill + aggBoost))),
+        defense: Math.min(99, Math.max(58, Math.round(balancedSkill + 1 + aggBoost))),
+      },
+    ];
+    if (threeDrivers) {
+      crew.push({
+        slot: 3,
+        id: `${drvId}-co3`,
+        fullName: `${drvShort} Relevista C`,
+        shortName: `${drvShort.slice(0, 6)}·C`,
+        baseSkill: balancedSkill - 1.2 + ((dIdx + 1) % 2),
+        attack: Math.min(99, Math.max(58, Math.round(balancedSkill - 1 + aggBoost))),
+        defense: Math.min(99, Math.max(58, Math.round(balancedSkill + 1 + aggBoost))),
+      });
+    }
+    return crew;
+  };
+
+  classRivalTeams.forEach((rt, tIdx) => {
     const customLeagueMember = leagueAiMembers[tIdx];
     rt.drivers.forEach((drv, dIdx) => {
-      // En GT cada equipo rival comparte 1 coche con 2 pilotos si solo hubiera 18 o mantener 18 rivales (2x9=18)
-      const grid = freeSlots[aiIdx] ?? aiIdx + 1;
+      const grid = freeClassSlots[aiIdx] ?? classGridOffset + aiIdx + 1;
       const startComp: TyreCompoundId = isGTDiv1
         ? 'H'
         : isEndurance
@@ -386,46 +488,41 @@ function buildInitialGrid(
       const aiName = customLeagueMember
         ? `${customLeagueMember.managerName.split(' ')[0]} ${drv.short}`
         : drv.name;
+      const aiShort = customLeagueMember ? customLeagueMember.teamName.slice(0, 9) : drv.short;
 
       const rivalBoxSlots = [0, 1, 3, 4, 5, 6, 7, 8, 9];
       const slotIdx = rivalBoxSlots[tIdx % rivalBoxSlots.length];
 
-      const aiCrew: GTCrewMember[] | undefined = isGT
-        ? [
-            {
-              slot: 1,
-              id: drv.id,
-              fullName: aiName,
-              shortName: customLeagueMember ? customLeagueMember.teamName.slice(0, 9) : drv.short,
-              baseSkill: balancedSkill,
-              attack: Math.min(99, Math.max(58, Math.round(balancedSkill + 2 + aiAggressionBoost))),
-              defense: Math.min(99, Math.max(58, Math.round(balancedSkill + aiAggressionBoost))),
-            },
-            {
-              slot: 2,
-              id: `${drv.id}-co`,
-              fullName: `${drv.short} Co-Piloto`,
-              shortName: `${drv.short.slice(0, 6)}·B`,
-              baseSkill: balancedSkill - 0.8 + (dIdx % 2),
-              attack: Math.min(99, Math.max(58, Math.round(balancedSkill + aiAggressionBoost))),
-              defense: Math.min(99, Math.max(58, Math.round(balancedSkill + 1 + aiAggressionBoost))),
-            },
-          ]
-        : undefined;
+      const aiCrew = makeAiCrew(
+        drv.id,
+        aiName,
+        aiShort,
+        balancedSkill,
+        aiAggressionBoost,
+        dIdx,
+        discipline,
+        isEndurance
+      );
 
       cars.push({
         id: drv.id,
+        carClass: playerClass,
+        vehicleDiscipline: discipline,
+        vehicleTierIndex: effectiveTier,
         isSharedGTCar: false,
         activeDriverSlot: 1,
         crewDrivers: aiCrew,
-        driverHealth: { 1: 100, 2: 100 },
+        driverHealth: { 1: 100, 2: 100, 3: 100 },
+        driverDriveTimeSec: { 1: 0, 2: 0, 3: 0 },
         driverSwapRequested: false,
+        driverSwapTargetSlot: 2,
         fuelLiters: isGT ? 72 + (aiIdx % 3) * 12 : 100,
         maxFuelLiters: 100,
         refuelTargetLiters: 100,
+        fuelAddPct: 100,
         dnf: false,
         fullName: aiName,
-        shortName: customLeagueMember ? customLeagueMember.teamName.slice(0, 9) : drv.short,
+        shortName: aiShort,
         teamName: customLeagueMember?.teamName ?? rt.team,
         teamColor: customLeagueMember?.teamColor ?? rt.primary,
         secondaryColor: rt.secondary,
@@ -435,7 +532,7 @@ function buildInitialGrid(
         baseSkill: balancedSkill,
         attack: Math.min(99, Math.max(58, Math.round(balancedSkill + aiAggressionBoost + (aiIdx % 3 === 0 ? 4 : -2)))),
         defense: Math.min(99, Math.max(58, Math.round(balancedSkill + aiAggressionBoost + (aiIdx % 2 === 0 ? 3 : -3)))),
-        totalDist: 1.0 - (grid - 1) * 0.0085,
+        totalDist: 1.0 - (grid - 1) * 0.0072,
         lateralOffset: grid % 2 === 1 ? -1.4 : 1.4,
         compound: startComp,
         nextCompound: isGTDiv1 ? 'H' : startComp === 'S' ? 'M' : 'H',
@@ -472,7 +569,95 @@ function buildInitialGrid(
     });
   });
 
-  if (isGT) {
+  // Segunda categoría en pista para carreras multiclase de 40 coches (20 HYP + 20 GT)
+  if (isMulti) {
+    const otherClass: 'HYP' | 'GT' = playerClass === 'GT' ? 'HYP' : 'GT';
+    const otherTeams = otherClass === 'HYP' ? MULTICLASS_HYP_TEAMS : MULTICLASS_GT_TEAMS;
+    const otherStartOffset = otherClass === 'HYP' ? 1 : 21;
+    let mcIdx = 0;
+    otherTeams.forEach((ot, tIdx) => {
+      ot.drivers.forEach((drv, dIdx) => {
+        const grid = otherStartOffset + mcIdx;
+        const otherDisc: DisciplineId = otherClass === 'HYP' ? 'resistencia' : 'gt';
+        const skillVal = drv.skill + diffOffset + getTierAiSkillBoost(effectiveTier) * 0.5;
+        const slotIdx = [0, 1, 3, 4, 5, 6, 7, 8, 9][tIdx % 9];
+        const mcCrew = makeAiCrew(
+          drv.id,
+          drv.name,
+          drv.short,
+          skillVal,
+          4,
+          dIdx,
+          otherDisc,
+          otherClass === 'HYP' && isEndurance
+        );
+        cars.push({
+          id: drv.id,
+          carClass: otherClass,
+          vehicleDiscipline: otherDisc,
+          vehicleTierIndex: 2,
+          isSharedGTCar: false,
+          activeDriverSlot: 1,
+          crewDrivers: mcCrew,
+          driverHealth: { 1: 100, 2: 100, 3: 100 },
+          driverDriveTimeSec: { 1: 0, 2: 0, 3: 0 },
+          driverSwapRequested: false,
+          driverSwapTargetSlot: 2,
+          fuelLiters: 84,
+          maxFuelLiters: 100,
+          refuelTargetLiters: 100,
+          fuelAddPct: 100,
+          dnf: false,
+          fullName: drv.name,
+          shortName: drv.short,
+          teamName: ot.team,
+          teamColor: ot.primary,
+          secondaryColor: ot.secondary,
+          accentColor: ot.accent,
+          number: drv.num,
+          startGrid: grid,
+          baseSkill: skillVal,
+          attack: Math.min(99, Math.max(60, Math.round(skillVal + 2))),
+          defense: Math.min(99, Math.max(60, Math.round(skillVal + 1))),
+          totalDist: 1.0 - (grid - 1) * 0.0072,
+          lateralOffset: grid % 2 === 1 ? -1.4 : 1.4,
+          compound: otherClass === 'HYP' ? 'M' : 'H',
+          nextCompound: 'H',
+          tyreWear: 100,
+          condition: 99,
+          fuelPct: 100,
+          stintNumber: 1,
+          p2pCharges: otherClass === 'GT' ? 6 : 0,
+          paceMode: 'normal',
+          ersEnabled: false,
+          ersCharge: 90,
+          drsActive: false,
+          gapAheadSec: grid === 1 ? 0 : 0.45,
+          gapToLeaderSec: (grid - 1) * 0.35,
+          pitRequested: false,
+          inPit: false,
+          pitPhase: 'none',
+          pitProgress: 0,
+          pitSlotIndex: slotIdx,
+          pitBoxT: 0.22 + (slotIdx / 9) * 0.56,
+          pitStartTotalDist: 0,
+          pitSpanDist: 0.16,
+          pitStopDurationSec: 0,
+          pitStopElapsedSec: 0,
+          pitTyresFitted: false,
+          pitDoubleStackWait: false,
+          freshTyreBonusTimer: 0,
+          pitTimerSec: 0,
+          pitStops: 0,
+          lastPitLap: 0,
+          position: grid,
+        });
+        mcIdx++;
+      });
+    });
+  }
+
+  if (isSharedCar) {
     cars.push(p1Car);
   } else {
     cars.push(p1Car, p2Car);
@@ -507,6 +692,9 @@ export function LiveRaceView({
       pitStops?: number;
       isPlayer?: boolean;
       dnf?: boolean;
+      carClass?: 'HYP' | 'GT';
+      classPosition?: number;
+      dsqReason?: string;
     }[]
   ) => void;
 }) {
@@ -526,8 +714,12 @@ export function LiveRaceView({
 
   const isGT = activeDiscipline === 'gt';
   const isEndurance = activeDiscipline === 'resistencia';
+  const isSharedCar = isSharedCarDiscipline(activeDiscipline);
   const gtTierIndex = onlineRaceConfig ? 2 : story?.seriesTierIndex ?? 0;
   const isGTDiv1 = isGT && gtTierIndex === 0;
+  const isMulti = !onlineRaceConfig && isMulticlassRace(activeDiscipline, gtTierIndex);
+  const isWideTrack = isEndurance || isMulti;
+  const enduranceDurationSec = isEndurance ? getEnduranceRaceDurationSec(gtTierIndex) : 0;
   const allowedCompounds: TyreCompoundId[] = isGTDiv1 ? ['H', 'W'] : ALL_COMPOUNDS;
   const weekendTyreStock = !onlineRaceConfig ? story?.weekend.tyreStock : undefined;
   const totalWeekendTyresLeft = weekendTyreStock
@@ -571,17 +763,21 @@ export function LiveRaceView({
     isGTDiv1 ? 'H' : 'M'
   );
   const [nextTargetComp2, setNextTargetComp2] = useState<TyreCompoundId>('H');
-  const [gtStartDriverSlot, setGtStartDriverSlot] = useState<1 | 2>(1);
+  const [gtStartDriverSlot, setGtStartDriverSlot] = useState<1 | 2 | 3>(1);
   const [gtStartFuelLiters, setGtStartFuelLiters] = useState<number>(75);
   const [gtRefuelLiters, setGtRefuelLiters] = useState<number>(100);
+  const [enduranceStartFuelPct, setEnduranceStartFuelPct] = useState<20 | 40 | 60 | 80 | 100>(100);
+  const [enduranceRefuelPct, setEnduranceRefuelPct] = useState<EnduranceFuelOption>(100);
   const [litLights, setLitLights] = useState<number>(0);
   const [running, setRunning] = useState(false);
-  const [speedMult, setSpeedMult] = useState<1 | 3>(1);
+  const [speedMult, setSpeedMult] = useState<1 | 2 | 3 | 4>(1);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [camMode, setCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
-  const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>(isGT ? 1 : 'ambos');
+  const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>(isSharedCar ? 1 : 'ambos');
   const [showTower, setShowTower] = useState(true);
   const [showMobileTower, setShowMobileTower] = useState(false);
+  const [towerClassFilter, setTowerClassFilter] = useState<'all' | 'HYP' | 'GT'>('all');
+  const [raceRemainingSec, setRaceRemainingSec] = useState<number>(enduranceDurationSec);
 
   const rainStartLap = useMemo(() => {
     const rainProne = [
@@ -608,6 +804,7 @@ export function LiveRaceView({
   const outroStartedRef = useRef(false);
   const finishOrderCounterRef = useRef(0);
   const raceElapsedSecRef = useRef(0);
+  const raceRemainingSecRef = useRef(enduranceDurationSec);
   const leaderFinishSecRef = useRef<number | null>(null);
   const finalSnapshotRef = useRef<SimCarState[] | null>(null);
   const outroTimersRef = useRef<number[]>([]);
@@ -631,7 +828,7 @@ export function LiveRaceView({
   const strategistStars = story?.staff.strategist?.stars ?? 2.8;
   const basePitSec = Math.max(1.9, 4.9 - (strategistStars - 1) * 0.72);
   const playerPitTimeSec = Number(
-    (isEndurance ? basePitSec + 2.4 : isGT ? basePitSec + 1.1 : basePitSec).toFixed(2)
+    (isEndurance ? basePitSec + 1.4 : isGT ? basePitSec + 1.1 : basePitSec).toFixed(2)
   );
 
   const raceEngStars = story?.staff.race_engineer?.stars ?? 2.5;
@@ -652,8 +849,8 @@ export function LiveRaceView({
     [circuit.svg.trackPath]
   );
   const trackLateralLimit = useMemo(
-    () => getCircuitLateralLimit(circuit.id, circuit.characteristics),
-    [circuit.id, circuit.characteristics]
+    () => getCircuitLateralLimit(circuit.id, circuit.characteristics, isWideTrack),
+    [circuit.id, circuit.characteristics, isWideTrack]
   );
   const pitAnchor = useMemo(
     () => computePitLaneAnchor(circuit.svg.trackPath, circuit.svg.pitPath),
@@ -699,14 +896,14 @@ export function LiveRaceView({
     if (startPhase !== 'strategy' || emergencyCheckedRef.current) return;
     if (!weekendTyreStock) return;
     emergencyCheckedRef.current = true;
-    const neededSets = isGT ? 1 : 2;
+    const neededSets = isSharedCar ? 1 : 2;
     const totalDry =
       (weekendTyreStock.S ?? 0) + (weekendTyreStock.M ?? 0) + (weekendTyreStock.H ?? 0);
     if (totalDry < neededSets) {
       ensureEmergencyRaceTyresRef.current(neededSets);
       showToast('FIA asignó juegos Duros (H) de emergencia para poder disputar la carrera.');
     }
-  }, [startPhase, weekendTyreStock, isGT, showToast]);
+  }, [startPhase, weekendTyreStock, isSharedCar, showToast]);
 
   useEffect(() => {
     if (!weekendTyreStock) return;
@@ -754,6 +951,7 @@ export function LiveRaceView({
     const getRankDist = (c: SimCarState) =>
       c.finished && c.finishTargetLap !== undefined ? c.finishTargetLap : c.totalDist;
     return [...list].sort((a, b) => {
+      if (Boolean(a.dsqReason) !== Boolean(b.dsqReason)) return a.dsqReason ? 1 : -1;
       if (Boolean(a.dnf) !== Boolean(b.dnf)) return a.dnf ? 1 : -1;
       const da = getRankDist(a);
       const db = getRankDist(b);
@@ -768,7 +966,23 @@ export function LiveRaceView({
   const finalizeRace = (snapshot: SimCarState[]) => {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    const sorted = sortCarsForStandings(snapshot);
+    const evaluated = snapshot.map((c) => {
+      const copy: SimCarState = {
+        ...c,
+        driverHealth: c.driverHealth ? { ...c.driverHealth } : undefined,
+        driverDriveTimeSec: c.driverDriveTimeSec ? { ...c.driverDriveTimeSec } : undefined,
+      };
+      if (copy.crewDrivers && copy.crewDrivers.length >= 3) {
+        const t = copy.driverDriveTimeSec ?? { 1: 0, 2: 0, 3: 0 };
+        if (t[1] <= 0.1 || t[2] <= 0.1 || t[3] <= 0.1) {
+          copy.dnf = true;
+          copy.dsqReason = 'DSQ · RELEVO OBLIGATORIO INCUMPLIDO';
+          copy.dnfReason = 'DSQ · RELEVO OBLIGATORIO';
+        }
+      }
+      return copy;
+    });
+    const sorted = sortCarsForStandings(evaluated);
     const finishLineDist = totalSimLaps + 1;
     const leaderRankDist =
       sorted[0]?.finished && sorted[0]?.finishTargetLap !== undefined
@@ -776,8 +990,19 @@ export function LiveRaceView({
         : sorted[0]?.totalDist ?? 1;
     const leaderTime = leaderFinishSecRef.current;
 
+    let hypPos = 0;
+    let gtPos = 0;
+    const classPosById = new Map<string, number>();
+
     sorted.forEach((c, idx) => {
       c.position = idx + 1;
+      if (c.carClass === 'HYP') {
+        hypPos += 1;
+        classPosById.set(c.id, hypPos);
+      } else if (c.carClass === 'GT') {
+        gtPos += 1;
+        classPosById.set(c.id, gtPos);
+      }
       if (c.dnf) {
         c.gapToLeaderSec = 0;
       } else if (idx === 0) {
@@ -794,15 +1019,16 @@ export function LiveRaceView({
         c.gapToLeaderSec = Number(Math.max(0.05, (leaderRankDist - cRankDist) * 92).toFixed(3));
       }
     });
-    const p1Final = sorted.find((c) => c.driverIndex === 1)?.position ?? 10;
-    const p2Final = isGT
+    const p1CarObj = sorted.find((c) => c.driverIndex === 1);
+    const p1Final = (isMulti && p1CarObj ? classPosById.get(p1CarObj.id) : undefined) ?? p1CarObj?.position ?? 10;
+    const p2Final = isSharedCar
       ? p1Final
       : sorted.find((c) => c.driverIndex === 2)?.position ?? 14;
     const classification = sorted.map((c) => ({
       id: c.id,
       name:
         c.isSharedGTCar && c.crewDrivers && c.crewDrivers.length >= 2
-          ? `${c.crewDrivers[0].shortName} / ${c.crewDrivers[1].shortName}`
+          ? c.crewDrivers.map((d) => d.shortName).join(' / ')
           : c.fullName,
       teamName: c.teamName,
       position: c.position,
@@ -811,6 +1037,9 @@ export function LiveRaceView({
       pitStops: c.pitStops,
       isPlayer: Boolean(c.driverIndex),
       dnf: Boolean(c.dnf),
+      carClass: c.carClass,
+      classPosition: classPosById.get(c.id),
+      dsqReason: c.dsqReason,
     }));
     window.setTimeout(() => {
       setRunning(false);
@@ -840,17 +1069,26 @@ export function LiveRaceView({
 
   useEffect(() => {
     if (!running) return;
-    const baseLapRate = isEndurance ? 0.038 : isGT ? 0.044 : 0.041;
+    const baseLapRate = isEndurance ? 0.042 : isGT ? 0.044 : 0.041;
 
     const timer = window.setInterval(() => {
       const dtSim = 0.06 * speedRef.current;
       raceElapsedSecRef.current += dtSim;
+      if (isEndurance && !chequeredFlagRef.current) {
+        const prevWhole = Math.ceil(raceRemainingSecRef.current);
+        raceRemainingSecRef.current = Math.max(0, raceRemainingSecRef.current - dtSim);
+        const nextWhole = Math.ceil(raceRemainingSecRef.current);
+        if (nextWhole !== prevWhole || raceRemainingSecRef.current <= 0) {
+          setRaceRemainingSec(raceRemainingSecRef.current);
+        }
+      }
       const finishLineDist = totalSimLaps + 1;
 
       setCars((prev) => {
         const next: SimCarState[] = prev.map((c) => ({
           ...c,
           driverHealth: c.driverHealth ? { ...c.driverHealth } : undefined,
+          driverDriveTimeSec: c.driverDriveTimeSec ? { ...c.driverDriveTimeSec } : undefined,
         }));
         const sortedOrder = sortCarsForStandings(next);
         next.splice(0, next.length, ...sortedOrder);
@@ -867,6 +1105,7 @@ export function LiveRaceView({
             return {
               id: car.id,
               driverIndex: car.driverIndex,
+              carClass: car.carClass,
               totalDist: car.totalDist,
               lateralOffset: car.lateralOffset,
               inPit: false,
@@ -889,6 +1128,7 @@ export function LiveRaceView({
             return {
               id: car.id,
               driverIndex: car.driverIndex,
+              carClass: car.carClass,
               totalDist: car.totalDist,
               lateralOffset: car.lateralOffset,
               inPit: false,
@@ -905,27 +1145,54 @@ export function LiveRaceView({
 
           const carAhead = i > 0 && !next[i - 1].dnf && !next[i - 1].finished ? next[i - 1] : null;
           const currentLap = Math.max(1, Math.floor(car.totalDist));
+          const carIsGTType = car.carClass === 'GT' || (!car.carClass && isGT);
+          const carIsHypType = car.carClass === 'HYP' || (!car.carClass && isEndurance);
+          const carHas3Drivers = Boolean(car.crewDrivers && car.crewDrivers.length >= 3);
 
-          // Estrategia automática de IA: desgaste, lluvia, combustible (litros en GT / % en 24H) y salud en GT
+          // Estrategia automática de IA: desgaste, lluvia, combustible, salud (>=20%) y relevos obligatorios (3 pilotos)
           if (
             !chequeredFlagRef.current &&
             !car.driverIndex &&
             car.pitPhase === 'none' &&
             !car.pitRequested
           ) {
-            const lapsLeft = totalSimLaps - currentLap;
-            const needRainPit = isRainingNow && car.compound !== 'W' && lapsLeft >= 2;
-            const needDryPit = !isRainingNow && car.compound === 'W' && lapsLeft >= 2;
-            const needEnduranceFuel = isEndurance && car.fuelPct < 22 && lapsLeft >= 2;
-            const needGTFuel = isGT && car.fuelLiters < 19 && lapsLeft >= 1.5;
+            const lapsLeft = isEndurance
+              ? Math.max(1, raceRemainingSecRef.current / 22)
+              : totalSimLaps - currentLap;
+            const timeLeftSec = isEndurance ? raceRemainingSecRef.current : lapsLeft * 22;
             const activeAiSlot = car.activeDriverSlot ?? 1;
             const aiActiveHealth = car.driverHealth?.[activeAiSlot] ?? 100;
-            const needGTHealth = isGT && aiActiveHealth < 27 && lapsLeft >= 2;
+            const pendingEnduranceDriver = carHas3Drivers
+              ? car.crewDrivers!.find(
+                  (d) =>
+                    d.slot !== activeAiSlot &&
+                    (car.driverDriveTimeSec?.[d.slot] ?? 0) <= 1.0
+                )
+              : undefined;
+            const mandatoryEnduranceSwapWindow =
+              Boolean(pendingEnduranceDriver) &&
+              ((pendingEnduranceDriver!.slot === 2 &&
+                timeLeftSec <= enduranceDurationSec * 0.68) ||
+                (pendingEnduranceDriver!.slot === 3 &&
+                  timeLeftSec <= enduranceDurationSec * 0.36) ||
+                timeLeftSec <= 85);
+
+            const needRainPit = isRainingNow && car.compound !== 'W' && timeLeftSec > 45;
+            const needDryPit = !isRainingNow && car.compound === 'W' && timeLeftSec > 45;
+            const needEnduranceFuel =
+              carIsHypType &&
+              isEndurance &&
+              car.fuelPct < 22 &&
+              (timeLeftSec > 28 || car.fuelPct < 8);
+            const needGTFuel = !isEndurance && carIsGTType && car.fuelLiters < 19 && lapsLeft >= 1.5;
+            const needCrewHealthSwap =
+              (carIsGTType || isEndurance) && aiActiveHealth < 28 && timeLeftSec > 38;
             const undercutUpper = car.compound === 'H' ? 56 : 43;
             const undercutLower = car.compound === 'H' ? 44 : 26;
             const aiCliffTrigger = car.compound === 'H' ? 48 : 30;
             const undercutWindow =
               !isGTDiv1 &&
+              !isEndurance &&
               Boolean(carAhead) &&
               car.gapAheadSec < 1.8 &&
               car.tyreWear < undercutUpper &&
@@ -933,24 +1200,56 @@ export function LiveRaceView({
               lapsLeft >= 4 &&
               !carAhead?.inPit &&
               car.lastPitLap + 3 < currentLap;
-            const needTyrePit = car.tyreWear < aiCliffTrigger && lapsLeft >= 2;
+            const needTyrePit = car.tyreWear < aiCliffTrigger && timeLeftSec > 45;
+
             if (
               (needRainPit ||
                 needDryPit ||
                 needEnduranceFuel ||
                 needGTFuel ||
-                needGTHealth ||
+                needCrewHealthSwap ||
+                mandatoryEnduranceSwapWindow ||
                 needTyrePit ||
                 undercutWindow) &&
-              car.pitStops < 6
+              car.pitStops < 8
             ) {
               car.pitRequested = true;
-              if (isGT) {
-                car.driverSwapRequested = needGTHealth || aiActiveHealth < 45;
+              if (car.crewDrivers && car.crewDrivers.length >= 2) {
+                if (mandatoryEnduranceSwapWindow && pendingEnduranceDriver) {
+                  car.driverSwapRequested = true;
+                  car.driverSwapTargetSlot = pendingEnduranceDriver.slot;
+                } else if (needCrewHealthSwap || aiActiveHealth < 46) {
+                  const healthiest = [...car.crewDrivers]
+                    .filter((d) => d.slot !== activeAiSlot)
+                    .sort(
+                      (a, b) =>
+                        (car.driverHealth?.[b.slot] ?? 100) -
+                        (car.driverHealth?.[a.slot] ?? 100)
+                    )[0];
+                  car.driverSwapRequested = true;
+                  car.driverSwapTargetSlot = healthiest?.slot;
+                }
+              }
+              if (carIsGTType && !isEndurance) {
                 car.refuelTargetLiters = Math.min(
                   100,
                   Math.max(55, Math.ceil((lapsLeft + 1.5) * gtFuelBurnPerLapBase))
                 );
+              }
+              if (isEndurance) {
+                const neededFuelPct = Math.ceil((timeLeftSec / 220) * 100) + 12 - car.fuelPct;
+                car.fuelAddPct =
+                  neededFuelPct <= 5
+                    ? 0
+                    : neededFuelPct <= 20
+                      ? 20
+                      : neededFuelPct <= 40
+                        ? 40
+                        : neededFuelPct <= 60
+                          ? 60
+                          : neededFuelPct <= 80
+                            ? 80
+                            : 100;
               }
               car.nextCompound = needRainPit
                 ? 'W'
@@ -970,6 +1269,7 @@ export function LiveRaceView({
             return {
               id: car.id,
               driverIndex: car.driverIndex,
+              carClass: car.carClass,
               totalDist: car.totalDist,
               lateralOffset: car.lateralOffset,
               inPit: true,
@@ -992,14 +1292,14 @@ export function LiveRaceView({
           const insideDrsStraight = isProgressInDrsZone(car.totalDist, drsZoneRange);
           const inDrsRange =
             Boolean(carAhead) &&
-            approxGapAheadSec < (isGT ? 1.25 : 1.0) &&
+            approxGapAheadSec < (carIsGTType ? 1.25 : 1.0) &&
             currentLap >= 2 &&
             !isRainingNow &&
-            (isGT || insideDrsStraight);
+            (carIsGTType || insideDrsStraight);
 
-          // En GT: Push-to-Pass (P2P); en F1/Resistencia: Batería no recargable
+          // En GT: Push-to-Pass (P2P); en Monoplazas/Resistencia: Batería no recargable
           let wantBoost = false;
-          if (isGT) {
+          if (carIsGTType) {
             wantBoost = car.driverIndex ? car.ersEnabled && car.p2pCharges > 0 : false;
             if (car.driverIndex && car.ersEnabled) {
               car.ersCharge = Math.max(0, car.ersCharge - dtSim * 18);
@@ -1026,34 +1326,37 @@ export function LiveRaceView({
             }
           }
 
-          car.drsActive = isGT
+          car.drsActive = carIsGTType
             ? wantBoost
             : inDrsRange && (car.driverIndex ? car.ersEnabled || car.paceMode !== 'conservar' : true);
 
           const compMeta = TYRE_COMPOUND_META[car.compound];
-          const skillNorm = (car.baseSkill - 75) * (isGT ? 0.0014 : 0.0022);
+          const skillNorm = (car.baseSkill - 75) * (carIsGTType ? 0.0014 : 0.0022);
+          const classPaceOffset = isMulti ? (carIsHypType ? 0.13 : -0.06) : 0;
           const paceBonus =
             car.paceMode === 'empujar' ? 0.017 : car.paceMode === 'conservar' ? -0.013 : 0;
           const boostBonus =
-            (wantBoost && car.ersCharge > 0.1 ? (isGT ? 0.022 : 0.018) : 0) +
-            (!isGT && car.drsActive ? (car.driverIndex ? drsExtraSpeed : 0.012) : 0);
+            (wantBoost && car.ersCharge > 0.1 ? (carIsGTType ? 0.022 : 0.018) : 0) +
+            (!carIsGTType && car.drsActive ? (car.driverIndex ? drsExtraSpeed : 0.012) : 0);
           const freshTyreBoost =
             car.freshTyreBonusTimer > 0 && (!isRainingNow || car.compound === 'W') ? 0.013 : 0;
           const cliffPenalty = getTyreCliffEffects(car.compound, car.tyreWear).speedPenalty;
           const fuelLimpPenalty = isEndurance && car.fuelPct < 5 ? -0.085 : 0;
 
-          // GT: Rendimiento ligado a la salud del piloto activo (caída severa bajo 20%) + peso del combustible
-          let gtHealthPenalty = 0;
+          // Salud mínima 20% compartida entre GT & Resistencia: sin accidente automático, pérdida de ritmo bajo 30%
+          let crewHealthPenalty = 0;
           let gtFuelWeightMod = 0;
-          if (isGT) {
+          if (carIsGTType || isEndurance) {
             const activeSlot = car.activeDriverSlot ?? 1;
             const activeHealth = car.driverHealth?.[activeSlot] ?? 100;
-            if (activeHealth < 20) {
-              gtHealthPenalty = -0.052 - ((20 - activeHealth) / 20) * 0.095;
+            if (activeHealth < 30) {
+              crewHealthPenalty = -0.018 - ((30 - activeHealth) / 10) * 0.065;
             } else if (activeHealth < 60) {
-              gtHealthPenalty = -0.018 * ((60 - activeHealth) / 40);
+              crewHealthPenalty = -0.018 * ((60 - activeHealth) / 30);
             }
-            gtFuelWeightMod = (55 - car.fuelLiters) * 0.00018;
+            if (carIsGTType && !isEndurance) {
+              gtFuelWeightMod = (55 - car.fuelLiters) * 0.00018;
+            }
           }
 
           const rainEffect = isRainingNow
@@ -1068,11 +1371,12 @@ export function LiveRaceView({
               ? -0.024
               : 0;
           const trafficDrag =
-            !isGT && approxGapAheadSec < 0.32 && !car.drsActive ? -0.005 : 0;
+            !carIsGTType && approxGapAheadSec < 0.32 && !car.drsActive ? -0.005 : 0;
 
           const intendedSpeed = Math.max(
             0.52,
             1.0 +
+              classPaceOffset +
               skillNorm +
               compMeta.paceBonus +
               paceBonus +
@@ -1080,7 +1384,7 @@ export function LiveRaceView({
               freshTyreBoost +
               cliffPenalty +
               fuelLimpPenalty +
-              gtHealthPenalty +
+              crewHealthPenalty +
               gtFuelWeightMod +
               rainEffect +
               trafficDrag
@@ -1089,6 +1393,7 @@ export function LiveRaceView({
           return {
             id: car.id,
             driverIndex: car.driverIndex,
+            carClass: car.carClass,
             totalDist: car.totalDist,
             lateralOffset: car.lateralOffset,
             inPit: false,
@@ -1139,12 +1444,16 @@ export function LiveRaceView({
 
           const currentLap = Math.max(1, Math.floor(car.totalDist));
 
-          // GT: Recuperación continua del piloto que está fuera del coche (incluso durante paradas)
-          if (isGT && car.driverHealth) {
+          // Recuperación continua de todos los pilotos que descansan en el box (GT y Resistencia)
+          if ((isGT || isEndurance) && car.driverHealth) {
             const activeSlot = car.activeDriverSlot ?? 1;
-            const restingSlot: 1 | 2 = activeSlot === 1 ? 2 : 1;
-            const recoveryInc = baseLapRate * 10.2 * dtSim;
-            car.driverHealth[restingSlot] = Math.min(100, car.driverHealth[restingSlot] + recoveryInc);
+            const recoveryInc = isEndurance ? dtSim * 0.65 : baseLapRate * 10.2 * dtSim;
+            const slots: (1 | 2 | 3)[] = car.crewDrivers?.length === 3 ? [1, 2, 3] : [1, 2];
+            slots.forEach((slotKey) => {
+              if (slotKey !== activeSlot) {
+                car.driverHealth![slotKey] = Math.min(100, car.driverHealth![slotKey] + recoveryInc);
+              }
+            });
           }
 
           if (car.pitPhase !== 'none') {
@@ -1226,27 +1535,47 @@ export function LiveRaceView({
                 if (!noFreshTyreAvailable) {
                   car.tyreWear = 100;
                 }
-                car.fuelPct = 100;
 
-                if (isGT) {
+                if (isEndurance) {
+                  const addPct = car.fuelAddPct ?? 100;
+                  if (addPct === 100) {
+                    car.fuelPct = 100;
+                  } else if (addPct > 0) {
+                    car.fuelPct = Math.min(100, car.fuelPct + addPct);
+                  }
+                } else {
+                  car.fuelPct = 100;
+                }
+
+                if (isGT && !isEndurance) {
                   car.fuelLiters = Math.min(
                     car.maxFuelLiters,
                     Math.max(car.fuelLiters, car.refuelTargetLiters)
                   );
-                  // Cambio de piloto SOLO si el usuario lo activó manualmente (o IA lo solicitó)
-                  if (car.driverSwapRequested && car.crewDrivers && car.crewDrivers.length >= 2) {
-                    const nextSlot: 1 | 2 = (car.activeDriverSlot ?? 1) === 1 ? 2 : 1;
-                    const incoming =
-                      car.crewDrivers.find((d) => d.slot === nextSlot) ?? car.crewDrivers[0];
-                    car.activeDriverSlot = nextSlot;
-                    car.fullName = incoming.fullName;
-                    car.shortName = incoming.shortName;
-                    car.baseSkill = incoming.baseSkill;
-                    car.attack = incoming.attack;
-                    car.defense = incoming.defense;
-                    car.stintNumber += 1;
-                    car.driverSwapRequested = false;
-                  }
+                }
+
+                // Relevo de piloto compartido (2 pilotos en GT / 3 pilotos en Resistencia)
+                if ((isGT || isEndurance) && car.driverSwapRequested && car.crewDrivers && car.crewDrivers.length >= 2) {
+                  const currSlot = car.activeDriverSlot ?? 1;
+                  const crewLen = car.crewDrivers.length;
+                  const targetSlot: 1 | 2 | 3 =
+                    car.driverSwapTargetSlot &&
+                    car.driverSwapTargetSlot !== currSlot &&
+                    car.crewDrivers.some((d) => d.slot === car.driverSwapTargetSlot)
+                      ? car.driverSwapTargetSlot
+                      : ((((currSlot % crewLen) + 1) as 1 | 2 | 3));
+                  const incoming =
+                    car.crewDrivers.find((d) => d.slot === targetSlot) ?? car.crewDrivers[0];
+                  car.activeDriverSlot = incoming.slot;
+                  car.fullName = incoming.fullName;
+                  car.shortName = incoming.shortName;
+                  car.baseSkill = incoming.baseSkill;
+                  car.attack = incoming.attack;
+                  car.defense = incoming.defense;
+                  car.stintNumber += 1;
+                  car.driverSwapRequested = false;
+                  const nextSuggest = car.crewDrivers.find((d) => d.slot !== incoming.slot);
+                  car.driverSwapTargetSlot = nextSuggest?.slot ?? 1;
                 }
               }
 
@@ -1256,7 +1585,6 @@ export function LiveRaceView({
                 car.pitStops += 1;
                 car.lastPitLap = currentLap;
                 car.condition = Math.min(100, car.condition + (isEndurance ? 25 : 8));
-                if (isEndurance) car.stintNumber += 1;
                 car.freshTyreBonusTimer = 26;
               }
             } else if (car.pitPhase === 'exiting') {
@@ -1275,6 +1603,13 @@ export function LiveRaceView({
             car.totalDist =
               car.pitStartTotalDist + Math.min(1, car.pitProgress) * car.pitSpanDist;
             continue;
+          }
+
+          // Contador individual en pista por piloto (obligatorio > 0s en los 3 pilotos de Resistencia)
+          if (car.driverDriveTimeSec && car.crewDrivers) {
+            const activeSlot = car.activeDriverSlot ?? 1;
+            car.driverDriveTimeSec[activeSlot] =
+              (car.driverDriveTimeSec[activeSlot] ?? 0) + dtSim;
           }
 
           const prevDist = car.totalDist;
@@ -1299,13 +1634,24 @@ export function LiveRaceView({
             (car.driverIndex ? tyreWearMitigation : 1.0);
           car.tyreWear = Math.max(8, car.tyreWear - lapInc * compMeta.wearPerLap * wearFactor);
 
+          // Resistencia: consumo de combustible % calibrado por tiempo y retiro si llega a 0%
           if (isEndurance) {
-            const fuelBurnPerLap =
-              car.paceMode === 'empujar' ? 9.4 : car.paceMode === 'conservar' ? 5.9 : 7.6;
-            car.fuelPct = Math.max(0, car.fuelPct - lapInc * fuelBurnPerLap);
+            const fuelMult =
+              car.paceMode === 'empujar' ? 1.18 : car.paceMode === 'conservar' ? 0.82 : 1.0;
+            const minPct = chequeredFlagRef.current ? 0.5 : 0;
+            car.fuelPct = Math.max(minPct, car.fuelPct - dtSim * 0.41 * fuelMult);
+            if (!chequeredFlagRef.current && car.fuelPct <= 0) {
+              car.dnf = true;
+              car.dnfReason = 'SIN COMBUSTIBLE (0%)';
+              car.inPit = false;
+              car.pitPhase = 'none';
+              car.drsActive = false;
+              car.isBattling = false;
+              continue;
+            }
           }
 
-          // GT: Consumo de combustible en litros y desgaste de salud del piloto activo (<20% => riesgo extremo)
+          // GT: Consumo de combustible en litros y retiro si llega a 0.0 L
           if (isGT) {
             const fuelMult =
               car.paceMode === 'empujar' ? 1.16 : car.paceMode === 'conservar' ? 0.82 : 1.0;
@@ -1320,31 +1666,17 @@ export function LiveRaceView({
               car.isBattling = false;
               continue;
             }
+          }
 
-            if (car.driverHealth) {
-              const activeSlot = car.activeDriverSlot ?? 1;
-              const healthMult =
-                car.paceMode === 'empujar' ? 1.32 : car.paceMode === 'conservar' ? 0.74 : 1.0;
-              car.driverHealth[activeSlot] = Math.max(
-                0,
-                car.driverHealth[activeSlot] - lapInc * gtHealthLossPerLapBase * healthMult
-              );
-              const activeH = car.driverHealth[activeSlot];
-              if (!chequeredFlagRef.current && activeH < 20) {
-                const dangerRatio = (20 - activeH) / 20;
-                const crashProb = (0.025 + dangerRatio * 0.16) * dtSim;
-                if (Math.random() < crashProb) {
-                  car.dnf = true;
-                  car.dnfReason = 'ACCIDENTE EN PISTA';
-                  car.inPit = false;
-                  car.pitPhase = 'none';
-                  car.drsActive = false;
-                  car.isBattling = false;
-                  car.lateralOffset = car.lateralOffset >= 0 ? 5.4 : -5.4;
-                  continue;
-                }
-              }
-            }
+          // Salud física compartida GT & Resistencia: límite mínimo absoluto de 20%
+          if ((isGT || isEndurance) && car.driverHealth) {
+            const activeSlot = car.activeDriverSlot ?? 1;
+            const healthMult =
+              car.paceMode === 'empujar' ? 1.32 : car.paceMode === 'conservar' ? 0.74 : 1.0;
+            const drain = isEndurance
+              ? dtSim * 0.42 * healthMult
+              : lapInc * gtHealthLossPerLapBase * healthMult;
+            car.driverHealth[activeSlot] = Math.max(20, car.driverHealth[activeSlot] - drain);
           }
 
           const staminaLoss =
@@ -1364,15 +1696,23 @@ export function LiveRaceView({
             car.totalDist > 1.25 &&
             didCrossTrackProgress(prevDist, car.totalDist, pitAnchor.entryTrackT)
           ) {
-            const swapExtra = isGT && car.driverSwapRequested ? 2.3 : 0;
+            const swapExtra = (isGT || isEndurance) && car.driverSwapRequested ? 1.8 : 0;
+            const enduranceAddedPct = isEndurance
+              ? (car.fuelAddPct ?? 100) === 100
+                ? Math.max(0, 100 - car.fuelPct)
+                : Math.min(100 - car.fuelPct, car.fuelAddPct ?? 0)
+              : 0;
+            const enduranceRefuelExtra = isEndurance ? (enduranceAddedPct / 100) * 3.8 : 0;
             const baseStop =
               (car.driverIndex
                 ? playerPitTimeSec
                 : isEndurance
-                  ? 5.0
+                  ? 3.8
                   : isGT
                     ? 3.75
-                    : 2.55) + swapExtra;
+                    : 2.55) +
+              swapExtra +
+              enduranceRefuelExtra;
             const fumble =
               (car.driverIndex && reliabilityLvl < 3 && Math.random() < 0.08) ||
               (!car.driverIndex && Math.random() < 0.06)
@@ -1396,14 +1736,18 @@ export function LiveRaceView({
           }
         }
 
-        // Bandera a cuadros cuando el primer piloto cruza la línea de meta
-        if (!chequeredFlagRef.current && next.some((c) => !c.dnf && c.totalDist >= finishLineDist)) {
+        // Bandera a cuadros: en Resistencia al llegar el reloj a 00:00; en GT/F1 por vueltas
+        const chequeredTriggered = isEndurance
+          ? raceRemainingSecRef.current <= 0
+          : next.some((c) => !c.dnf && c.totalDist >= finishLineDist);
+        if (!chequeredFlagRef.current && chequeredTriggered) {
           chequeredFlagRef.current = true;
           leaderFinishSecRef.current = raceElapsedSecRef.current;
           next.forEach((c) => {
             if (!c.dnf) {
-              c.finishTargetLap =
-                c.totalDist >= finishLineDist
+              c.finishTargetLap = isEndurance
+                ? Math.max(2, Math.floor(c.totalDist) + 1)
+                : c.totalDist >= finishLineDist
                   ? finishLineDist
                   : Math.min(finishLineDist, Math.floor(c.totalDist) + 1);
               c.pitRequested = false;
@@ -1499,18 +1843,21 @@ export function LiveRaceView({
     isGT,
     isGTDiv1,
     isEndurance,
+    isMulti,
+    enduranceDurationSec,
     gtFuelBurnPerLapBase,
     gtHealthLossPerLapBase,
     activeDiscipline,
     curvatureProfile,
     pitAnchor,
     drsZoneRange,
+    trackLateralLimit,
   ]);
 
   const leaderDist = cars[0]?.totalDist ?? 1;
-  const leaderLap = Math.min(totalSimLaps, Math.max(1, Math.floor(leaderDist)));
+  const leaderLap = Math.max(1, Math.floor(leaderDist));
   const p1Car = cars.find((c) => c.driverIndex === 1) ?? cars[0];
-  const p2Car = isGT ? null : cars.find((c) => c.driverIndex === 2) ?? cars[1];
+  const p2Car = isSharedCar ? null : cars.find((c) => c.driverIndex === 2) ?? cars[1];
 
   // Sincronización limpia del clima (sin mutar estado dentro de setCars)
   useEffect(() => {
@@ -1573,8 +1920,11 @@ export function LiveRaceView({
     };
   }, []);
 
-  // Ciclo Día -> Atardecer -> Noche en Prototipos & Resistencia
-  const enduranceProgress = Math.max(0, Math.min(1, (leaderDist - 1) / Math.max(1, totalSimLaps)));
+  // Ciclo Día -> Atardecer -> Noche en Prototipos & Resistencia según reloj de carrera
+  const enduranceProgress =
+    isEndurance && enduranceDurationSec > 0
+      ? Math.max(0, Math.min(1, (enduranceDurationSec - raceRemainingSec) / enduranceDurationSec))
+      : Math.max(0, Math.min(1, (leaderDist - 1) / Math.max(1, totalSimLaps)));
   const enduranceNightFactor = isEndurance
     ? Math.sin(enduranceProgress * Math.PI) // sube hacia noche a mitad de carrera y amanece al cierre
     : 0;
@@ -1606,6 +1956,9 @@ export function LiveRaceView({
       cars.map((c) => ({
         id: c.id,
         driverIndex: c.driverIndex,
+        vehicleDiscipline: c.vehicleDiscipline,
+        vehicleTierIndex: c.vehicleTierIndex,
+        carClass: c.carClass,
         shortName: c.shortName,
         position: c.position,
         teamColor: c.teamColor,
@@ -1622,7 +1975,9 @@ export function LiveRaceView({
         tyreCompound: c.compound,
         tyreWear: c.tyreWear,
         gapText: c.dnf
-          ? 'DNF'
+          ? c.dsqReason
+            ? 'DSQ'
+            : 'DNF'
           : c.finished
             ? c.position === 1
               ? 'META · 1º'
@@ -1657,9 +2012,9 @@ export function LiveRaceView({
     [cars]
   );
 
-  const renderGTRacePanel = (car: SimCarState) => {
+  const renderSharedCarPanel = (car: SimCarState) => {
     const comp = TYRE_COMPOUND_META[car.compound];
-    const driverLap = Math.min(totalSimLaps, Math.max(1, Math.floor(car.totalDist)));
+    const driverLap = Math.max(1, Math.floor(car.totalDist));
     const actualLossPerLap =
       comp.wearPerLap *
       discWearMult *
@@ -1672,35 +2027,21 @@ export function LiveRaceView({
       Math.max(0, car.tyreWear - gtCliffPct) / Math.max(1.5, actualLossPerLap)
     );
     const isGtTyreCritical = car.tyreWear <= gtCliffPct + 2;
-    const fuelMult =
+    const gtFuelMult =
       car.paceMode === 'empujar' ? 1.16 : car.paceMode === 'conservar' ? 0.82 : 1.0;
-    const fuelLapsLeft = Math.max(0, car.fuelLiters / Math.max(1, gtFuelBurnPerLapBase * fuelMult));
+    const fuelLapsLeft = Math.max(
+      0,
+      car.fuelLiters / Math.max(1, gtFuelBurnPerLapBase * gtFuelMult)
+    );
+    const enduFuelRatePerSec =
+      0.41 * (car.paceMode === 'empujar' ? 1.18 : car.paceMode === 'conservar' ? 0.82 : 1.0);
+    const enduFuelSecLeft = Math.max(0, car.fuelPct / Math.max(0.1, enduFuelRatePerSec));
 
     const activeSlot = car.activeDriverSlot ?? 1;
-    const restingSlot: 1 | 2 = activeSlot === 1 ? 2 : 1;
     const crew = car.crewDrivers ?? [];
-    const activeCrew = crew.find((d) => d.slot === activeSlot) ?? {
-      slot: activeSlot,
-      id: car.id,
-      fullName: car.fullName,
-      shortName: car.shortName,
-      baseSkill: car.baseSkill,
-      attack: car.attack,
-      defense: car.defense,
-    };
-    const restingCrew = crew.find((d) => d.slot === restingSlot) ?? {
-      slot: restingSlot,
-      id: 'gt-p2',
-      fullName: 'Piloto 2',
-      shortName: 'P2',
-      baseSkill: car.baseSkill,
-      attack: 72,
-      defense: 72,
-    };
     const activeHealth = car.driverHealth?.[activeSlot] ?? 100;
-    const restingHealth = car.driverHealth?.[restingSlot] ?? 100;
     const getHealthPalette = (health: number) => {
-      if (health < 25) {
+      if (health <= 25) {
         return {
           card: 'bg-red-950/45 border-red-500',
           text: 'text-red-400',
@@ -1720,33 +2061,55 @@ export function LiveRaceView({
         bar: 'bg-emerald-400',
       };
     };
-    const activeHealthStyle = getHealthPalette(activeHealth);
-    const restingHealthStyle = getHealthPalette(restingHealth);
     const paceIdx = car.paceMode === 'conservar' ? 0 : car.paceMode === 'normal' ? 1 : 2;
     const paceLabel =
       car.paceMode === 'conservar' ? 'Conservar' : car.paceMode === 'normal' ? 'Normal' : 'Empujar';
+    const estAddedPct = isEndurance
+      ? (car.fuelAddPct ?? 100) === 100
+        ? Math.max(0, 100 - car.fuelPct)
+        : Math.min(100 - car.fuelPct, car.fuelAddPct ?? 0)
+      : 0;
+    const estBoxSec =
+      playerPitTimeSec +
+      (car.driverSwapRequested ? 1.8 : 0) +
+      (isEndurance ? (estAddedPct / 100) * 3.8 : 0);
 
     return (
-      <div className="bg-[#101524]/95 border border-primary-fixed-dim/70 p-2.5 sm:p-3 space-y-2.5 shadow-xl">
+      <div className="bg-[#101524]/95 border border-primary-fixed-dim/70 p-2.5 sm:p-3 space-y-2 shadow-xl">
         {/* Cabecera del coche compartido */}
         <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-          <div className="flex items-center gap-2">
-            <span className="font-headline-md text-xl text-white tabular-nums">
-              {car.dnf ? 'DNF' : `${car.position}º`}
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-headline-md text-xl text-white tabular-nums shrink-0">
+              {car.dnf ? (car.dsqReason ? 'DSQ' : 'DNF') : `${car.position}º`}
             </span>
-            <div>
-              <span className="font-headline-md text-xs text-primary block">
-                {car.teamName} · #{car.number}
-              </span>
-              <span className="font-label-caps text-[9px] text-on-surface-variant">
-                {isGTDiv1 ? 'DIV. 1 TURISMO' : 'COCHE GT'} · STINT {car.stintNumber} · V{driverLap}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                {car.carClass && (
+                  <span
+                    className={`px-1 py-0.5 text-[8px] font-data-mono font-bold border ${
+                      car.carClass === 'HYP'
+                        ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
+                        : 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                    }`}
+                  >
+                    {car.carClass}
+                  </span>
+                )}
+                <span className="font-headline-md text-xs text-primary truncate block">
+                  {car.teamName} · #{car.number}
+                </span>
+              </div>
+              <span className="font-label-caps text-[9px] text-on-surface-variant block">
+                {isEndurance
+                  ? `PROTOTIPO · STINT ${car.stintNumber} · V${driverLap}`
+                  : `${isGTDiv1 ? 'DIV. 1 TURISMO' : 'COCHE GT'} · STINT ${car.stintNumber} · V${driverLap}`}
               </span>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setCamMode('seguir')}
-            className={`px-2 py-1 min-h-[32px] border font-label-caps text-[9px] cursor-pointer ${
+            className={`px-2 py-1 min-h-[32px] border font-label-caps text-[9px] cursor-pointer shrink-0 ${
               camMode === 'seguir'
                 ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
                 : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
@@ -1756,10 +2119,16 @@ export function LiveRaceView({
           </button>
         </div>
 
+        {activeHealth <= 22 && !car.dnf && (
+          <div className="px-2 py-1 bg-red-950/70 border border-red-500/80 font-label-caps text-[9px] text-red-200">
+            SALUD MÍNIMA 20% · RELEVO URGENTE EN BOX
+          </div>
+        )}
+
         {car.dnf && (
           <div className="p-2.5 bg-red-950/85 border border-red-500 space-y-2">
             <span className="font-label-caps text-[10px] text-red-200 block">
-              {car.dnfReason ?? 'ABANDONO EN PISTA'}
+              {car.dsqReason ?? car.dnfReason ?? 'ABANDONO EN PISTA'}
             </span>
             <button
               type="button"
@@ -1771,139 +2140,218 @@ export function LiveRaceView({
           </div>
         )}
 
-        {/* 2 Pilotos en 1 Coche */}
+        {/* Pilotos compartiendo el mismo coche (2 en GT, 3 en Resistencia) */}
         <div className="space-y-1.5">
-          {/* Piloto EN PISTA */}
-          <div className={`p-2 border ${activeHealthStyle.card} space-y-1.5 transition-colors`}>
-            <div className="flex items-center gap-2">
-              <PersonPortrait
-                seedKey={activeCrew.fullName}
-                role="driver"
-                teamColor={activeLivery.primaryColor}
-                size={34}
-                className="w-8 h-8 border border-white/20 shrink-0"
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-label-caps text-[8px] text-primary-fixed-dim">
-                    EN PISTA
-                  </span>
-                  <span className={`font-data-mono text-xs font-bold tabular-nums ${activeHealthStyle.text}`}>
-                    {Math.round(activeHealth)}%
-                  </span>
-                </div>
-                <p className="font-headline-md text-xs text-white truncate">{activeCrew.fullName}</p>
-              </div>
-            </div>
-            <div className="h-1.5 bg-white/10">
-              <div
-                className={`h-full transition-all ${activeHealthStyle.bar}`}
-                style={{ width: `${activeHealth}%` }}
-              />
-            </div>
-          </div>
+          {crew.map((member) => {
+            const isActive = member.slot === activeSlot;
+            const health = car.driverHealth?.[member.slot] ?? 100;
+            const hStyle = getHealthPalette(health);
+            const driveSec = car.driverDriveTimeSec?.[member.slot] ?? 0;
+            const hasDriven = driveSec > 0.1;
+            const isSelectedSwap =
+              !isActive && car.driverSwapRequested && car.driverSwapTargetSlot === member.slot;
 
-          {/* Piloto EN BOX (clic manual para programar relevo) */}
-          <button
-            type="button"
-            disabled={Boolean(car.dnf)}
-            onClick={() =>
-              updatePlayerCar(1, (c) => ({
-                ...c,
-                driverSwapRequested: !c.driverSwapRequested,
-              }))
-            }
-            className={`w-full text-left p-2 border transition-colors cursor-pointer disabled:opacity-50 ${
-              car.driverSwapRequested
-                ? 'bg-emerald-950/45 border-emerald-400'
-                : 'bg-[#090d18] border-outline-variant/40 hover:border-primary-fixed-dim/70'
-            } space-y-1.5`}
-          >
-            <div className="flex items-center gap-2">
-              <PersonPortrait
-                seedKey={restingCrew.fullName}
-                role="driver"
-                teamColor="#facc15"
-                size={34}
-                className="w-8 h-8 border border-white/20 shrink-0"
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-label-caps text-[8px] text-amber-300">
-                    EN BOX
-                  </span>
-                  <span className={`font-data-mono text-xs font-bold tabular-nums ${restingHealthStyle.text}`}>
-                    {Math.round(restingHealth)}%
-                  </span>
+            if (isActive) {
+              return (
+                <div
+                  key={member.slot}
+                  className={`p-2 border ${hStyle.card} space-y-1 transition-colors`}
+                >
+                  <div className="flex items-center gap-2">
+                    <PersonPortrait
+                      seedKey={member.fullName}
+                      role="driver"
+                      teamColor={activeLivery.primaryColor}
+                      size={32}
+                      className="w-8 h-8 border border-white/20 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-label-caps text-[8px] text-primary-fixed-dim">
+                          EN PISTA {isEndurance ? `· ${formatCountdownSec(driveSec)}` : ''}
+                        </span>
+                        <span className={`font-data-mono text-xs font-bold tabular-nums ${hStyle.text}`}>
+                          {Math.round(health)}%
+                        </span>
+                      </div>
+                      <p className="font-headline-md text-xs text-white truncate">
+                        {member.fullName}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="h-1.5 bg-white/10">
+                    <div
+                      className={`h-full transition-all ${hStyle.bar}`}
+                      style={{ width: `${health}%` }}
+                    />
+                  </div>
                 </div>
-                <p className="font-headline-md text-xs text-white truncate">
-                  {restingCrew.fullName}
-                </p>
-              </div>
-            </div>
-            <div className="h-1.5 bg-white/10">
-              <div
-                className={`h-full transition-all ${restingHealthStyle.bar}`}
-                style={{ width: `${restingHealth}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[9px] pt-0.5">
+              );
+            }
+
+            return (
+              <button
+                key={member.slot}
+                type="button"
+                disabled={Boolean(car.dnf)}
+                onClick={() =>
+                  updatePlayerCar(1, (c) => {
+                    const toggleOff =
+                      c.driverSwapRequested && c.driverSwapTargetSlot === member.slot;
+                    return {
+                      ...c,
+                      driverSwapRequested: !toggleOff,
+                      driverSwapTargetSlot: member.slot,
+                    };
+                  })
+                }
+                className={`w-full text-left p-2 border transition-colors cursor-pointer disabled:opacity-50 ${
+                  isSelectedSwap
+                    ? 'bg-emerald-950/45 border-emerald-400'
+                    : 'bg-[#090d18] border-outline-variant/40 hover:border-primary-fixed-dim/70'
+                } space-y-1`}
+              >
+                <div className="flex items-center gap-2">
+                  <PersonPortrait
+                    seedKey={member.fullName}
+                    role="driver"
+                    teamColor={member.slot === 2 ? '#facc15' : '#a855f7'}
+                    size={30}
+                    className="w-7 h-7 border border-white/20 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={`font-label-caps text-[8px] ${
+                          isEndurance
+                            ? hasDriven
+                              ? 'text-emerald-300'
+                              : 'text-amber-300'
+                            : 'text-amber-300'
+                        }`}
+                      >
+                        {isEndurance
+                          ? `${hasDriven ? '✓ APTO' : 'PENDIENTE'} · ${formatCountdownSec(driveSec)}`
+                          : 'EN BOX'}
+                      </span>
+                      <span className={`font-data-mono text-[11px] font-bold tabular-nums ${hStyle.text}`}>
+                        {Math.round(health)}%
+                      </span>
+                    </div>
+                    <p className="font-headline-md text-[11px] text-white truncate">
+                      {member.fullName}
+                    </p>
+                  </div>
+                </div>
+                <div className="h-1 bg-white/10">
+                  <div
+                    className={`h-full transition-all ${hStyle.bar}`}
+                    style={{ width: `${health}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[8px]">
+                  <span
+                    className={`font-label-caps ${
+                      isSelectedSwap ? 'text-emerald-300' : 'text-on-surface-variant'
+                    }`}
+                  >
+                    {isSelectedSwap ? 'RELEVO SELECCIONADO ✓' : 'ELEGIR PARA RELEVO'}
+                  </span>
+                  <span className="font-data-mono text-white/65">+1.8s</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Gestión de Combustible: Discreto (% + NO) en Resistencia vs Litros en GT */}
+        {isEndurance ? (
+          <div className="bg-[#090d18] border border-outline-variant/35 p-2 space-y-1.5">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-label-caps text-on-surface-variant">COMBUSTIBLE 24H</span>
               <span
-                className={`font-label-caps ${
-                  car.driverSwapRequested ? 'text-emerald-300' : 'text-on-surface-variant'
+                className={`font-data-mono font-bold tabular-nums ${
+                  car.fuelPct < 20 ? 'text-red-400' : 'text-amber-300'
                 }`}
               >
-                {car.driverSwapRequested ? 'RELEVO EN BOX ✓' : 'RELEVAR EN BOX'}
+                {Math.round(car.fuelPct)}% · ~{formatCountdownSec(enduFuelSecLeft)}
               </span>
-              <span className="font-data-mono text-white/65">+2.3s</span>
             </div>
-          </button>
-        </div>
-
-        {/* Gestión de Combustible */}
-        <div className="bg-[#090d18] border border-outline-variant/35 p-2 space-y-1.5">
-          <div className="flex items-center justify-between text-[10px]">
-            <span className="font-label-caps text-on-surface-variant">COMBUSTIBLE</span>
-            <span
-              className={`font-data-mono font-bold tabular-nums ${
-                car.fuelLiters < 18 ? 'text-red-400' : 'text-amber-300'
-              }`}
-            >
-              {car.fuelLiters.toFixed(1)} L / 100 L · ~{fuelLapsLeft.toFixed(1)}v
-            </span>
-          </div>
-          <div className="h-1.5 bg-white/10">
-            <div
-              className={`h-full transition-all ${
-                car.fuelLiters < 18 ? 'bg-red-500' : 'bg-amber-400'
-              }`}
-              style={{ width: `${Math.min(100, car.fuelLiters)}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-1 pt-0.5">
-            <span className="font-label-caps text-[8px] text-on-surface-variant">
-              REPOSTAR
-            </span>
-            <div className="flex gap-1">
-              {[50, 75, 100].map((liters) => (
-                <button
-                  key={liters}
-                  type="button"
-                  onClick={() =>
-                    updatePlayerCar(1, (c) => ({ ...c, refuelTargetLiters: liters }))
-                  }
-                  className={`px-2 py-1 min-h-[26px] font-data-mono text-[9px] font-bold border cursor-pointer ${
-                    car.refuelTargetLiters === liters
-                      ? 'bg-amber-400 text-slate-950 border-amber-300'
-                      : 'bg-white/5 text-on-surface-variant border-outline-variant/40 hover:text-white'
-                  }`}
-                >
-                  {liters}L
-                </button>
-              ))}
+            <div className="h-1.5 bg-white/10">
+              <div
+                className={`h-full transition-all ${
+                  car.fuelPct < 20 ? 'bg-red-500' : 'bg-amber-400'
+                }`}
+                style={{ width: `${Math.min(100, car.fuelPct)}%` }}
+              />
+            </div>
+            <div className="space-y-1 pt-0.5">
+              <span className="font-label-caps text-[8px] text-on-surface-variant block">
+                REPOSTAR EN BOX
+              </span>
+              <div className="grid grid-cols-6 gap-1">
+                {([100, 80, 60, 40, 20, 0] as const).map((pctOpt) => (
+                  <button
+                    key={pctOpt}
+                    type="button"
+                    onClick={() => updatePlayerCar(1, (c) => ({ ...c, fuelAddPct: pctOpt }))}
+                    className={`py-1 min-h-[26px] font-data-mono text-[9px] font-bold border cursor-pointer ${
+                      (car.fuelAddPct ?? 100) === pctOpt
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-white/5 text-on-surface-variant border-outline-variant/40 hover:text-white'
+                    }`}
+                  >
+                    {pctOpt === 0 ? 'NO' : `${pctOpt}%`}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="bg-[#090d18] border border-outline-variant/35 p-2 space-y-1.5">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-label-caps text-on-surface-variant">COMBUSTIBLE</span>
+              <span
+                className={`font-data-mono font-bold tabular-nums ${
+                  car.fuelLiters < 18 ? 'text-red-400' : 'text-amber-300'
+                }`}
+              >
+                {car.fuelLiters.toFixed(1)} L / 100 L · ~{fuelLapsLeft.toFixed(1)}v
+              </span>
+            </div>
+            <div className="h-1.5 bg-white/10">
+              <div
+                className={`h-full transition-all ${
+                  car.fuelLiters < 18 ? 'bg-red-500' : 'bg-amber-400'
+                }`}
+                style={{ width: `${Math.min(100, car.fuelLiters)}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-1 pt-0.5">
+              <span className="font-label-caps text-[8px] text-on-surface-variant">
+                REPOSTAR
+              </span>
+              <div className="flex gap-1">
+                {[50, 75, 100].map((liters) => (
+                  <button
+                    key={liters}
+                    type="button"
+                    onClick={() =>
+                      updatePlayerCar(1, (c) => ({ ...c, refuelTargetLiters: liters }))
+                    }
+                    className={`px-2 py-1 min-h-[26px] font-data-mono text-[9px] font-bold border cursor-pointer ${
+                      car.refuelTargetLiters === liters
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-white/5 text-on-surface-variant border-outline-variant/40 hover:text-white'
+                    }`}
+                  >
+                    {liters}L
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Neumático actual */}
         <div
@@ -1941,16 +2389,18 @@ export function LiveRaceView({
               {tyreLapsLeft.toFixed(1)} VUELTAS
             </span>
             <span className="font-data-mono text-[10px] text-on-surface-variant tabular-nums">
-              BOX ~{(playerPitTimeSec + (car.driverSwapRequested ? 2.3 : 0)).toFixed(1)}s · {car.pitStops}P
+              BOX ~{estBoxSec.toFixed(1)}s · {car.pitStops}P
             </span>
           </div>
         </div>
 
-        {/* Ritmo y P2P */}
+        {/* Ritmo y P2P / Batería ERS */}
         <div className="grid grid-cols-12 gap-1.5 items-center">
           <div className="col-span-8 bg-[#090d18] border border-outline-variant/30 p-1.5">
             <div className="flex items-center justify-between text-[9px] mb-1 px-0.5">
-              <span className="font-label-caps text-on-surface-variant">RITMO</span>
+              <span className="font-label-caps text-on-surface-variant">
+                {isEndurance ? 'MAPA' : 'RITMO'}
+              </span>
               <span className="font-label-caps text-primary-fixed-dim">{paceLabel}</span>
             </div>
             <div className="flex items-center gap-1">
@@ -2011,11 +2461,11 @@ export function LiveRaceView({
 
           <button
             type="button"
-            disabled={car.p2pCharges === 0 && !car.ersEnabled}
+            disabled={isEndurance ? car.ersCharge <= 0.1 : car.p2pCharges === 0 && !car.ersEnabled}
             onClick={() =>
               updatePlayerCar(1, (c) => ({
                 ...c,
-                ersEnabled: !c.ersEnabled,
+                ersEnabled: isEndurance && c.ersCharge <= 0.1 ? false : !c.ersEnabled,
               }))
             }
             className={`col-span-4 h-full min-h-[48px] border flex flex-col items-center justify-center cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
@@ -2026,12 +2476,12 @@ export function LiveRaceView({
           >
             <span className="material-symbols-outlined text-lg leading-none">bolt</span>
             <span className="font-data-mono text-[9px] font-bold mt-0.5 tabular-nums">
-              P2P x{car.p2pCharges}
+              {isEndurance ? `ERS ${Math.round(car.ersCharge)}%` : `P2P x${car.p2pCharges}`}
             </span>
           </button>
         </div>
 
-        {/* Selector compuesto box (Div 1 solo H y W) + Botón BOX */}
+        {/* Selector compuesto box + Botón BOX */}
         <div className="flex items-center gap-1.5">
           <div className="flex border border-outline-variant/40 bg-[#090d18]">
             {ALL_COMPOUNDS.map((cmp) => {
@@ -2112,7 +2562,11 @@ export function LiveRaceView({
                     : 'BOXES LISTO ✓'
                   : car.driverSwapRequested
                     ? 'BOX + RELEVO'
-                    : 'BOX + LITROS'}
+                    : isEndurance
+                      ? (car.fuelAddPct ?? 100) === 0
+                        ? 'BOX (SIN FUEL)'
+                        : `BOX +${car.fuelAddPct ?? 100}%`
+                      : 'BOX + LITROS'}
           </button>
         </div>
       </div>
@@ -2471,6 +2925,7 @@ export function LiveRaceView({
             teamName: r.teamName,
             teamColor: r.teamColor,
             isPlayer: r.isPlayer,
+            carClass: r.carClass,
             metricPrimary: r.position === 1 ? `${mins}:${secs}` : `+${r.gapSec.toFixed(2)}s`,
             showPortrait: true,
           };
@@ -2485,10 +2940,16 @@ export function LiveRaceView({
         teamName: c.teamName,
         teamColor: c.teamColor,
         isPlayer: Boolean(c.driverIndex),
+        carClass: c.carClass,
         metricPrimary: `#${c.number}`,
         showPortrait: true,
       }));
   }, [story?.weekend.gridResults, cars]);
+
+  const visibleTowerCars = useMemo(() => {
+    if (!isMulti || towerClassFilter === 'all') return cars;
+    return cars.filter((c) => c.carClass === towerClassFilter);
+  }, [cars, isMulti, towerClassFilter]);
 
   return (
     <div
@@ -2544,7 +3005,8 @@ export function LiveRaceView({
                   </button>
                 </div>
                 <span className="px-2.5 py-2 bg-[#070b15] border border-primary-fixed-dim/45 font-data-mono text-[11px] text-primary-fixed-dim">
-                  {totalSimLaps} VUELTAS
+                  {isEndurance ? `${formatCountdownSec(enduranceDurationSec)} RELOJ` : `${totalSimLaps} VUELTAS`}
+                  {isMulti ? ' · 40 COCHES' : ''}
                 </span>
               </div>
             </div>
@@ -2552,8 +3014,8 @@ export function LiveRaceView({
             {preRaceTab === 'grid' ? (
               <div className="animate-broadcast-slide max-h-[56vh] overflow-y-auto custom-scrollbar pr-1">
                 <BroadcastGridBoard
-                  title="PARRILLA DE SALIDA"
-                  subtitle={`GP ${circuit.name.toUpperCase()} · ${totalSimLaps} VUELTAS`}
+                  title={isMulti ? 'PARRILLA MULTICLASE (40 COCHES)' : 'PARRILLA DE SALIDA'}
+                  subtitle={`GP ${circuit.name.toUpperCase()} · ${isEndurance ? formatCountdownSec(enduranceDurationSec) : `${totalSimLaps} VUELTAS`}`}
                   entries={preRaceGridEntries}
                   mode="grid"
                   compact
@@ -2659,21 +3121,28 @@ export function LiveRaceView({
                   </div>
                 </div>
 
-                {/* Selección de Estrategia: Coche Compartido GT (2 Pilotos + Litros) vs 2 Coches */}
-                {isGT ? (
+                {/* Selección de Estrategia: Coche Compartido (GT / Resistencia) vs 2 Coches (Monoplazas) */}
+                {isSharedCar ? (
                   <div className="p-3.5 sm:p-4 bg-[#070b15] border border-outline-variant/45 space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                       <div>
                         <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
-                          COCHE COMPARTIDO GT · SALIDA P{p1Car.startGrid}
+                          {isEndurance
+                            ? `PROTOTIPO COMPARTIDO (3 PILOTOS) · SALIDA P${p1Car.startGrid}`
+                            : `COCHE COMPARTIDO GT · SALIDA P${p1Car.startGrid}`}
                         </span>
                         <span className="font-headline-md text-base text-white">
-                          {p1Car.teamName} #{p1Car.number} · Gestión de Relevo y Litros
+                          {p1Car.teamName} #{p1Car.number} · {isEndurance ? 'Relevos Obligatorios y Combustible' : 'Gestión de Relevo y Litros'}
                         </span>
                       </div>
                       {isGTDiv1 && (
                         <span className="font-label-caps text-[9px] text-amber-300">
                           DIV. 1: SOLO DUROS (H) Y LLUVIA (W)
+                        </span>
+                      )}
+                      {isEndurance && (
+                        <span className="font-label-caps text-[9px] text-amber-300">
+                          OBLIGATORIO: LOS 3 PILOTOS EN PISTA (&gt;00:00) O DSQ · SALUD MÍN. 20%
                         </span>
                       )}
                     </div>
@@ -2683,7 +3152,7 @@ export function LiveRaceView({
                         <span className="font-label-caps text-[9px] text-on-surface-variant block">
                           PILOTO TITULAR DE SALIDA
                         </span>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className={`grid gap-2 ${isEndurance ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
                           {(p1Car.crewDrivers ?? []).map((crewMember) => {
                             const active = gtStartDriverSlot === crewMember.slot;
                             return (
@@ -2691,7 +3160,7 @@ export function LiveRaceView({
                                 key={crewMember.slot}
                                 type="button"
                                 onClick={() => setGtStartDriverSlot(crewMember.slot)}
-                                className={`p-2.5 border text-left flex items-center gap-2 cursor-pointer transition-colors min-h-[54px] ${
+                                className={`p-2 border text-left flex items-center gap-2 cursor-pointer transition-colors min-h-[54px] ${
                                   active
                                     ? 'border-primary-fixed-dim bg-primary-fixed-dim/18'
                                     : 'border-outline-variant/40 bg-[#0b101d] hover:border-white/50'
@@ -2700,8 +3169,14 @@ export function LiveRaceView({
                                 <PersonPortrait
                                   seedKey={crewMember.fullName}
                                   role="driver"
-                                  teamColor={crewMember.slot === 1 ? activeLivery.primaryColor : '#facc15'}
-                                  size={34}
+                                  teamColor={
+                                    crewMember.slot === 1
+                                      ? activeLivery.primaryColor
+                                      : crewMember.slot === 2
+                                        ? '#facc15'
+                                        : '#a855f7'
+                                  }
+                                  size={32}
                                   className="w-8 h-8 border border-white/15 shrink-0"
                                 />
                                 <div className="min-w-0">
@@ -2718,39 +3193,73 @@ export function LiveRaceView({
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-[9px]">
-                          <span className="font-label-caps text-on-surface-variant">
-                            COMBUSTIBLE INICIAL (LITROS)
-                          </span>
-                          <span className="font-data-mono text-amber-300 tabular-nums">
-                            ~{(gtStartFuelLiters / gtFuelBurnPerLapBase).toFixed(1)} VUELTAS
-                          </span>
+                      {isEndurance ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-[9px]">
+                            <span className="font-label-caps text-on-surface-variant">
+                              COMBUSTIBLE INICIAL (%)
+                            </span>
+                            <span className="font-data-mono text-amber-300 tabular-nums">
+                              ~{formatCountdownSec((enduranceStartFuelPct / 0.41))} AUTONOMÍA
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-5 gap-1.5">
+                            {([100, 80, 60, 40, 20] as const).map((pctVal) => (
+                              <button
+                                key={pctVal}
+                                type="button"
+                                onClick={() => setEnduranceStartFuelPct(pctVal)}
+                                className={`p-2 min-h-[54px] border text-center cursor-pointer transition-colors ${
+                                  enduranceStartFuelPct === pctVal
+                                    ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                                    : 'border-outline-variant/40 bg-[#0b101d] text-on-surface-variant hover:text-white'
+                                }`}
+                              >
+                                <span className="font-data-mono text-xs sm:text-sm font-bold block tabular-nums">
+                                  {pctVal}%
+                                </span>
+                                <span className="font-label-caps text-[7px] block">
+                                  {pctVal === 100 ? 'LLENO' : 'CARGA'}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <div className="grid grid-cols-3 gap-2">
-                          {[
-                            { l: 55, tag: 'LIGERO' },
-                            { l: 75, tag: 'EQUILIBRADO' },
-                            { l: 100, tag: 'DEPÓSITO LLENO' },
-                          ].map((opt) => (
-                            <button
-                              key={opt.l}
-                              type="button"
-                              onClick={() => setGtStartFuelLiters(opt.l)}
-                              className={`p-2 min-h-[54px] border text-center cursor-pointer transition-colors ${
-                                gtStartFuelLiters === opt.l
-                                  ? 'border-amber-400 bg-amber-400/20 text-amber-200'
-                                  : 'border-outline-variant/40 bg-[#0b101d] text-on-surface-variant hover:text-white'
-                              }`}
-                            >
-                              <span className="font-data-mono text-sm font-bold block tabular-nums">
-                                {opt.l} L
-                              </span>
-                              <span className="font-label-caps text-[8px] block">{opt.tag}</span>
-                            </button>
-                          ))}
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-[9px]">
+                            <span className="font-label-caps text-on-surface-variant">
+                              COMBUSTIBLE INICIAL (LITROS)
+                            </span>
+                            <span className="font-data-mono text-amber-300 tabular-nums">
+                              ~{(gtStartFuelLiters / gtFuelBurnPerLapBase).toFixed(1)} VUELTAS
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            {[
+                              { l: 55, tag: 'LIGERO' },
+                              { l: 75, tag: 'EQUILIBRADO' },
+                              { l: 100, tag: 'DEPÓSITO LLENO' },
+                            ].map((opt) => (
+                              <button
+                                key={opt.l}
+                                type="button"
+                                onClick={() => setGtStartFuelLiters(opt.l)}
+                                className={`p-2 min-h-[54px] border text-center cursor-pointer transition-colors ${
+                                  gtStartFuelLiters === opt.l
+                                    ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                                    : 'border-outline-variant/40 bg-[#0b101d] text-on-surface-variant hover:text-white'
+                                }`}
+                              >
+                                <span className="font-data-mono text-sm font-bold block tabular-nums">
+                                  {opt.l} L
+                                </span>
+                                <span className="font-label-caps text-[8px] block">{opt.tag}</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 border-t border-white/10">
@@ -2825,27 +3334,51 @@ export function LiveRaceView({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-label-caps text-[9px] text-on-surface-variant">
-                            REPOSTAJE OBJETIVO EN BOX
-                          </span>
-                          <div className="flex gap-1.5">
-                            {[50, 75, 100].map((l) => (
-                              <button
-                                key={l}
-                                type="button"
-                                onClick={() => setGtRefuelLiters(l)}
-                                className={`px-2.5 h-8 font-data-mono text-[10px] font-bold border cursor-pointer ${
-                                  gtRefuelLiters === l
-                                    ? 'bg-amber-400 text-slate-950 border-amber-300'
-                                    : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
-                                }`}
-                              >
-                                {l}L
-                              </button>
-                            ))}
+                        {isEndurance ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-label-caps text-[9px] text-on-surface-variant">
+                              REPOSTAJE PLAN EN BOX
+                            </span>
+                            <div className="flex gap-1">
+                              {([100, 80, 60, 40, 20, 0] as const).map((pctOpt) => (
+                                <button
+                                  key={pctOpt}
+                                  type="button"
+                                  onClick={() => setEnduranceRefuelPct(pctOpt)}
+                                  className={`px-2 h-8 font-data-mono text-[9px] font-bold border cursor-pointer ${
+                                    enduranceRefuelPct === pctOpt
+                                      ? 'bg-amber-400 text-slate-950 border-amber-300'
+                                      : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
+                                  }`}
+                                >
+                                  {pctOpt === 0 ? 'NO' : `${pctOpt}%`}
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-label-caps text-[9px] text-on-surface-variant">
+                              REPOSTAJE OBJETIVO EN BOX
+                            </span>
+                            <div className="flex gap-1.5">
+                              {[50, 75, 100].map((l) => (
+                                <button
+                                  key={l}
+                                  type="button"
+                                  onClick={() => setGtRefuelLiters(l)}
+                                  className={`px-2.5 h-8 font-data-mono text-[10px] font-bold border cursor-pointer ${
+                                    gtRefuelLiters === l
+                                      ? 'bg-amber-400 text-slate-950 border-amber-300'
+                                      : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
+                                  }`}
+                                >
+                                  {l}L
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -3025,9 +3558,9 @@ export function LiveRaceView({
 
               <button
                 type="button"
-                disabled={isGT ? !startComp1 : !startComp1 || !startComp2}
+                disabled={isSharedCar ? !startComp1 : !startComp1 || !startComp2}
                 onClick={() => {
-                  if (isGT) {
+                  if (isSharedCar) {
                     if (!startComp1) return;
                   } else if (!startComp1 || !startComp2) {
                     return;
@@ -3036,7 +3569,7 @@ export function LiveRaceView({
                   const startCounts: Partial<Record<TyreCompoundId, number>> = {
                     [startComp1!]: 1,
                   };
-                  if (!isGT && startComp2) {
+                  if (!isSharedCar && startComp2) {
                     startCounts[startComp2] = (startCounts[startComp2] ?? 0) + 1;
                   }
 
@@ -3074,22 +3607,27 @@ export function LiveRaceView({
                   setCars((prev) =>
                     prev.map((c) => {
                       if (c.driverIndex === 1) {
-                        if (isGT && c.isSharedGTCar && c.crewDrivers) {
+                        if (isSharedCar && c.isSharedGTCar && c.crewDrivers) {
                           const starter =
                             c.crewDrivers.find((d) => d.slot === gtStartDriverSlot) ??
                             c.crewDrivers[0];
+                          const nextDefault =
+                            c.crewDrivers.find((d) => d.slot !== starter.slot)?.slot ?? 2;
                           return {
                             ...c,
                             compound: startComp1!,
                             nextCompound: resolvedNext1,
                             activeDriverSlot: starter.slot,
+                            driverSwapTargetSlot: nextDefault,
                             fullName: starter.fullName,
                             shortName: starter.shortName,
                             baseSkill: starter.baseSkill,
                             attack: starter.attack,
                             defense: starter.defense,
-                            fuelLiters: gtStartFuelLiters,
-                            refuelTargetLiters: gtRefuelLiters,
+                            fuelLiters: isGT ? gtStartFuelLiters : 100,
+                            refuelTargetLiters: isGT ? gtRefuelLiters : 100,
+                            fuelPct: isEndurance ? enduranceStartFuelPct : 100,
+                            fuelAddPct: isEndurance ? enduranceRefuelPct : 100,
                           };
                         }
                         return { ...c, compound: startComp1!, nextCompound: resolvedNext1 };
@@ -3104,9 +3642,9 @@ export function LiveRaceView({
                 }}
                 className="flex-1 sm:flex-none px-6 py-3 min-h-[44px] bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                {(isGT ? Boolean(startComp1) : Boolean(startComp1 && startComp2))
+                {(isSharedCar ? Boolean(startComp1) : Boolean(startComp1 && startComp2))
                   ? 'CONFIRMAR E IR AL SEMÁFORO'
-                  : isGT
+                  : isSharedCar
                     ? 'ELIGE NEUMÁTICO DE SALIDA'
                     : 'ELIGE NEUMÁTICOS PARA AMBOS PILOTOS'}
               </button>
@@ -3188,6 +3726,7 @@ export function LiveRaceView({
               circuit={circuit}
               discipline={activeDiscipline}
               seriesTierIndex={gtTierIndex}
+              isWideTrack={isWideTrack}
               trackSkin={activeTrackSkin}
               enduranceNightFactor={enduranceNightFactor}
               playerLivery={activeLivery}
@@ -3225,7 +3764,7 @@ export function LiveRaceView({
 
       {showTower && (
         <aside
-          className={`absolute top-3 left-3 z-20 w-[238px] sm:w-[252px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col max-h-[calc(100%-82px)] transition-opacity duration-700 ${
+          className={`absolute top-3 left-3 z-20 w-[244px] sm:w-[260px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col max-h-[calc(100%-82px)] transition-opacity duration-700 ${
             raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         >
@@ -3235,21 +3774,50 @@ export function LiveRaceView({
                 {isEndurance ? 'RESISTENCIA' : isGT ? 'GT · BoP' : 'CARRERA'}
               </span>
               <span className="font-data-mono text-[10px] text-primary-fixed-dim tabular-nums">
-                Vuelta {leaderLap}/{totalSimLaps}
+                {isEndurance
+                  ? `${formatCountdownSec(raceRemainingSec)} · V${leaderLap}`
+                  : `Vuelta ${leaderLap}/${totalSimLaps}`}
               </span>
             </div>
             <div className="py-2 px-2">
               <span className="font-headline-md text-[11px] text-white block">
-                {onlineRaceConfig ? 'LIGA ONLINE' : 'PUNTOS'}
+                {onlineRaceConfig ? 'LIGA ONLINE' : isMulti ? 'MULTICLASE' : 'PUNTOS'}
               </span>
               <span className="font-data-mono text-[10px] text-on-surface-variant">
-                {isEndurance ? enduranceTimeLabel : 'Top 10'}
+                {isEndurance ? enduranceTimeLabel : isMulti ? 'HYP + GT (40)' : 'Top 10'}
               </span>
             </div>
           </div>
 
+          {isMulti && (
+            <div className="grid grid-cols-3 border-b border-outline-variant/35 bg-[#0a0f1d]">
+              {(
+                [
+                  { id: 'all', label: `TODOS (${cars.length})` },
+                  { id: 'HYP', label: 'HYP (20)' },
+                  { id: 'GT', label: 'GT (20)' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setTowerClassFilter(tab.id)}
+                  className={`py-1.5 font-label-caps text-[9px] cursor-pointer transition-colors ${
+                    towerClassFilter === tab.id
+                      ? 'bg-primary-fixed-dim/20 text-primary-fixed-dim border-b-2 border-primary-fixed-dim'
+                      : 'text-on-surface-variant hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="overflow-y-auto custom-scrollbar divide-y divide-white/[0.05]">
-            {cars.map((c) => {
+            {visibleTowerCars.map((c, idx) => {
+              const displayPos =
+                isMulti && towerClassFilter !== 'all' ? idx + 1 : c.position;
               const delta = c.startGrid - c.position;
               const isPlayer = Boolean(c.driverIndex);
               const comp = TYRE_COMPOUND_META[c.compound];
@@ -3267,10 +3835,10 @@ export function LiveRaceView({
                     isPlayer
                       ? 'bg-white/[0.15] hover:bg-white/[0.22] cursor-pointer'
                       : 'hover:bg-white/[0.04]'
-                  } ${c.position === 10 ? 'border-b border-emerald-400/50' : ''}`}
+                  } ${displayPos === 10 ? 'border-b border-emerald-400/50' : ''}`}
                 >
                   <span className="w-4 text-right font-data-mono text-[10px] text-on-surface-variant shrink-0">
-                    {c.position}
+                    {displayPos}
                   </span>
                   <span
                     className="w-1 h-3.5 shrink-0"
@@ -3283,6 +3851,17 @@ export function LiveRaceView({
                             : c.teamColor,
                     }}
                   />
+                  {isMulti && c.carClass && (
+                    <span
+                      className={`px-1 py-0.5 text-[7px] font-data-mono font-bold shrink-0 ${
+                        c.carClass === 'HYP'
+                          ? 'bg-cyan-500/20 text-cyan-200'
+                          : 'bg-amber-500/20 text-amber-200'
+                      }`}
+                    >
+                      {c.carClass}
+                    </span>
+                  )}
                   <span
                     className={`flex-1 truncate font-medium ${
                       isPlayer ? 'text-white font-bold' : 'text-on-surface'
@@ -3313,7 +3892,9 @@ export function LiveRaceView({
                     }`}
                   >
                     {c.dnf
-                      ? 'DNF'
+                      ? c.dsqReason
+                        ? 'DSQ'
+                        : 'DNF'
                       : c.finished
                         ? c.position === 1
                           ? 'META'
@@ -3402,8 +3983,8 @@ export function LiveRaceView({
             {(
               [
                 { id: 'satelite', label: 'SAT' },
-                { id: 'seguir', label: isGT ? 'COCHE' : 'P1' },
-                ...(!isGT ? ([{ id: 'seguir2', label: 'P2' }] as const) : []),
+                { id: 'seguir', label: isSharedCar ? 'COCHE' : 'P1' },
+                ...(!isSharedCar ? ([{ id: 'seguir2', label: 'P2' }] as const) : []),
                 { id: 'helicoptero', label: 'HELI' },
                 { id: 'libre', label: 'LIBRE' },
               ] as const
@@ -3413,7 +3994,7 @@ export function LiveRaceView({
                 type="button"
                 onClick={() => {
                   setCamMode(m.id);
-                  if (m.id === 'satelite') setFocusDriver(isGT ? 1 : 'ambos');
+                  if (m.id === 'satelite') setFocusDriver(isSharedCar ? 1 : 'ambos');
                 }}
                 className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
                   camMode === m.id
@@ -3449,10 +4030,12 @@ export function LiveRaceView({
           </button>
 
           <span className="font-headline-md text-[11px] text-white px-1.5 whitespace-nowrap tabular-nums">
-            V{leaderLap}/{totalSimLaps}
+            {isEndurance
+              ? `${formatCountdownSec(raceRemainingSec)} · V${leaderLap}`
+              : `V${leaderLap}/${totalSimLaps}`}
           </span>
 
-          {([1, 3] as const).map((spd) => (
+          {(isEndurance ? ([1, 2, 4] as const) : ([1, 3] as const)).map((spd) => (
             <button
               key={spd}
               type="button"
@@ -3471,9 +4054,35 @@ export function LiveRaceView({
 
       {/* Torre de tiempos móvil desplegable */}
       {showMobileTower && (
-        <div className="md:hidden bg-[#0c1120] border-b border-outline-variant/40 px-2.5 py-2">
+        <div className="md:hidden bg-[#0c1120] border-b border-outline-variant/40 px-2.5 py-2 space-y-2">
+          {isMulti && (
+            <div className="grid grid-cols-3 border border-outline-variant/40 bg-[#080c17]">
+              {(
+                [
+                  { id: 'all', label: `TODOS (${cars.length})` },
+                  { id: 'HYP', label: 'HYP (20)' },
+                  { id: 'GT', label: 'GT (20)' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setTowerClassFilter(tab.id)}
+                  className={`py-1.5 font-label-caps text-[9px] cursor-pointer ${
+                    towerClassFilter === tab.id
+                      ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
+                      : 'text-on-surface-variant'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto custom-scrollbar">
-            {cars.map((c) => {
+            {visibleTowerCars.map((c, idx) => {
+              const displayPos =
+                isMulti && towerClassFilter !== 'all' ? idx + 1 : c.position;
               const isPlayer = Boolean(c.driverIndex);
               const comp = TYRE_COMPOUND_META[c.compound];
               return (
@@ -3483,7 +4092,7 @@ export function LiveRaceView({
                     isPlayer ? 'bg-cyan-500/15 border-cyan-400/50' : 'bg-[#080c17] border-white/5'
                   }`}
                 >
-                  <span className="w-4 font-data-mono text-white/75">{c.position}</span>
+                  <span className="w-4 font-data-mono text-white/75">{displayPos}</span>
                   <span
                     className="w-1 h-3 shrink-0"
                     style={{
@@ -3495,6 +4104,17 @@ export function LiveRaceView({
                             : c.teamColor,
                     }}
                   />
+                  {isMulti && c.carClass && (
+                    <span
+                      className={`px-1 py-0.5 text-[7px] font-data-mono font-bold shrink-0 ${
+                        c.carClass === 'HYP'
+                          ? 'bg-cyan-500/20 text-cyan-200'
+                          : 'bg-amber-500/20 text-amber-200'
+                      }`}
+                    >
+                      {c.carClass}
+                    </span>
+                  )}
                   <span className={`flex-1 truncate ${isPlayer ? 'text-white font-bold' : 'text-on-surface'}`}>
                     {c.shortName}
                   </span>
@@ -3505,7 +4125,15 @@ export function LiveRaceView({
                     {c.compound}
                   </span>
                   <span className="font-data-mono text-[9px] text-white/75">
-                    {c.dnf ? 'DNF' : c.inPit ? 'PIT' : c.position === 1 ? 'LÍD' : `+${c.gapToLeaderSec.toFixed(1)}`}
+                    {c.dnf
+                      ? c.dsqReason
+                        ? 'DSQ'
+                        : 'DNF'
+                      : c.inPit
+                        ? 'PIT'
+                        : c.position === 1
+                          ? 'LÍD'
+                          : `+${c.gapToLeaderSec.toFixed(1)}`}
                   </span>
                 </div>
               );
@@ -3516,8 +4144,8 @@ export function LiveRaceView({
 
       <aside
         className={`md:absolute md:top-3 md:right-3 z-20 w-full ${
-          isGT
-            ? 'md:w-[292px] grid grid-cols-1 md:flex md:flex-col'
+          isSharedCar
+            ? 'md:w-[306px] grid grid-cols-1 md:flex md:flex-col'
             : 'md:w-[268px] grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-col'
         } gap-2.5 p-2.5 md:p-0 transition-opacity duration-700 ${
           raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
@@ -3544,8 +4172,8 @@ export function LiveRaceView({
             </div>
           </div>
         )}
-        {isGT ? (
-          renderGTRacePanel(p1Car)
+        {isSharedCar ? (
+          renderSharedCarPanel(p1Car)
         ) : (
           <>
             {renderDriverPanel(p1Car, 1)}

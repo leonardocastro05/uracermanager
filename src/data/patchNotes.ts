@@ -15,6 +15,31 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.13',
+    date: '15 Dic 2026',
+    title: 'Modo Resistencia (3 Pilotos) y Parrillas Multiclase de 40 Coches',
+    summary:
+      'Desbloqueo público de Prototipos & Resistencia con carreras cronometradas (1X/2X/4X), regla obligatoria de 3 pilotos, salud mínima del 20% compartida con GT, repostaje discreto y tráfico multiclase Hypercar + GT de 40 coches.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'Modo Resistencia abierto: carreras por reloj (10 min LMP3 · 6 citas, 12 min LMP2 · 8 citas y 15 min Hypercar 24H · 10 citas) con selector de velocidad 1X, 2X y 4X en circuitos amplios.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Plantilla de 3 pilotos compartiendo 1 prototipo con cronómetro individual en pista: todos deben salir a pista al menos una vez o el equipo queda descalificado (DSQ).',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Parrillas multiclase de 40 coches (20 Hypercars + 20 GT) desde GT3 en GT & Turismos y en Hypercar 24H de Resistencia, con gestión real de tráfico y banderas azules.',
+      },
+      {
+        category: 'BALANCE',
+        text: 'Salud mínima del piloto fijada al 20% compartida entre GT y Resistencia (penalización de ritmo bajo el 30% sin accidente) y repostaje discreto en Resistencia (100%, 80%, 60%, 40%, 20% o 0%).',
+      },
+    ],
+  },
+  {
     version: 'v0.9.12',
     date: '15 Dic 2026',
     title: 'Cámaras Más Cercanas, Qualy a Boxes y Guardado Persistente en MongoDB',

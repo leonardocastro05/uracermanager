@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
-import { DISCIPLINES_CONFIG, MARKET_DRIVERS, MARKET_STAFF } from '../data/gameData';
+import {
+  DISCIPLINES_CONFIG,
+  getRequiredDriverCount,
+  MARKET_DRIVERS,
+  MARKET_STAFF,
+} from '../data/gameData';
 import { isRosterComplete, useGame } from '../context/GameContext';
 import {
   DriverImportance,
@@ -53,6 +58,7 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
   if (!story) return null;
 
   const rosterDone = isRosterComplete(story);
+  const requiredDrivers = getRequiredDriverCount(story.discipline);
 
   const staffSlots: {
     role: StaffRole;
@@ -117,7 +123,7 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
           >
             {rosterDone
               ? 'PLANTILLA COMPLETA · CALENDARIO ACTIVO'
-              : `FALTAN ${Math.max(0, 2 - story.drivers.length)} PILOTO(S) Y ${
+              : `FALTAN ${Math.max(0, requiredDrivers - story.drivers.length)} PILOTO(S) Y ${
                   Object.values(story.staff).filter((s) => s === null).length
                 } TÉCNICO(S)`}
           </span>
@@ -131,13 +137,17 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
         </div>
       </div>
 
-      {/* 2 Pilotos Titulares */}
+      {/* Pilotos Titulares (2 o 3 según disciplina) */}
       <section className="space-y-4">
         <h3 className="font-label-caps text-secondary tracking-widest">
-          PILOTOS TITULARES ({story.drivers.length}/2)
+          PILOTOS TITULARES ({story.drivers.length}/{requiredDrivers})
         </h3>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {[0, 1].map((idx) => {
+        <div
+          className={`grid grid-cols-1 ${
+            requiredDrivers === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
+          } gap-5`}
+        >
+          {Array.from({ length: requiredDrivers }, (_, idx) => idx).map((idx) => {
             const driver = story.drivers[idx];
             if (!driver) {
               return (

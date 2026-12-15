@@ -25,6 +25,9 @@ export type CameraMode3D =
 export interface RaceCar3DInput {
   id: string;
   driverIndex?: 1 | 2;
+  vehicleDiscipline?: DisciplineId;
+  vehicleTierIndex?: number;
+  carClass?: 'HYP' | 'GT';
   shortName: string;
   position: number;
   teamColor: string;
@@ -80,9 +83,35 @@ const COMPOUND_COLOR: Record<'S' | 'M' | 'H' | 'W', string> = {
   W: '#0ea5e9',
 };
 
+const CAM_ZOOM_STORAGE_KEY = 'veloce_camera_zoom_v1';
+const MIN_CAM_ZOOM = 0.28;
+const MAX_CAM_ZOOM = 2.6;
+
+function loadSavedCamZoom(): number {
+  try {
+    const raw = window.localStorage.getItem(CAM_ZOOM_STORAGE_KEY);
+    if (!raw) return 1.0;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return 1.0;
+    return THREE.MathUtils.clamp(parsed, MIN_CAM_ZOOM, MAX_CAM_ZOOM);
+  } catch {
+    return 1.0;
+  }
+}
+
+function saveCamZoom(val: number): void {
+  try {
+    window.localStorage.setItem(CAM_ZOOM_STORAGE_KEY, val.toFixed(3));
+  } catch {
+    // ignorar en entornos sin almacenamiento
+  }
+}
+
 interface ManagedCar3D {
   id: string;
   driverIndex?: 1 | 2;
+  vehicleDiscipline: DisciplineId;
+  vehicleTierIndex: number;
   container: THREE.Group;
   proc: ProceduralF1Handle;
   glbGroup: THREE.Group | null;
@@ -99,6 +128,7 @@ export function RaceTrack3D({
   discipline = 'monoplazas',
   seriesTierIndex = 2,
   trackSkin = 'default',
+  isWideTrack = false,
   enduranceNightFactor = 0,
   playerLivery,
   playerProgress,
@@ -115,12 +145,14 @@ export function RaceTrack3D({
   finishOutroActive = false,
   hideCameraDock = false,
   hideTopBadge = false,
+  zoomHudClassName = 'bottom-2.5 right-2.5',
   className = 'w-full h-[360px] sm:h-[430px]',
 }: {
   circuit: CircuitSpec;
   discipline?: DisciplineId;
   seriesTierIndex?: number;
   trackSkin?: TrackSkinId;
+  isWideTrack?: boolean;
   enduranceNightFactor?: number;
   playerLivery: CarLivery;
   playerProgress: number;
@@ -137,9 +169,11 @@ export function RaceTrack3D({
   finishOutroActive?: boolean;
   hideCameraDock?: boolean;
   hideTopBadge?: boolean;
+  zoomHudClassName?: string;
   className?: string;
 }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const domElemRef = useRef<HTMLCanvasElement | null>(null);
   const tag1Ref = useRef<HTMLButtonElement | null>(null);
   const tag2Ref = useRef<HTMLButtonElement | null>(null);
   const tag1TextRef = useRef<HTMLSpanElement | null>(null);
@@ -152,6 +186,29 @@ export function RaceTrack3D({
   const setCamMode = (next: CameraMode3D) => {
     if (onCamModeChange) onCamModeChange(next);
     else setInternalCamMode(next);
+  };
+
+  const [userZoom, setUserZoom] = useState<number>(() => loadSavedCamZoom());
+  const targetZoomRef = useRef<number>(userZoom);
+  const zoomSaveTimerRef = useRef<number | null>(null);
+  const zoomUiTimerRef = useRef<number | null>(null);
+
+  const applyUserZoom = (nextRaw: number) => {
+    const clamped = THREE.MathUtils.clamp(nextRaw, MIN_CAM_ZOOM, MAX_CAM_ZOOM);
+    targetZoomRef.current = clamped;
+    if (zoomUiTimerRef.current === null) {
+      zoomUiTimerRef.current = window.setTimeout(() => {
+        zoomUiTimerRef.current = null;
+        setUserZoom(Number(targetZoomRef.current.toFixed(2)));
+      }, 60);
+    }
+    if (zoomSaveTimerRef.current !== null) {
+      window.clearTimeout(zoomSaveTimerRef.current);
+    }
+    zoomSaveTimerRef.current = window.setTimeout(() => {
+      zoomSaveTimerRef.current = null;
+      saveCamZoom(targetZoomRef.current);
+    }, 180);
   };
 
   const [usingGlb, setUsingGlb] = useState(false);
@@ -196,6 +253,19 @@ export function RaceTrack3D({
   ]);
 
   useEffect(() => {
+    if (domElemRef.current) {
+      domElemRef.current.style.touchAction = camMode === 'libre' ? 'none' : 'pan-y';
+    }
+  }, [camMode]);
+
+  useEffect(() => {
+    return () => {
+      if (zoomSaveTimerRef.current !== null) window.clearTimeout(zoomSaveTimerRef.current);
+      if (zoomUiTimerRef.current !== null) window.clearTimeout(zoomUiTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
@@ -226,6 +296,8 @@ export function RaceTrack3D({
     renderer.setSize(viewW, viewH);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFShadowMap;
+    domElemRef.current = renderer.domElement;
+    renderer.domElement.style.touchAction = stateRef.current.camMode === 'libre' ? 'none' : 'pan-y';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -236,7 +308,10 @@ export function RaceTrack3D({
     pmrem.dispose();
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const built = buildCircuit3DWorld(circuit, maxAniso, { trackSkin });
+    const built = buildCircuit3DWorld(circuit, maxAniso, {
+      trackSkin,
+      wideTrack: Boolean(isWideTrack),
+    });
 
     // Métricas espaciales reales del circuito para escalar cámaras, niebla, sombras y lluvia proporcionalmente
     const circuitCenter = new THREE.Vector3();
@@ -257,26 +332,26 @@ export function RaceTrack3D({
       2.45
     );
 
-    // ZOOM DE CÁMARAS SATÉLITE Y HELICÓPTERO (baja estos multiplicadores para acercar más la cámara)
-    const satOffsetX = 11.5 * trackCamScale;
-    const satOffsetY = 23.5 * trackCamScale;
-    const satOffsetZ = 18.5 * trackCamScale;
-    const duoFrameDist = 34 * trackCamScale;
+    // ALTURA Y ZOOM PREDETERMINADOS AMPLIOS (el usuario puede ajustarlos con rueda o pellizco/dedo)
+    const satOffsetX = 22.0 * trackCamScale;
+    const satOffsetY = 52.0 * trackCamScale;
+    const satOffsetZ = 36.0 * trackCamScale;
+    const duoFrameDist = 62 * trackCamScale;
 
-    const chaseBack = 8.4 + built.trackHalfWidth * 0.72 + trackCamScale * 0.85;
-    const chaseHeight = 3.1 + built.trackHalfWidth * 0.52 + trackCamScale * 0.55;
-    const chaseLookAhead = 10 + trackCamScale * 5.2;
+    const chaseBack = 9.8 + built.trackHalfWidth * 0.85 + trackCamScale * 1.1;
+    const chaseHeight = 3.9 + built.trackHalfWidth * 0.65 + trackCamScale * 0.85;
+    const chaseLookAhead = 11.5 + trackCamScale * 5.8;
 
-    const heliRadius = 14.5 * trackCamScale;
-    const heliHeight = 10.5 * trackCamScale;
+    const heliRadius = 22.5 * trackCamScale;
+    const heliHeight = 19.5 * trackCamScale;
 
     const panDistOut = circuitRadius * 1.62;
     const panHeight = circuitRadius * 1.44;
 
-    const fogDistScale = THREE.MathUtils.clamp(210 / circuitRadius, 0.48, 1.0);
-    const rainSpread = 170 * Math.max(1, trackCamScale * 0.72);
-    const rainCeiling = Math.max(48, satOffsetY * 0.85);
-    const splashSpread = 105 * Math.max(1, trackCamScale * 0.72);
+    const fogDistScale = THREE.MathUtils.clamp(210 / circuitRadius, 0.42, 0.95);
+    const rainSpread = 240 * Math.max(1, trackCamScale * 0.85);
+    const rainCeiling = Math.max(76, satOffsetY * 0.9);
+    const splashSpread = 145 * Math.max(1, trackCamScale * 0.85);
 
     const baseSkyColor = flashbackMode
       ? new THREE.Color(0xd66a22)
@@ -292,7 +367,7 @@ export function RaceTrack3D({
     const activeSky = baseSkyColor.clone();
     scene.background = activeSky;
     const baseFogDensity =
-      (flashbackMode ? 0.0012 : built.isNight ? 0.0013 : 0.00085) * fogDistScale;
+      (flashbackMode ? 0.0009 : built.isNight ? 0.00105 : 0.00062) * fogDistScale;
     const fog = new THREE.FogExp2(activeSky.getHex(), baseFogDensity);
     scene.fog = fog;
     scene.add(built.worldGroup);
@@ -359,15 +434,73 @@ export function RaceTrack3D({
       46,
       viewW / viewH,
       0.5,
-      Math.max(2400, circuitRadius * 6.0)
+      Math.max(2800, circuitRadius * 7.5)
     );
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI / 2 - 0.06;
     controls.minDistance = Math.max(7, built.trackHalfWidth * 1.9);
-    controls.maxDistance = Math.max(680, circuitRadius * 2.5);
+    controls.maxDistance = Math.max(900, circuitRadius * 3.0);
     controls.enabled = false;
+
+    // Control interactivo de zoom (rueda del ratón y pellizco táctil con 2 dedos)
+    let pinchActive = false;
+    let lastPinchDist = 0;
+
+    const getPinchDist = (touches: TouchList) => {
+      const dx = touches[0].clientX - touches[1].clientX;
+      const dy = touches[0].clientY - touches[1].clientY;
+      return Math.hypot(dx, dy);
+    };
+
+    const onWheelZoom = (e: WheelEvent) => {
+      const mode = stateRef.current.camMode;
+      if (mode === 'libre' || mode === 'panoramica' || stateRef.current.finishOutroActive) return;
+      e.preventDefault();
+      const clampedDelta = THREE.MathUtils.clamp(e.deltaY, -120, 120);
+      applyUserZoom(targetZoomRef.current * Math.exp(clampedDelta * 0.0014));
+    };
+
+    const onTouchStartZoom = (e: TouchEvent) => {
+      const mode = stateRef.current.camMode;
+      if (mode === 'libre' || mode === 'panoramica' || stateRef.current.finishOutroActive) {
+        pinchActive = false;
+        return;
+      }
+      if (e.touches.length === 2) {
+        pinchActive = true;
+        lastPinchDist = Math.max(8, getPinchDist(e.touches));
+      } else {
+        pinchActive = false;
+      }
+    };
+
+    const onTouchMoveZoom = (e: TouchEvent) => {
+      if (!pinchActive || e.touches.length !== 2) return;
+      const mode = stateRef.current.camMode;
+      if (mode === 'libre' || mode === 'panoramica' || stateRef.current.finishOutroActive) {
+        pinchActive = false;
+        return;
+      }
+      e.preventDefault();
+      const dist = Math.max(8, getPinchDist(e.touches));
+      const ratio = THREE.MathUtils.clamp(lastPinchDist / dist, 0.75, 1.35);
+      lastPinchDist = dist;
+      applyUserZoom(targetZoomRef.current * ratio);
+    };
+
+    const onTouchEndZoom = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchActive = false;
+      }
+    };
+
+    renderer.domElement.addEventListener('wheel', onWheelZoom, { passive: false });
+    renderer.domElement.addEventListener('touchstart', onTouchStartZoom, { passive: true });
+    renderer.domElement.addEventListener('touchmove', onTouchMoveZoom, { passive: false });
+    renderer.domElement.addEventListener('touchend', onTouchEndZoom, { passive: true });
+    renderer.domElement.addEventListener('touchcancel', onTouchEndZoom, { passive: true });
 
     // ---------------------------------------------------------
     // SISTEMA DE LLUVIA 3D (Gotas cayendo + salpicaduras al impactar en el suelo)
@@ -502,9 +635,22 @@ export function RaceTrack3D({
       }
     };
 
-    const getOrCreateManagedCar = (input: RaceCar3DInput): ManagedCar3D => {
+    const getOrCreateManagedCar = (input: RaceCar3DInput, totalCarsCount = 20): ManagedCar3D => {
+      const targetDisc = input.vehicleDiscipline ?? discipline;
+      const targetTier = input.vehicleTierIndex ?? seriesTierIndex;
       const existing = carPool.get(input.id);
-      if (existing) return existing;
+      if (
+        existing &&
+        existing.vehicleDiscipline === targetDisc &&
+        existing.vehicleTierIndex === targetTier
+      ) {
+        return existing;
+      }
+      if (existing) {
+        multiCarGroup.remove(existing.container);
+        disposeObject3D(existing.container);
+        carPool.delete(input.id);
+      }
 
       const isP = Boolean(input.driverIndex);
       const liv: CarLivery = isP
@@ -523,7 +669,14 @@ export function RaceTrack3D({
           };
 
       const containerObj = new THREE.Group();
-      const proc = buildVehicleByDiscipline(discipline, liv, seriesTierIndex);
+      const proc = buildVehicleByDiscipline(targetDisc, liv, targetTier);
+      if (totalCarsCount > 24 && !isP) {
+        proc.group.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            obj.castShadow = false;
+          }
+        });
+      }
       containerObj.add(proc.group);
 
       if (isP) {
@@ -545,6 +698,8 @@ export function RaceTrack3D({
       const entry: ManagedCar3D = {
         id: input.id,
         driverIndex: input.driverIndex,
+        vehicleDiscipline: targetDisc,
+        vehicleTierIndex: targetTier,
         container: containerObj,
         proc,
         glbGroup: null,
@@ -560,7 +715,7 @@ export function RaceTrack3D({
       }
       carPool.set(input.id, entry);
 
-      if (isP && cachedCustomRec) {
+      if (isP && cachedCustomRec && discipline === 'monoplazas') {
         attachGlbToManagedCar(entry, liv).catch(() => {});
       }
       return entry;
@@ -641,11 +796,16 @@ export function RaceTrack3D({
       });
     }
 
-    // Posición inicial de cámara proporcional al trazado según modo por defecto
+    // Posición inicial de cámara proporcional al trazado según modo por defecto y zoom guardado
     const initPt = built.curve.getPointAt(built.startT);
     const initTan = built.curve.getTangentAt(built.startT).normalize();
+    const initZoom = targetZoomRef.current;
     if (stateRef.current.camMode === 'satelite') {
-      camera.position.set(initPt.x + satOffsetX, initPt.y + satOffsetY, initPt.z + satOffsetZ);
+      camera.position.set(
+        initPt.x + satOffsetX * initZoom,
+        initPt.y + satOffsetY * initZoom,
+        initPt.z + satOffsetZ * initZoom
+      );
       camera.lookAt(initPt);
       controls.target.copy(initPt);
     } else if (stateRef.current.camMode === 'panoramica') {
@@ -657,12 +817,17 @@ export function RaceTrack3D({
       camera.lookAt(initPt);
       controls.target.copy(initPt);
     } else if (stateRef.current.camMode === 'helicoptero') {
-      camera.position.set(initPt.x + heliRadius, initPt.y + heliHeight, initPt.z);
+      camera.position.set(
+        initPt.x + heliRadius * initZoom,
+        initPt.y + heliHeight * initZoom,
+        initPt.z
+      );
       camera.lookAt(initPt);
       controls.target.copy(initPt);
     } else {
-      camera.position.copy(initPt).addScaledVector(initTan, -chaseBack);
-      camera.position.y += chaseHeight;
+      const chaseZoom = Math.pow(initZoom, 0.72);
+      camera.position.copy(initPt).addScaledVector(initTan, -chaseBack * chaseZoom);
+      camera.position.y += chaseHeight * chaseZoom;
       _look.copy(initPt).addScaledVector(initTan, chaseLookAhead);
       _look.y += 1.05;
       camera.lookAt(_look);
@@ -677,6 +842,7 @@ export function RaceTrack3D({
     timer.connect(document);
     let smoothPlayerProgress = stateRef.current.playerProgress;
     let smoothRivalProgress = stateRef.current.rivalProgress;
+    let smoothZoom = initZoom;
     let orbitYaw = 0;
 
     let outroActive = false;
@@ -837,10 +1003,13 @@ export function RaceTrack3D({
       }
       activeSky.lerp(desiredSky, Math.min(1, dt * 2.5));
       fog.color.copy(activeSky);
+      smoothZoom = THREE.MathUtils.damp(smoothZoom, targetZoomRef.current, 10, dt);
       const isAerialOverview = s.finishOutroActive || s.camMode === 'panoramica';
+      const zoomFogRelief = isAerialOverview
+        ? 0.62
+        : 1 / Math.max(1, Math.pow(smoothZoom, 0.55));
       const targetFog =
-        (s.weather === 'lluvia' ? baseFogDensity * 1.55 : baseFogDensity) *
-        (isAerialOverview ? 0.62 : 1.0);
+        (s.weather === 'lluvia' ? baseFogDensity * 1.55 : baseFogDensity) * zoomFogRelief;
       fog.density = THREE.MathUtils.lerp(fog.density, targetFog, Math.min(1, dt * 2.2));
       const dayIntensity = s.flashbackMode
         ? s.weather === 'lluvia'
@@ -885,7 +1054,7 @@ export function RaceTrack3D({
         const wheelSpinBase = dt * 26;
         for (let i = 0; i < multiCars.length; i++) {
           const mc = multiCars[i];
-          const entry = getOrCreateManagedCar(mc);
+          const entry = getOrCreateManagedCar(mc, multiCars.length);
           if (mc.tyreCompound && entry.lastCompound !== mc.tyreCompound) {
             entry.lastCompound = mc.tyreCompound;
             entry.proc.updateTyreCompound?.(mc.tyreCompound);
@@ -1077,18 +1246,18 @@ export function RaceTrack3D({
             built.curve.getPointAt(smoothPlayerProgress, _satAnchor);
           }
 
-          // Cámara aérea satélite con altura y distancia proporcionales al circuito
+          // Cámara aérea satélite con altura y distancia proporcionales al circuito y al zoom del usuario
           _desiredCamPos.set(
-            _satAnchor.x + satOffsetX * duoZoom,
-            _satAnchor.y + satOffsetY * duoZoom,
-            _satAnchor.z + satOffsetZ * duoZoom
+            _satAnchor.x + satOffsetX * duoZoom * smoothZoom,
+            _satAnchor.y + satOffsetY * duoZoom * smoothZoom,
+            _satAnchor.z + satOffsetZ * duoZoom * smoothZoom
           );
           _desiredTarget.copy(_satAnchor);
-          camera.position.lerp(_desiredCamPos, Math.min(1, dampFactor * 0.85));
+          camera.position.lerp(_desiredCamPos, Math.min(1, dampFactor * 0.92));
           controls.target.lerp(_desiredTarget, dampFactor);
           camera.lookAt(controls.target);
         } else {
-          // Cámaras de seguimiento por piloto o helicóptero proporcionales al trazado
+          // Cámaras de seguimiento por piloto o helicóptero proporcionales al trazado y zoom
           const followCar =
             useMulti && s.camMode === 'seguir2' && p2Entry
               ? p2Entry
@@ -1106,16 +1275,17 @@ export function RaceTrack3D({
           }
 
           if (s.camMode === 'seguir' || s.camMode === 'seguir2') {
-            _desiredCamPos.copy(_pos).addScaledVector(_tang, -chaseBack);
-            _desiredCamPos.y += chaseHeight;
+            const chaseZoom = Math.pow(smoothZoom, 0.72);
+            _desiredCamPos.copy(_pos).addScaledVector(_tang, -chaseBack * chaseZoom);
+            _desiredCamPos.y += chaseHeight * chaseZoom;
             _desiredTarget.copy(_pos).addScaledVector(_tang, chaseLookAhead);
             _desiredTarget.y += 1.05;
           } else {
             orbitYaw += dt * 0.28;
             _desiredCamPos.set(
-              _pos.x + Math.cos(orbitYaw) * heliRadius,
-              _pos.y + heliHeight,
-              _pos.z + Math.sin(orbitYaw) * heliRadius
+              _pos.x + Math.cos(orbitYaw) * heliRadius * smoothZoom,
+              _pos.y + heliHeight * smoothZoom,
+              _pos.z + Math.sin(orbitYaw) * heliRadius * smoothZoom
             );
             _desiredTarget.copy(_pos);
             _desiredTarget.y += 1.4;
@@ -1259,9 +1429,15 @@ export function RaceTrack3D({
     return () => {
       disposed = true;
       updateLiveryRef.current = null;
+      domElemRef.current = null;
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
       ro.disconnect();
+      renderer.domElement.removeEventListener('wheel', onWheelZoom);
+      renderer.domElement.removeEventListener('touchstart', onTouchStartZoom);
+      renderer.domElement.removeEventListener('touchmove', onTouchMoveZoom);
+      renderer.domElement.removeEventListener('touchend', onTouchEndZoom);
+      renderer.domElement.removeEventListener('touchcancel', onTouchEndZoom);
       timer.dispose();
       controls.dispose();
       carPool.clear();
@@ -1272,7 +1448,7 @@ export function RaceTrack3D({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [circuit.id, discipline, seriesTierIndex, trackSkin, flashbackMode]);
+  }, [circuit.id, discipline, seriesTierIndex, trackSkin, flashbackMode, isWideTrack]);
 
   return (
     <div className={`relative bg-[#070913] border border-outline-variant/40 overflow-hidden ${className}`}>
@@ -1360,6 +1536,56 @@ export function RaceTrack3D({
           <span className="font-data-mono text-[10px] text-on-surface-variant">
             {usingGlb ? 'MODELO GLB PERSONAL' : 'CHASIS OFICIAL'}
           </span>
+        </div>
+      )}
+
+      {/* Control compacto táctil y de ratón para ajustar el zoom al gusto */}
+      {!finishOutroActive && camMode !== 'panoramica' && camMode !== 'libre' && (
+        <div
+          className={`absolute ${zoomHudClassName} z-20 flex items-center bg-[#0d1220]/92 border border-outline-variant/55 shadow-lg`}
+        >
+          <button
+            type="button"
+            onClick={() => applyUserZoom(targetZoomRef.current * 1.18)}
+            title="Alejar cámara (ver más pista)"
+            className="w-8 h-8 flex items-center justify-center text-on-surface-variant hover:text-white hover:bg-white/10 cursor-pointer border-r border-outline-variant/35"
+          >
+            <span className="material-symbols-outlined text-base">zoom_out</span>
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            aria-label="Zoom de cámara 3D"
+            value={Math.round(
+              ((MAX_CAM_ZOOM - userZoom) / (MAX_CAM_ZOOM - MIN_CAM_ZOOM)) * 100
+            )}
+            onChange={(e) => {
+              const pct = Number(e.target.value) / 100;
+              const nextZoom = MAX_CAM_ZOOM - pct * (MAX_CAM_ZOOM - MIN_CAM_ZOOM);
+              applyUserZoom(nextZoom);
+            }}
+            className="w-16 sm:w-20 mx-1.5 accent-[#00dce3] cursor-pointer h-1.5"
+          />
+          <button
+            type="button"
+            onClick={() => applyUserZoom(targetZoomRef.current / 1.18)}
+            title="Acercar cámara"
+            className="w-8 h-8 flex items-center justify-center text-on-surface-variant hover:text-white hover:bg-white/10 cursor-pointer border-l border-outline-variant/35"
+          >
+            <span className="material-symbols-outlined text-base">zoom_in</span>
+          </button>
+          {Math.abs(userZoom - 1.0) > 0.04 && (
+            <button
+              type="button"
+              onClick={() => applyUserZoom(1.0)}
+              title="Restablecer altura predeterminada"
+              className="px-2 h-8 border-l border-outline-variant/35 font-data-mono text-[9px] text-primary-fixed-dim hover:bg-primary-fixed-dim/15 cursor-pointer"
+            >
+              AUTO
+            </button>
+          )}
         </div>
       )}
 

@@ -219,3 +219,35 @@ export function getWeekendTyreAllocation(
   return template ? { ...template } : undefined;
 }
 
+export function getRequiredDriverCount(discipline: DisciplineId): number {
+  return discipline === 'resistencia' ? 3 : 2;
+}
+
+export function isSharedCarDiscipline(discipline: DisciplineId): boolean {
+  return discipline === 'gt' || discipline === 'resistencia';
+}
+
+export function getEnduranceRaceDurationSec(seriesTierIndex: number): number {
+  // Tier 1 (LMP3): 10 min, Tier 2 (LMP2): 12 min, Tier 3 (Hypercar 24H): 15 min
+  const durations = [600, 720, 900];
+  const clamped = Math.max(0, Math.min(durations.length - 1, seriesTierIndex));
+  return durations[clamped];
+}
+
+export function formatCountdownSec(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+export function isMulticlassRace(
+  discipline: DisciplineId,
+  seriesTierIndex: number
+): boolean {
+  return (
+    (discipline === 'gt' && seriesTierIndex >= 2) ||
+    (discipline === 'resistencia' && seriesTierIndex === 2)
+  );
+}
+

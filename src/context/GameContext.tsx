@@ -3,15 +3,21 @@ import {
   buildWeekendTyreRulesEmail,
   DIFFICULTIES,
   DISCIPLINES_CONFIG,
+  EXTRA_CLASS_RIVAL_TEAM,
   generateSponsorPool,
   getDisciplineBankruptcyEmail,
   getDisciplineCircuits,
   getDisciplinePostAcceptEmails,
+  getRequiredDriverCount,
   getSeasonCalendar,
   getTierAiSkillBoost,
   getWeekendTyreAllocation,
   INITIAL_CAR_PARTS,
   INITIAL_HQ_MODULES,
+  isMulticlassRace,
+  isSharedCarDiscipline,
+  MULTICLASS_GT_TEAMS,
+  MULTICLASS_HYP_TEAMS,
   RIVAL_TEAMS_DATA,
   TYRE_COMPOUND_META,
 } from '../data/gameData';
@@ -152,14 +158,16 @@ const PTS_TABLE: Record<number, number> = {
 function buildInitialStandings(
   teamName: string,
   teamColor: string,
-  drivers: HiredDriver[]
+  drivers: HiredDriver[],
+  discipline: DisciplineId = 'monoplazas'
 ): { driverStandings: StandingsDriverEntry[]; teamStandings: StandingsTeamEntry[] } {
+  const reqDrivers = getRequiredDriverCount(discipline);
   const driverStandings: StandingsDriverEntry[] = [];
   const teamStandings: StandingsTeamEntry[] = [
     { teamName, teamColor, isPlayer: true, points: 0, wins: 0 },
   ];
 
-  drivers.forEach((d, i) => {
+  drivers.slice(0, reqDrivers).forEach((d) => {
     driverStandings.push({
       id: d.id,
       name: d.name,
@@ -170,32 +178,21 @@ function buildInitialStandings(
       wins: 0,
       podiums: 0,
     });
-    if (i > 1) return;
   });
 
-  if (drivers.length === 0) {
-    driverStandings.push(
-      {
-        id: 'p1-placeholder',
-        name: 'Piloto Titular #1',
+  if (drivers.length < reqDrivers) {
+    for (let slot = drivers.length + 1; slot <= reqDrivers; slot++) {
+      driverStandings.push({
+        id: `p${slot}-placeholder`,
+        name: `Piloto Titular #${slot}`,
         teamName,
         teamColor,
         isPlayer: true,
         points: 0,
         wins: 0,
         podiums: 0,
-      },
-      {
-        id: 'p2-placeholder',
-        name: 'Piloto Titular #2',
-        teamName,
-        teamColor,
-        isPlayer: true,
-        points: 0,
-        wins: 0,
-        podiums: 0,
-      }
-    );
+      });
+    }
   }
 
   RIVAL_TEAMS_DATA.forEach((rt) => {
@@ -235,7 +232,8 @@ function createStoryState(
   const { driverStandings, teamStandings } = buildInitialStandings(
     teamName,
     DEFAULT_LIVERY.primaryColor,
-    []
+    [],
+    discipline
   );
 
   const starterOffer = getDisciplineBankruptcyEmail(discipline);
@@ -347,7 +345,7 @@ function normalizeStoryTyreStock(raw: StoryState | null): StoryState | null {
 export function isRosterComplete(story: StoryState | null): boolean {
   if (!story) return false;
   return (
-    story.drivers.length === 2 &&
+    story.drivers.length === getRequiredDriverCount(story.discipline) &&
     story.staff.race_engineer !== null &&
     story.staff.tech_engineer !== null &&
     story.staff.strategist !== null
@@ -516,6 +514,9 @@ export interface RaceClassificationRow {
   pitStops: number;
   pointsEarned: number;
   dnf?: boolean;
+  carClass?: 'HYP' | 'GT';
+  classPosition?: number;
+  dsqReason?: string;
 }
 
 export interface PostRacePressArticle {
@@ -664,7 +665,7 @@ interface GameContextValue {
     phase: 'p1' | 'p2' | 'p3',
     setup: CarSetup,
     compound: TyreCompoundId,
-    practiceDriverSlot?: 1 | 2,
+    practiceDriverSlot?: 1 | 2 | 3,
     practiceScope?: 'both' | 'p1' | 'p2'
   ) => PracticeSessionReport;
   completeQualy: (p1Grid: number, p2Grid: number, gridResults?: SessionTimesheetRow[]) => void;
@@ -681,6 +682,9 @@ interface GameContextValue {
       pitStops?: number;
       isPlayer?: boolean;
       dnf?: boolean;
+      carClass?: 'HYP' | 'GT';
+      classPosition?: number;
+      dsqReason?: string;
     }[]
   ) => RaceCompletionSummary;
   resolveSeasonEnd: (
@@ -1327,8 +1331,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     seasonGoalBonusM: number
   ) => {
     if (!story) return false;
-    if (story.drivers.length >= 2) {
-      showToast('Ya tienes 2 pilotos titulares. Rescinde uno antes de fichar.');
+    const maxDrivers = getRequiredDriverCount(story.discipline);
+    if (story.drivers.length >= maxDrivers) {
+      showToast(`Ya tienes ${maxDrivers} pilotos titulares. Rescinde uno antes de fichar.`);
       return false;
     }
     if (story.drivers.some((d) => d.id === driver.id)) {
@@ -1359,7 +1364,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         if (assigned) return entry;
         if (
           entry.isPlayer &&
-          (entry.id === 'p1-placeholder' || entry.id === 'p2-placeholder')
+          (entry.id === 'p1-placeholder' ||
+            entry.id === 'p2-placeholder' ||
+            entry.id === 'p3-placeholder')
         ) {
           assigned = true;
           return { ...entry, id: hired.id, name: hired.name };
@@ -1404,9 +1411,18 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setStory((prev) => {
       if (!prev) return prev;
       const releasedIdx = prev.drivers.findIndex((d) => d.id === driverId);
-      const placeholderId = releasedIdx === 1 ? 'p2-placeholder' : 'p1-placeholder';
+      const placeholderId =
+        releasedIdx === 2
+          ? 'p3-placeholder'
+          : releasedIdx === 1
+            ? 'p2-placeholder'
+            : 'p1-placeholder';
       const placeholderName =
-        releasedIdx === 1 ? 'Piloto Titular #2' : 'Piloto Titular #1';
+        releasedIdx === 2
+          ? 'Piloto Titular #3'
+          : releasedIdx === 1
+            ? 'Piloto Titular #2'
+            : 'Piloto Titular #1';
       return {
         ...prev,
         drivers: prev.drivers.filter((d) => d.id !== driverId),
@@ -1665,13 +1681,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     phase: 'p1' | 'p2' | 'p3',
     setup: CarSetup,
     compound: TyreCompoundId,
-    practiceDriverSlot: 1 | 2 = 1,
+    practiceDriverSlot: 1 | 2 | 3 = 1,
     practiceScope: 'both' | 'p1' | 'p2' = 'both'
   ): PracticeSessionReport => {
     const disc = story?.discipline ?? 'monoplazas';
     const isGT = disc === 'gt';
-    const isRes = disc === 'resistencia';
-    const isSinglePracticeDriver = isGT || isRes;
+    const isSinglePracticeDriver = isSharedCarDiscipline(disc);
     const isGTDiv1 = isGT && (story?.seriesTierIndex ?? 0) === 0;
     const activeCalendar = getSeasonCalendar(disc, story?.seriesTierIndex ?? 0);
     const circuit =
@@ -1697,13 +1712,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     const p1 = story?.drivers[0];
     const p2 = story?.drivers[1];
-    const effectiveSlot: 1 | 2 = isSinglePracticeDriver
+    const p3 = story?.drivers[2];
+    const effectiveSlot: 1 | 2 | 3 = isSinglePracticeDriver
       ? practiceDriverSlot
       : practiceScope === 'p2'
         ? 2
         : 1;
     const runSingleOpenWheel = !isSinglePracticeDriver && practiceScope !== 'both';
-    const selectedDriver = effectiveSlot === 2 ? (p2 ?? p1) : (p1 ?? p2);
+    const selectedDriver =
+      effectiveSlot === 3 ? (p3 ?? p1) : effectiveSlot === 2 ? (p2 ?? p1) : (p1 ?? p2);
     const playerColor = story?.livery.primaryColor ?? '#00dce3';
     const teamLabel = story?.teamName ?? 'Tu Escudería';
 
@@ -1908,21 +1925,24 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const completeQualy = (p1Grid: number, p2Grid: number, gridResults?: SessionTimesheetRow[]) => {
     setStory((prev) => {
       if (!prev) return prev;
+      const isShared = isSharedCarDiscipline(prev.discipline);
       return {
         ...prev,
         weekend: {
           ...prev.weekend,
           phase: 'qualy_done',
           gridPosition: p1Grid,
-          driver2GridPosition: prev.discipline === 'gt' ? p1Grid : p2Grid,
+          driver2GridPosition: isShared ? p1Grid : p2Grid,
           gridResults,
         },
       };
     });
     showToast(
-      story?.discipline === 'gt'
-        ? `Clasificación GT finalizada: P${p1Grid} en parrilla con el coche compartido.`
-        : `Clasificación finalizada: P${p1Grid} y P${p2Grid} en parrilla.`
+      story?.discipline === 'resistencia'
+        ? `Clasificación Resistencia finalizada: P${p1Grid} en clase con el prototipo compartido.`
+        : story?.discipline === 'gt'
+          ? `Clasificación GT finalizada: P${p1Grid} en parrilla con el coche compartido.`
+          : `Clasificación finalizada: P${p1Grid} y P${p2Grid} en parrilla.`
     );
   };
 
@@ -1939,40 +1959,55 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       pitStops?: number;
       isPlayer?: boolean;
       dnf?: boolean;
+      carClass?: 'HYP' | 'GT';
+      classPosition?: number;
+      dsqReason?: string;
     }[]
   ): RaceCompletionSummary => {
     const diff =
       DIFFICULTIES.find((d) => d.id === (story?.difficulty ?? 'desafiante')) ?? DIFFICULTIES[1];
-    const disciplineMeta = DISCIPLINES_CONFIG[story?.discipline ?? 'monoplazas'];
-    const tierMeta =
-      disciplineMeta.tiers[story?.seriesTierIndex ?? 0] ?? disciplineMeta.tiers[0];
+    const disc = story?.discipline ?? 'monoplazas';
+    const tierIdx = story?.seriesTierIndex ?? 0;
+    const disciplineMeta = DISCIPLINES_CONFIG[disc];
+    const tierMeta = disciplineMeta.tiers[tierIdx] ?? disciplineMeta.tiers[0];
     const isStress = story?.difficulty === 'estresante';
     const isSimple = story?.difficulty === 'simple';
 
-    const isGT = story?.discipline === 'gt';
+    const isShared = isSharedCarDiscipline(disc);
+    const isMulti = isMulticlassRace(disc, tierIdx);
+    const playerClass: 'HYP' | 'GT' = disc === 'gt' ? 'GT' : 'HYP';
+
+    const playerRow = raceClassification?.find((rc) => rc.isPlayer);
     const playerDnf = Boolean(raceClassification?.some((rc) => rc.isPlayer && rc.dnf));
-    const xpEarned = Math.round(diff.baseXpPerRace * (!playerDnf && p1Pos <= 10 ? 1.25 : 1.0));
+    const playerDsq = Boolean(raceClassification?.some((rc) => rc.isPlayer && rc.dsqReason));
+    const evalPos = isMulti ? playerRow?.classPosition ?? p1Pos : p1Pos;
+    const bestPos = isShared ? evalPos : Math.min(p1Pos, p2Pos);
+    const posSummaryText = isShared ? `P${evalPos}` : `P${p1Pos} y P${p2Pos}`;
+    const posSlashText = isShared ? `P${evalPos}` : `P${p1Pos} / P${p2Pos}`;
+
+    const xpEarned = Math.round(
+      diff.baseXpPerRace * (!playerDnf && !playerDsq && evalPos <= 10 ? 1.25 : 1.0)
+    );
     addAccountXp(xpEarned);
 
-    const racePoints = isGT
-      ? playerDnf
+    const racePoints = isShared
+      ? playerDnf || playerDsq
         ? 0
-        : PTS_TABLE[p1Pos] ?? 0
+        : PTS_TABLE[evalPos] ?? 0
       : (PTS_TABLE[p1Pos] ?? 0) + (PTS_TABLE[p2Pos] ?? 0);
     const diffMoneyMult = isSimple ? 1.3 : isStress ? 0.82 : 1.0;
 
     const prizeM = Number(
       (
-        (Math.max(1, 21 - p1Pos) * 0.24 + (racePoints > 0 ? 1.4 : 0.35)) *
+        (Math.max(1, 21 - evalPos) * 0.24 + (racePoints > 0 ? 1.4 : 0.35)) *
         diffMoneyMult *
         tierMeta.prizeMultiplier
       ).toFixed(2)
     );
 
-    const bestPos = Math.min(p1Pos, p2Pos);
     const raceSp = story?.raceSponsor ?? null;
     const objSp = story?.objectiveSponsor ?? null;
-    const objectiveMet = objSp ? bestPos <= objSp.targetPos : bestPos <= 12;
+    const objectiveMet = !playerDsq && (objSp ? bestPos <= objSp.targetPos : bestPos <= 12);
 
     const raceSpPay = raceSp ? Number((raceSp.payPerRaceM * diffMoneyMult).toFixed(2)) : 0;
     const objSpPay =
@@ -2063,13 +2098,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     } else if (pressTone === 'positivo') {
       pressReasons.push(`Crónica favorable por sumar puntos sólidos en ${circuit.name}.`);
     } else if (pressTone === 'neutro') {
-      pressReasons.push(`Valoración discreta de la prensa tras terminar P${p1Pos} y P${p2Pos}.`);
+      pressReasons.push(`Valoración discreta de la prensa tras terminar ${posSummaryText}.`);
     } else if (pressTone === 'critica') {
       moralDelta -= isStress ? 4 : 2;
       repDelta -= isStress ? 3 : 2;
       famaDelta -= isStress ? 4 : 2;
       pressReasons.push(
-        `Ataque de la prensa en ${circuit.name} por finalizar P${p1Pos} y P${p2Pos} sin cumplir expectativas.`
+        `Ataque de la prensa en ${circuit.name} por finalizar ${posSummaryText} sin cumplir expectativas.`
       );
     } else if (pressTone === 'crisis') {
       moralDelta -= isStress ? 6 : 4;
@@ -2133,30 +2168,34 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const pressOutlet = outlets[currentRound % outlets.length];
 
     let pressHeadline = `${teamLabel} cumple el expediente en ${circuit.name}`;
-    let pressSubheadline = `Actuación correcta con ${leadDriverName} en P${p1Pos} y P${p2Pos} al caer la bandera a cuadros.`;
+    let pressSubheadline = `Actuación correcta con ${leadDriverName} en ${posSummaryText} al caer la bandera a cuadros.`;
     let pressQuote = `"No fue un día brillante, pero sumamos datos útiles para la próxima cita." — Rueda de prensa post-GP`;
 
-    if (pressTone === 'elogio') {
+    if (playerDsq) {
+      pressHeadline = `SANCIÓN EN ${circuit.name.toUpperCase()}: ${teamLabel} descalificado por relevo obligatorio`;
+      pressSubheadline = `Dirección de Carrera excluye el prototipo al no rodar los 3 pilotos titulares en pista durante la carrera de resistencia.`;
+      pressQuote = `"El reglamento exige que los 3 pilotos completen relevo en pista; fallo grave del muro." — ${pressOutlet}`;
+    } else if (pressTone === 'elogio') {
       pressHeadline = `¡Golpe de autoridad de ${teamLabel} en ${circuit.name}!`;
-      pressSubheadline = `El muro acierta de pleno y lleva el monoplaza al P${bestPos}, desatando euforia en el paddock y entre patrocinadores.`;
-      pressQuote = `"Hoy el equipo ejecutó cada parada y cada vuelta como candidatos reales al título." — ${pressOutlet}`;
+      pressSubheadline = `El muro acierta de pleno y lleva el coche al P${bestPos}, desatando euforia en el paddock y entre patrocinadores.`;
+      pressQuote = `"Hoy el equipo ejecutó cada parada y cada relevo como candidatos reales al título." — ${pressOutlet}`;
     } else if (pressTone === 'positivo') {
       pressHeadline = `${teamLabel} suma puntos valiosos en ${circuit.name}`;
-      pressSubheadline = `Solidez estratégica que deja a la escudería bien posicionada en la zona noble (P${p1Pos} / P${p2Pos}).`;
+      pressSubheadline = `Solidez estratégica que deja a la escudería bien posicionada en la zona noble (${posSlashText}).`;
       pressQuote = `"Hay margen de mejora, pero la dirección técnica va por el camino correcto." — ${pressOutlet}`;
     } else if (pressTone === 'critica') {
       pressHeadline = `Duras críticas contra ${teamLabel} tras otro GP decepcionante en ${circuit.name}`;
       pressSubheadline =
         objSp && !objectiveMet
-          ? `Acabar en P${p1Pos} y P${p2Pos} incumple el contrato con ${objSp.brandName} y abre grietas sobre la gestión de carrera.`
-          : `Sin ritmo ni respuesta desde boxes, el equipo se queda fuera de la pelea (P${p1Pos} / P${p2Pos}).`;
+          ? `Acabar en ${posSummaryText} incumple el contrato con ${objSp.brandName} y abre grietas sobre la gestión de carrera.`
+          : `Sin ritmo ni respuesta desde boxes, el equipo se queda fuera de la pelea (${posSlashText}).`;
       pressQuote = `"Con esta gestión de pista y este desgaste es imposible convencer a nadie en el paddock." — Columna de opinión, ${pressOutlet}`;
     } else if (pressTone === 'crisis') {
       pressHeadline = `CRISIS ABIERTA EN ${teamLabel.toUpperCase()}: La prensa señala al mánager tras el fiasco de ${circuit.name}`;
       pressSubheadline =
         nextObjFailStreak >= 2 && objSp
           ? `${nextObjFailStreak} carreras seguidas fallando ante ${objSp.brandName}. Los patrocinadores pierden la paciencia y el proyecto pierde credibilidad.`
-          : `Desplome hasta P${p1Pos} / P${p2Pos} que dispara la presión interna, hunde la moral del garaje y daña la imagen pública.`;
+          : `Desplome hasta ${posSlashText} que dispara la presión interna, hunde la moral del garaje y daña la imagen pública.`;
       pressQuote = `"O el muro reacciona de inmediato o perderán patrocinadores, moral y prestigio esta misma temporada." — Editorial urgente, ${pressOutlet}`;
     }
 
@@ -2184,37 +2223,56 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     const seasonFinished = currentRound + 1 >= activeCalendar.length;
 
-    // Construir tabla completa de clasificación final de la carrera (20 coches)
+    // Construir tabla completa de clasificación final de la carrera (20 o 40 coches)
     const colorByTeam = new Map<string, string>();
     if (story) {
       colorByTeam.set(story.teamName, story.livery.primaryColor);
     }
     RIVAL_TEAMS_DATA.forEach((rt) => colorByTeam.set(rt.team, rt.primary));
+    colorByTeam.set(EXTRA_CLASS_RIVAL_TEAM.team, EXTRA_CLASS_RIVAL_TEAM.primary);
+    MULTICLASS_HYP_TEAMS.forEach((rt) => colorByTeam.set(rt.team, rt.primary));
+    MULTICLASS_GT_TEAMS.forEach((rt) => colorByTeam.set(rt.team, rt.primary));
 
     let classificationRows: RaceClassificationRow[] = [];
     if (raceClassification && raceClassification.length > 0) {
-      classificationRows = [...raceClassification]
-        .sort((a, b) => a.position - b.position)
-        .map((rc) => {
-          const isPl = Boolean(
-            rc.isPlayer ||
-              (story &&
-                (rc.teamName === story.teamName ||
-                  story.drivers.some((d) => d.id === rc.id || d.name === rc.name)))
-          );
-          return {
-            position: rc.position,
-            id: rc.id,
-            name: rc.name,
-            teamName: rc.teamName,
-            teamColor: rc.teamColor ?? colorByTeam.get(rc.teamName) ?? '#94a3b8',
-            isPlayer: isPl,
-            gapSec: rc.gapSec ?? (rc.position === 1 ? 0 : Number(((rc.position - 1) * 2.35).toFixed(3))),
-            pitStops: rc.pitStops ?? 1,
-            pointsEarned: rc.dnf ? 0 : PTS_TABLE[rc.position] ?? 0,
-            dnf: rc.dnf,
-          };
-        });
+      const sortedRc = [...raceClassification].sort((a, b) => a.position - b.position);
+      const classRankCounters: Record<'HYP' | 'GT', number> = { HYP: 0, GT: 0 };
+      classificationRows = sortedRc.map((rc) => {
+        const isPl = Boolean(
+          rc.isPlayer ||
+            (story &&
+              (rc.teamName === story.teamName ||
+                story.drivers.some((d) => d.id === rc.id || d.name === rc.name)))
+        );
+        const rowClass = rc.carClass;
+        let clsPos = rc.classPosition;
+        if (rowClass) {
+          classRankCounters[rowClass] += 1;
+          if (!clsPos) clsPos = classRankCounters[rowClass];
+        }
+        const scoringPos = isMulti ? clsPos ?? rc.position : rc.position;
+        const awardedPts =
+          rc.dnf || rc.dsqReason
+            ? 0
+            : !isMulti || !rowClass || rowClass === playerClass
+              ? PTS_TABLE[scoringPos] ?? 0
+              : PTS_TABLE[scoringPos] ?? 0;
+        return {
+          position: rc.position,
+          id: rc.id,
+          name: rc.name,
+          teamName: rc.teamName,
+          teamColor: rc.teamColor ?? colorByTeam.get(rc.teamName) ?? '#94a3b8',
+          isPlayer: isPl,
+          gapSec: rc.gapSec ?? (rc.position === 1 ? 0 : Number(((rc.position - 1) * 2.35).toFixed(3))),
+          pitStops: rc.pitStops ?? 1,
+          pointsEarned: awardedPts,
+          dnf: rc.dnf,
+          carClass: rowClass,
+          classPosition: clsPos,
+          dsqReason: rc.dsqReason,
+        };
+      });
     } else if (story) {
       const usedPositions = new Set<number>([p1Pos, p2Pos]);
       const aiPositions: number[] = [];
@@ -2298,15 +2356,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
       const posByDriverKey = new Map<string, number>();
       classificationRows.forEach((row) => {
-        posByDriverKey.set(row.id, row.position);
-        posByDriverKey.set(row.name, row.position);
+        const standingPos = isMulti ? row.classPosition ?? row.position : row.position;
+        posByDriverKey.set(row.id, standingPos);
+        posByDriverKey.set(row.name, standingPos);
       });
 
       const teamPointsGain = new Map<string, { pts: number; wins: number }>();
       const addTeamGain = (tName: string, pts: number, win: boolean) => {
         const cur = teamPointsGain.get(tName) ?? { pts: 0, wins: 0 };
-        if (prev.discipline === 'gt') {
-          // En GT cada escudería puntúa con su mejor coche en meta (equilibrio 1 coche compartido)
+        if (isSharedCarDiscipline(prev.discipline)) {
+          // En GT y Resistencia cada escudería puntúa con su mejor coche/coche único
           teamPointsGain.set(tName, {
             pts: Math.max(cur.pts, pts),
             wins: cur.wins || win ? 1 : 0,
@@ -2324,9 +2383,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           let finishPos = 20;
           let isDnf = false;
           if (ds.isPlayer) {
-            isDnf = playerDnf;
-            if (prev.discipline === 'gt') {
-              finishPos = p1Pos;
+            isDnf = playerDnf || playerDsq;
+            if (isSharedCarDiscipline(prev.discipline)) {
+              finishPos = evalPos;
             } else {
               const pIdx = prev.drivers.findIndex((d) => d.id === ds.id);
               finishPos = pIdx === 1 || ds.id === 'p2-placeholder' ? p2Pos : p1Pos;
@@ -2339,7 +2398,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             const matchedRow = classificationRows.find(
               (r) => r.id === ds.id || r.name === ds.name
             );
-            isDnf = Boolean(matchedRow?.dnf);
+            isDnf = Boolean(matchedRow?.dnf || matchedRow?.dsqReason);
           }
           const pts = isDnf ? 0 : PTS_TABLE[finishPos] ?? 0;
           const isWin = !isDnf && finishPos === 1;
@@ -2455,7 +2514,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         id: `mail-res-${baseId + 2}`,
         category: bestPos <= 12 ? 'inversores' : 'prensa',
         sender: bestPos <= 12 ? 'Junta Directiva' : 'Dirección Financiera',
-        subject: `${activeCircuit.name}: Balance oficial (P${p1Pos} / P${p2Pos})`,
+        subject: `${activeCircuit.name}: Balance oficial (${posSlashText})`,
         body: `Ingresos: +€${prizeM}M premios, +€${sponsorM}M patrocinios. Salarios: -€${salariesM}M. Desgaste medio: -${avgWearLoss}%. Próximo GP: ${nextCircuit.name}.`,
         timestamp: stamp,
         read: false,
@@ -2611,9 +2670,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const candidateDisc = targetDisciplineOrAscend;
       const maxTier = getMaxTierIndex(candidateDisc);
       const candidateTier = Math.max(0, Math.min(maxTier, targetTierIndex ?? 0));
-      if (candidateDisc === 'resistencia' && !account.isAdmin) {
-        showToast('Modo Resistencia bloqueado al público temporalmente.');
-      } else if (isCategoryUnlocked(story, candidateDisc, candidateTier)) {
+      if (isCategoryUnlocked(story, candidateDisc, candidateTier)) {
         nextDiscipline = candidateDisc;
         nextTier = candidateTier;
       }
@@ -2626,7 +2683,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const { driverStandings, teamStandings } = buildInitialStandings(
       story.teamName,
       story.livery.primaryColor,
-      story.drivers
+      story.drivers,
+      nextDiscipline
     );
 
     const playerTeamRank =
@@ -2685,6 +2743,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
+      const nextRosterReady =
+        prev.drivers.length === getRequiredDriverCount(nextDiscipline) &&
+        Boolean(prev.staff.race_engineer && prev.staff.tech_engineer && prev.staff.strategist);
+
       return {
         ...prev,
         discipline: nextDiscipline,
@@ -2701,7 +2763,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         weekend: {
           ...prev.weekend,
           roundIndex: 0,
-          phase: isRosterComplete(prev) ? 'p1' : 'locked',
+          phase: nextRosterReady ? 'p1' : 'locked',
           p1Score: null,
           p2Score: null,
           p3Score: null,

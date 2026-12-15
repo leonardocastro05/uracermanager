@@ -8,8 +8,29 @@ export const CAR_WIDTH_WORLD = 2.0;
 export const CAR_LATERAL_CLEARANCE = 2.4; // Separación mínima lateral realista (coche 2.0m + margen espejos/aero)
 
 const TIGHT_STREET_CIRCUIT_IDS = new Set(['monaco', 'singapur', 'europa']);
+const WIDE_ENDURANCE_CIRCUIT_IDS = new Set([
+  'francia_24h',
+  'italia',
+  'belgica',
+  'eeuu_este',
+  'reino_unido',
+  'abudabi',
+  'barein',
+  'alemania_eifel',
+  'malasia',
+  'japon',
+  'portugal_sur',
+  'brasil',
+]);
 
-export function getCircuitTrackHalfWidth(circuitId: string, characteristics?: string): number {
+export function getCircuitTrackHalfWidth(
+  circuitId: string,
+  characteristics?: string,
+  wideTrack = false
+): number {
+  if (wideTrack || WIDE_ENDURANCE_CIRCUIT_IDS.has(circuitId)) {
+    return 5.65; // 11.3m de asfalto útil para tráfico multiclase de 40 coches y resistencia
+  }
   if (
     TIGHT_STREET_CIRCUIT_IDS.has(circuitId) ||
     (characteristics && /estrecho|amurallado|callejero cerrado/i.test(characteristics))
@@ -19,9 +40,13 @@ export function getCircuitTrackHalfWidth(circuitId: string, characteristics?: st
   return 4.55; // 9.1m de asfalto útil: máximo 2-3 coches en paralelo
 }
 
-export function getCircuitLateralLimit(circuitId: string, characteristics?: string): number {
+export function getCircuitLateralLimit(
+  circuitId: string,
+  characteristics?: string,
+  wideTrack = false
+): number {
   // Margen de centro de coche respecto al borde de la calzada (~1.15m hasta el piano)
-  return Number((getCircuitTrackHalfWidth(circuitId, characteristics) - 1.15).toFixed(2));
+  return Number((getCircuitTrackHalfWidth(circuitId, characteristics, wideTrack) - 1.15).toFixed(2));
 }
 
 export interface TrackCurvatureSample {
@@ -239,6 +264,7 @@ export function sampleTrackCurvature(
 export interface W2WCarInput {
   id: string;
   driverIndex?: 1 | 2;
+  carClass?: 'HYP' | 'GT';
   totalDist: number;
   lateralOffset: number;
   inPit: boolean;
@@ -285,7 +311,7 @@ export function resolveWheelToWheelStep(
   // Ventanas físicas convertidas a fracción de vuelta exacta según la longitud real del circuito
   const minBumperDist = 6.25 / worldLen; // ~1.4m entre morro y difusor al ir pegado atrás
   const overlapDist = 6.85 / worldLen; // Solapamiento paralelo rueda con rueda
-  const attackDist = 26.0 / worldLen; // Distancia de ataque y lectura de huecos
+  const attackDist = (trackLateralLimit > 4.0 ? 31.0 : 26.0) / worldLen; // Distancia de ataque y lectura de huecos
   const slipstreamDist = 46.0 / worldLen; // Zona real de rebufo aerodinámico en recta
   const dirtyAirDist = 21.0 / worldLen; // Zona de aire sucio turbulento detrás de otro coche
 
@@ -362,8 +388,14 @@ export function resolveWheelToWheelStep(
 
     let desiredLane = idealSoloLane;
 
-    // 2. Defensa táctica: cerrar la puerta interior si un rival amenaza atrás (sin hacer zigzag sobre un coche ya emparejado)
-    if (behind && distBehind < 24 / worldLen && distBehind > overlapDist * 1.12 && !inCorner) {
+    // 2. Bandera azul multiclase (GT facilita paso limpio a Hypercar) vs defensa táctica en misma clase
+    const behindIsFasterClass =
+      car.carClass === 'GT' && behind?.carClass === 'HYP' && distBehind < attackDist * 1.45;
+    if (behindIsFasterClass) {
+      const yieldSide = idealSoloLane >= 0 ? -1 : 1;
+      const yieldLane = yieldSide * Math.min(trackLateralLimit * 0.72, 2.55);
+      desiredLane = desiredLane * 0.25 + yieldLane * 0.75;
+    } else if (behind && distBehind < 24 / worldLen && distBehind > overlapDist * 1.12 && !inCorner) {
       const defPull = Math.max(0, Math.min(1, (car.defense - 58) / 38));
       if (defPull > 0.12 || car.paceMode === 'empujar') {
         const insideDir =
@@ -408,9 +440,11 @@ export function resolveWheelToWheelStep(
 
       // Evaluar si quiere atacar y si existe un hueco lateral REAL sin salirse ni chocar con nadie
       const paceAdvantage = adjSpeed[i] - adjSpeed[aheadIdx];
+      const hypLappingGt = car.carClass === 'HYP' && ahead.carClass === 'GT';
       const wantsAttack =
-        distAhead < attackDist &&
-        (paceAdvantage > -0.003 ||
+        distAhead < (hypLappingGt ? attackDist * 1.35 : attackDist) &&
+        (hypLappingGt ||
+          paceAdvantage > -0.003 ||
           car.drsActive ||
           car.ersEnabled ||
           car.paceMode === 'empujar' ||

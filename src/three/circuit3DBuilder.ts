@@ -747,10 +747,14 @@ function createHighwayAsphaltTexture(maxAniso: number): THREE.CanvasTexture {
 export function buildCircuit3DWorld(
   circuit: CircuitSpec,
   maxAniso: number,
-  options: { trackSkin?: TrackSkinId } = {}
+  options: { trackSkin?: TrackSkinId; wideTrack?: boolean } = {}
 ): BuiltCircuit3D {
   const skin: TrackSkinId = options.trackSkin ?? 'default';
-  const trackHalfWidth = getCircuitTrackHalfWidth(circuit.id, circuit.characteristics);
+  const trackHalfWidth = getCircuitTrackHalfWidth(
+    circuit.id,
+    circuit.characteristics,
+    Boolean(options.wideTrack)
+  );
   const worldGroup = new THREE.Group();
   const isUrban =
     URBAN_CIRCUIT_IDS.has(circuit.id) || /urbano/i.test(circuit.characteristics ?? '');

@@ -210,6 +210,9 @@ export interface SessionTimesheetRow {
   lapTimeSec: number;
   gapSec: number;
   isPlayer: boolean;
+  carClass?: 'HYP' | 'GT';
+  classPosition?: number;
+  dsqReason?: string;
 }
 
 export interface PracticeParamFeedback {

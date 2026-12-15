@@ -12,6 +12,7 @@ export interface BroadcastBoardEntry {
   metricSecondary?: string;
   showPortrait?: boolean;
   portraitRole?: 'driver' | 'rival';
+  carClass?: 'HYP' | 'GT';
 }
 
 interface BroadcastGridBoardProps {
@@ -135,13 +136,26 @@ export function BroadcastGridBoard({
 
                   {/* Nombre principal + escudería */}
                   <div className="min-w-0 py-0.5">
-                    <span
-                      className={`block truncate uppercase tracking-wide font-headline-md leading-tight ${
-                        compact ? 'text-xs sm:text-sm' : 'text-xs sm:text-[15px]'
-                      } ${entry.isPlayer ? 'text-white' : 'text-slate-100'}`}
-                    >
-                      {entry.name}
-                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {entry.carClass && (
+                        <span
+                          className={`font-data-mono text-[9px] font-bold tracking-wider px-1 border shrink-0 ${
+                            entry.carClass === 'HYP'
+                              ? 'border-amber-400/60 text-amber-300 bg-amber-500/10'
+                              : 'border-emerald-400/60 text-emerald-300 bg-emerald-500/10'
+                          }`}
+                        >
+                          {entry.carClass}
+                        </span>
+                      )}
+                      <span
+                        className={`block truncate uppercase tracking-wide font-headline-md leading-tight ${
+                          compact ? 'text-xs sm:text-sm' : 'text-xs sm:text-[15px]'
+                        } ${entry.isPlayer ? 'text-white' : 'text-slate-100'}`}
+                      >
+                        {entry.name}
+                      </span>
+                    </div>
                     {entry.teamName && (
                       <span className="block truncate font-data-mono text-[10px] text-white/65 leading-tight">
                         {entry.teamName}
