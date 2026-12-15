@@ -25,6 +25,28 @@ import type {
   RankedServerPlayer,
   StoryState,
 } from '../src/types';
+import {
+  initSqliteFallback,
+  sqliteCreateUserWithSave,
+  sqliteDeleteSessionByHash,
+  sqliteFindUserBySessionHash,
+  sqliteGetPublicLeagueById,
+  sqliteGetUserById,
+  sqliteGetUserByUsernameKey,
+  sqliteGetUserSave,
+  sqliteHasAnyAdmin,
+  sqliteInsertSession,
+  sqliteListPublicLeaguesForUser,
+  sqliteListRankedBoardForUser,
+  sqlitePromoteUserToAdmin,
+  sqliteResetRankedBots,
+  sqliteSavePublicLeague,
+  sqliteSaveUserGameState,
+  sqliteSaveUserOnlineProfile,
+  sqliteUpdateUserOnlineStats,
+  sqliteUpsertEnvAdminUser,
+  sqliteWithTransaction,
+} from './sqliteFallback';
 
 export interface DbUserRow {
   id: string;
@@ -86,10 +108,12 @@ function isWritableExternalDir(dir: string): boolean {
   const distDir = path.resolve(root, 'dist');
   const isInside = (target: string, parent: string) =>
     target === parent || target.startsWith(`${parent}${path.sep}`);
+
   const resolved = path.resolve(dir);
   if (isInside(resolved, publicDir) || isInside(resolved, distDir) || isInside(resolved, root)) {
     return false;
   }
+
   try {
     fs.mkdirSync(resolved, { recursive: true, mode: 0o700 });
     fs.accessSync(resolved, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
@@ -103,12 +127,14 @@ function resolveExternalDataDir(): string {
   const root = process.cwd();
   const configured = process.env.GAME_DATA_DIR?.trim();
   const uidSuffix = typeof process.getuid === 'function' ? String(process.getuid()) : 'app';
+
   const candidates = [
     ...(configured ? [configured] : []),
     path.resolve(root, '..', '.ms_manager_data'),
     path.join(os.homedir(), '.ms_manager_data'),
     path.join(os.tmpdir(), `ms_manager_data_${uidSuffix}`),
   ];
+
   const dir = candidates.find(isWritableExternalDir);
   if (!dir) throw new Error('Unable to initialize a writable external data directory.');
   return path.resolve(dir);
@@ -131,6 +157,7 @@ let gameSaves: Collection<GameSaveDocument>;
 let publicLeagues: Collection<LeagueDocument>;
 let rankedBots: Collection<RankedBotDocument>;
 let sessions: Collection<SessionDocument>;
+let useSqliteFallback = false;
 
 export function createInitialOnlineProfile(now = Date.now()): OnlineProfileState {
   const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
@@ -208,9 +235,9 @@ async function migrateLegacySqlite(): Promise<void> {
           'MongoDB already contains users while a legacy SQLite database also has users; refusing to merge automatically.'
         );
       }
+
       if (currentUserCount === 0 && oldUsers.length > 0) {
         await users.insertMany(oldUsers, { session });
-
         const oldSaves = legacy.prepare('SELECT * FROM game_saves').all() as {
           user_id: string;
           story_json: string | null;
@@ -246,14 +273,7 @@ async function migrateLegacySqlite(): Promise<void> {
       if (oldLeagues.length > 0 && (await publicLeagues.countDocuments({}, { session })) === 0) {
         const leagues = oldLeagues.flatMap((league) => {
           const payload = parseJson<OnlineLeague | null>(league.payload_json, null);
-          return payload
-            ? [
-                {
-                ...league,
-                payload,
-                },
-              ]
-            : [];
+          return payload ? [{ ...league, payload }] : [];
         });
         if (leagues.length > 0) await publicLeagues.insertMany(leagues, { session });
       }
@@ -317,40 +337,77 @@ async function seedInitialSharedWorld(): Promise<void> {
 
 export async function connectDatabase(): Promise<void> {
   const uri = process.env.MONGODB_URI?.trim();
+  const allowLocalFallback = process.env.NODE_ENV !== 'production' || !process.env.RENDER;
+
   if (!uri) {
+    if (allowLocalFallback) {
+      useSqliteFallback = true;
+      initSqliteFallback(DATA_DIR);
+      console.warn(
+        '[DB] MONGODB_URI not set in this environment; using local SQLite fallback. Render production will connect to MongoDB Atlas via MONGODB_URI.'
+      );
+      return;
+    }
     throw new Error('MONGODB_URI must be configured before starting the server.');
   }
 
-  client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
-  await client.connect();
-  db = client.db(process.env.MONGODB_DB_NAME?.trim() || 'uracermanager');
-  users = db.collection<UserDocument>('users');
-  gameSaves = db.collection<GameSaveDocument>('game_saves');
-  publicLeagues = db.collection<LeagueDocument>('public_leagues');
-  rankedBots = db.collection<RankedBotDocument>('ranked_bots');
-  sessions = db.collection<SessionDocument>('sessions');
+  try {
+    useSqliteFallback = false;
+    client = new MongoClient(uri, {
+      serverSelectionTimeoutMS: 7000,
+      connectTimeoutMS: 7000,
+    });
+    await client.connect();
+    db = client.db(process.env.MONGODB_DB_NAME?.trim() || 'uracermanager');
+    users = db.collection<UserDocument>('users');
+    gameSaves = db.collection<GameSaveDocument>('game_saves');
+    publicLeagues = db.collection<LeagueDocument>('public_leagues');
+    rankedBots = db.collection<RankedBotDocument>('ranked_bots');
+    sessions = db.collection<SessionDocument>('sessions');
 
-  await Promise.all([
-    users.createIndex({ id: 1 }, { unique: true }),
-    users.createIndex({ username_key: 1 }, { unique: true }),
-    gameSaves.createIndex({ user_id: 1 }, { unique: true }),
-    publicLeagues.createIndex({ id: 1 }, { unique: true }),
-    rankedBots.createIndex({ id: 1 }, { unique: true }),
-    sessions.createIndex({ token_hash: 1 }, { unique: true }),
-    sessions.createIndex({ expires_at_date: 1 }, { expireAfterSeconds: 0 }),
-    users.createIndex(
-      { is_admin: 1 },
-      { unique: true, partialFilterExpression: { is_admin: 1 } }
-    ),
-  ]);
+    await Promise.all([
+      users.createIndex({ id: 1 }, { unique: true }),
+      users.createIndex({ username_key: 1 }, { unique: true }),
+      gameSaves.createIndex({ user_id: 1 }, { unique: true }),
+      publicLeagues.createIndex({ id: 1 }, { unique: true }),
+      rankedBots.createIndex({ id: 1 }, { unique: true }),
+      sessions.createIndex({ token_hash: 1 }, { unique: true }),
+      sessions.createIndex({ expires_at_date: 1 }, { expireAfterSeconds: 0 }),
+      users.createIndex(
+        { is_admin: 1 },
+        { unique: true, partialFilterExpression: { is_admin: 1 } }
+      ),
+    ]);
 
-  await migrateLegacySqlite();
-  await seedInitialSharedWorld();
+    await migrateLegacySqlite();
+    await seedInitialSharedWorld();
+  } catch (err) {
+    if (client) {
+      await client.close().catch(() => {});
+      client = null;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/alert number 80|tlsv1 alert|SSL routines/i.test(msg)) {
+      console.warn(
+        '[DB] MongoDB Atlas rejected the TLS handshake (SSL alert 80). Verify that 0.0.0.0/0 is whitelisted in MongoDB Atlas Network Access and that MONGODB_URI is valid.'
+      );
+    }
+    if (allowLocalFallback) {
+      useSqliteFallback = true;
+      initSqliteFallback(DATA_DIR);
+      console.warn(`[DB] MongoDB unavailable; using local SQLite fallback (${msg}).`);
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function withTransaction<T>(
-  work: (session: ClientSession) => Promise<T>
+  work: (session?: ClientSession) => Promise<T>
 ): Promise<T> {
+  if (useSqliteFallback) {
+    return sqliteWithTransaction(() => work(undefined));
+  }
   if (!client) throw new Error('MongoDB is not connected.');
   const session = client.startSession();
   try {
@@ -376,10 +433,16 @@ export function toPublicAccount(user: DbUserRow): AccountState {
   };
 }
 
+function stripMongoId(row: UserDocument): DbUserRow {
+  const { _id: _mongoId, email_enc: _email, ...user } = row;
+  return user;
+}
+
 export async function getUserByUsernameKey(
   usernameKey: string,
   session?: ClientSession
 ): Promise<DbUserRow | null> {
+  if (useSqliteFallback) return sqliteGetUserByUsernameKey(usernameKey);
   const row = await users.findOne({ username_key: usernameKey }, { session });
   return row ? stripMongoId(row) : null;
 }
@@ -388,16 +451,13 @@ export async function getUserById(
   userId: string,
   session?: ClientSession
 ): Promise<DbUserRow | null> {
+  if (useSqliteFallback) return sqliteGetUserById(userId);
   const row = await users.findOne({ id: userId }, { session });
   return row ? stripMongoId(row) : null;
 }
 
-function stripMongoId(row: UserDocument): DbUserRow {
-  const { _id: _mongoId, email_enc: _email, ...user } = row;
-  return user;
-}
-
 export async function hasAnyAdmin(session?: ClientSession): Promise<boolean> {
+  if (useSqliteFallback) return sqliteHasAnyAdmin();
   return (await users.countDocuments({ is_admin: 1 }, { limit: 1, session })) > 0;
 }
 
@@ -405,6 +465,7 @@ export async function promoteUserToAdmin(
   userId: string,
   session?: ClientSession
 ): Promise<DbUserRow> {
+  if (useSqliteFallback) return sqlitePromoteUserToAdmin(userId);
   await users.updateOne(
     { id: userId },
     [
@@ -435,6 +496,7 @@ export async function createUserWithSave(params: {
   initialLevel?: number;
   initialXp?: number;
 }): Promise<DbUserRow> {
+  if (useSqliteFallback) return sqliteCreateUserWithSave(params);
   const now = Date.now();
   const id = `usr_${crypto.randomUUID()}`;
   const initialOnline = createInitialOnlineProfile(now);
@@ -468,6 +530,7 @@ export async function createUserWithSave(params: {
       { session }
     );
   });
+
   return stripMongoId(user);
 }
 
@@ -477,6 +540,7 @@ export async function upsertEnvAdminUser(params: {
   passwordSalt: string;
   passwordHash: string;
 }): Promise<DbUserRow> {
+  if (useSqliteFallback) return sqliteUpsertEnvAdminUser(params);
   const existing = await getUserByUsernameKey(params.usernameKey);
   if (!existing) {
     return createUserWithSave({
@@ -507,6 +571,7 @@ export async function upsertEnvAdminUser(params: {
       },
     ]
   );
+
   const user = await getUserById(existing.id);
   if (!user) throw new Error('Admin account disappeared while updating credentials.');
   return user;
@@ -517,6 +582,10 @@ export async function insertSession(
   userId: string,
   ttlMs = 24 * 60 * 60 * 1000
 ): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteInsertSession(tokenHash, userId, ttlMs);
+    return;
+  }
   const now = Date.now();
   await sessions.deleteMany({ expires_at: { $lte: now } });
   await sessions.insertOne({
@@ -529,6 +598,7 @@ export async function insertSession(
 }
 
 export async function findUserBySessionHash(tokenHash: string): Promise<DbUserRow | null> {
+  if (useSqliteFallback) return sqliteFindUserBySessionHash(tokenHash);
   const now = Date.now();
   const activeSession = await sessions.findOne({
     token_hash: tokenHash,
@@ -538,6 +608,10 @@ export async function findUserBySessionHash(tokenHash: string): Promise<DbUserRo
 }
 
 export async function deleteSessionByHash(tokenHash: string): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteDeleteSessionByHash(tokenHash);
+    return;
+  }
   await sessions.deleteOne({ token_hash: tokenHash });
 }
 
@@ -546,6 +620,7 @@ export async function getUserSave(userId: string): Promise<{
   onlineProfile: OnlineProfileState;
   onlineLivery: CarLivery;
 }> {
+  if (useSqliteFallback) return sqliteGetUserSave(userId);
   let row = await gameSaves.findOne({ user_id: userId });
   if (!row) {
     const save: GameSaveDocument = {
@@ -577,6 +652,10 @@ export async function saveUserOnlineProfile(
   profile: OnlineProfileState,
   session?: ClientSession
 ): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteSaveUserOnlineProfile(userId, profile);
+    return;
+  }
   const result = await gameSaves.updateOne(
     { user_id: userId },
     { $set: { online_profile: profile, updated_at: Date.now() } },
@@ -593,6 +672,7 @@ export async function saveUserGameState(params: {
   story: StoryState | null;
   onlineLivery: CarLivery;
 }): Promise<DbUserRow> {
+  if (useSqliteFallback) return sqliteSaveUserGameState(params);
   return withTransaction(async (session) => {
     await users.updateOne(
       { id: params.userId },
@@ -634,6 +714,10 @@ export async function updateUserOnlineStats(
   onlineWins: number,
   session?: ClientSession
 ): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteUpdateUserOnlineStats(userId, xp, level, onlineRaces, onlineWins);
+    return;
+  }
   const result = await users.updateOne(
     { id: userId },
     {
@@ -651,6 +735,7 @@ export async function updateUserOnlineStats(
 }
 
 export async function listPublicLeaguesForUser(userId: string | null): Promise<OnlineLeague[]> {
+  if (useSqliteFallback) return sqliteListPublicLeaguesForUser(userId);
   const rows = await publicLeagues.find({}, { projection: { payload: 1, _id: 0 } }).toArray();
   return rows.map((row) => ({
     ...row.payload,
@@ -662,6 +747,7 @@ export async function listPublicLeaguesForUser(userId: string | null): Promise<O
 }
 
 export async function getPublicLeagueById(leagueId: string): Promise<OnlineLeague | null> {
+  if (useSqliteFallback) return sqliteGetPublicLeagueById(leagueId);
   const row = await publicLeagues.findOne({ id: leagueId }, { projection: { payload: 1, _id: 0 } });
   return row?.payload ?? null;
 }
@@ -671,6 +757,10 @@ export async function savePublicLeague(
   creatorUserId: string | null,
   session?: ClientSession
 ): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteSavePublicLeague(league, creatorUserId);
+    return;
+  }
   const now = Date.now();
   const cleanPayload: OnlineLeague = {
     ...league,
@@ -698,6 +788,7 @@ export async function savePublicLeague(
 }
 
 export async function listRankedBoardForUser(userId: string): Promise<RankedServerPlayer[]> {
+  if (useSqliteFallback) return sqliteListRankedBoardForUser(userId);
   const botRows = await rankedBots.find({}, { projection: { payload: 1, _id: 0 } }).toArray();
   const players = botRows.map((row) => row.payload);
   const realUsers = await users
@@ -740,10 +831,12 @@ export async function listRankedBoardForUser(userId: string): Promise<RankedServ
       isPlayer: false,
     });
   }
+
   return players;
 }
 
 export async function resetRankedBots(session?: ClientSession): Promise<RankedServerPlayer[]> {
+  if (useSqliteFallback) return sqliteResetRankedBots();
   const fresh = generateInitialRankedPlayers();
   await rankedBots.deleteMany({}, { session });
   if (fresh.length > 0) {

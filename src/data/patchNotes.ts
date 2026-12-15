@@ -16,18 +16,18 @@ export interface PatchNoteEntry {
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
     version: 'v0.9.12',
-    date: '14 Dic 2026',
-    title: 'Cámaras Más Cercanas, Qualy a Boxes y Guardado Persistente',
+    date: '15 Dic 2026',
+    title: 'Cámaras Más Cercanas, Qualy a Boxes y Guardado Persistente en MongoDB',
     summary:
-      'Ajustes de cámaras y clasificación, nuevo equilibrio de presupuestos iniciales y persistencia de cuentas y partidas en MongoDB.',
+      'Acercamiento de encuadre en las vistas aéreas 3D, regreso a boxes al terminar la clasificación, equilibrio de presupuestos iniciales y persistencia en MongoDB.',
     changes: [
       {
         category: 'VISUAL',
-        text: 'Acercadas las cámaras Satélite y Helicóptero; sus distancias y alturas se pueden ajustar desde RaceTrack3D.',
+        text: 'Mayor zoom en las cámaras 3D Satélite y Helicóptero para seguir con mayor detalle los monoplazas y duelos rueda a rueda (configurable en RaceTrack3D).',
       },
       {
         category: 'MEJORA',
-        text: 'Al terminar el tiempo de clasificación, todos los monoplazas regresan a boxes y la parrilla de salida aparece cuando están detenidos.',
+        text: 'Al agotarse el tiempo de Clasificación, todos los coches en pista regresan automáticamente a sus boxes antes de desplegar la parrilla oficial de salida.',
       },
       {
         category: 'BALANCE',
@@ -35,7 +35,7 @@ export const PATCH_NOTES: PatchNoteEntry[] = [
       },
       {
         category: 'MEJORA',
-        text: 'Cuentas, partidas y datos online se guardan en MongoDB para conservar el progreso entre despliegues.',
+        text: 'Cuentas, partidas, ligas y datos online se guardan ahora en MongoDB Atlas mediante MONGODB_URI para conservar el progreso entre despliegues.',
       },
     ],
   },
