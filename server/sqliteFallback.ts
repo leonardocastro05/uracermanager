@@ -301,7 +301,7 @@ export function sqliteUpsertEnvAdminUser(params: {
     return sqliteCreateUserWithSave({
       username: params.username,
       usernameKey: params.usernameKey,
-      teamName: 'uRacer Factory Team',
+      teamName: 'uRacer Racing Team',
       emailEnc: null,
       passwordSalt: params.passwordSalt,
       passwordHash: params.passwordHash,
@@ -566,7 +566,7 @@ export function sqliteListRankedBoardForUser(userId: string): RankedServerPlayer
       players.push({
         id: r.id,
         managerName: r.username,
-        teamName: r.team_name || 'Scuderia Privada',
+        teamName: r.team_name || 'uRacer Racing Team',
         country: 'Internacional',
         tier: prof.rankedTier ?? 'Learner',
         weeklyWins: wins,

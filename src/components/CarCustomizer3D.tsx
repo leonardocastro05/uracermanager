@@ -7,18 +7,10 @@ import {
   afterDraw,
   detectSoftwareGl,
   disposeObject3D,
-  parseAndNormalizeGlb,
   ProceduralF1Handle,
 } from '../three/f1Builder';
 import { buildVehicleByDiscipline } from '../three/vehicleBuilders';
 import { DisciplineId } from '../types';
-import {
-  deleteCustomCarGlb,
-  loadCustomCarGlb,
-  saveCustomCarGlb,
-  StoredGlbRecord,
-  updateCustomCarGlbOptions,
-} from '../utils/glbStorage';
 import { MainHeader } from './MainHeader';
 
 type CameraPreset = 'isometrico' | 'lateral' | 'frontal' | 'trasera';
@@ -48,11 +40,8 @@ export function CarCustomizer3D() {
   const [gtTierIndex, setGtTierIndex] = useState<number>(
     customizerReturnTarget === 'story_pc' && story?.discipline === 'gt' ? story.seriesTierIndex : 2
   );
-  const [glbRecord, setGlbRecord] = useState<StoredGlbRecord | null>(null);
-  const [glbLoading, setGlbLoading] = useState(false);
   const [webglError, setWebglError] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
 
   const activeLivery =
@@ -63,7 +52,6 @@ export function CarCustomizer3D() {
     setAutoSpin: (v: boolean) => void;
     syncCarModel: (
       livery: typeof activeLivery,
-      rec: StoredGlbRecord | null,
       discipline: DisciplineId,
       tierIdx: number
     ) => void;
@@ -71,35 +59,15 @@ export function CarCustomizer3D() {
 
   const liveryRef = useRef(activeLivery);
   liveryRef.current = activeLivery;
-  const glbRef = useRef(glbRecord);
-  glbRef.current = glbRecord;
   const discRef = useRef(previewDiscipline);
   discRef.current = previewDiscipline;
   const gtTierRef = useRef(gtTierIndex);
   gtTierRef.current = gtTierIndex;
 
-  // Cargar modelo .glb guardado al entrar
-  useEffect(() => {
-    let active = true;
-    loadCustomCarGlb().then((rec) => {
-      if (!active || !rec) return;
-      setGlbRecord(rec);
-      sceneApiRef.current?.syncCarModel(
-        liveryRef.current,
-        rec,
-        discRef.current,
-        gtTierRef.current
-      );
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   // Sincronizar cambios de librea, disciplina o categoría GT sin reconstruir WebGL
   useEffect(() => {
-    sceneApiRef.current?.syncCarModel(activeLivery, glbRecord, previewDiscipline, gtTierIndex);
-  }, [activeLivery, glbRecord, previewDiscipline, gtTierIndex]);
+    sceneApiRef.current?.syncCarModel(activeLivery, previewDiscipline, gtTierIndex);
+  }, [activeLivery, previewDiscipline, gtTierIndex]);
 
   useEffect(() => {
     sceneApiRef.current?.setAutoSpin(autoRotate);
@@ -160,7 +128,7 @@ export function CarCustomizer3D() {
     controls.maxPolarAngle = Math.PI / 2 - 0.03;
     controls.target.set(...PRESET_VECTORS.isometrico.target);
 
-    // Iluminación de estudio 3 puntos equilibrada para no lavar texturas .GLB
+    // Iluminación de estudio 3 puntos equilibrada
     const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x161624, 0.68);
     scene.add(hemi);
 
@@ -225,7 +193,7 @@ export function CarCustomizer3D() {
     frontArrow.position.set(0, 0.015, 2.75);
     scene.add(frontArrow);
 
-    // Contenedor del coche (procedural según disciplina o GLB cargado)
+    // Contenedor del coche procedural según disciplina
     const carSlot = new THREE.Group();
     scene.add(carSlot);
 
@@ -237,9 +205,6 @@ export function CarCustomizer3D() {
       currentProcTier
     );
     carSlot.add(proceduralHandle.group);
-
-    let activeGlbGroup: THREE.Group | null = null;
-    let lastGlbKey = '';
 
     // Transición suave de cámara por preset + render bajo demanda
     let camTransition: {
@@ -331,77 +296,29 @@ export function CarCustomizer3D() {
     });
     controls.addEventListener('change', requestRender);
 
-    let glbRequestSeq = 0;
-
-    const syncCarModel = async (
+    const syncCarModel = (
       livery: typeof activeLivery,
-      rec: StoredGlbRecord | null,
       discipline: DisciplineId,
       tierIdx: number
     ) => {
       if (disposed) return;
-      if (!rec || discipline !== 'monoplazas') {
-        glbRequestSeq++;
-        if (activeGlbGroup) {
-          carSlot.remove(activeGlbGroup);
-          disposeObject3D(activeGlbGroup);
-          activeGlbGroup = null;
-          lastGlbKey = '';
-        }
-        if (
-          !proceduralHandle ||
-          currentProcDiscipline !== discipline ||
-          (discipline === 'gt' && currentProcTier !== tierIdx)
-        ) {
-          if (proceduralHandle) {
-            carSlot.remove(proceduralHandle.group);
-            disposeObject3D(proceduralHandle.group);
-          }
-          currentProcDiscipline = discipline;
-          currentProcTier = tierIdx;
-          proceduralHandle = buildVehicleByDiscipline(discipline, livery, tierIdx);
-          carSlot.add(proceduralHandle.group);
-        } else {
-          proceduralHandle.updateLivery(livery);
-        }
-        requestRender();
-        return;
-      }
-
-      const key = `${rec.savedAt}-${rec.rotationYDeg}-${rec.applyTeamColors}-${
-        rec.applyTeamColors
-          ? `${livery.primaryColor}-${livery.secondaryColor}-${livery.accentColor}-${livery.finish}`
-          : 'orig'
-      }`;
-      if (key === lastGlbKey) return;
-      lastGlbKey = key;
-      const reqSeq = ++glbRequestSeq;
-
-      try {
-        const parsed = await parseAndNormalizeGlb(rec.buffer, {
-          rotationYDeg: rec.rotationYDeg,
-          applyTeamColors: rec.applyTeamColors,
-          livery,
-        });
-        if (disposed || reqSeq !== glbRequestSeq) {
-          disposeObject3D(parsed);
-          return;
-        }
+      if (
+        !proceduralHandle ||
+        currentProcDiscipline !== discipline ||
+        (discipline === 'gt' && currentProcTier !== tierIdx)
+      ) {
         if (proceduralHandle) {
           carSlot.remove(proceduralHandle.group);
           disposeObject3D(proceduralHandle.group);
-          proceduralHandle = null;
         }
-        if (activeGlbGroup) {
-          carSlot.remove(activeGlbGroup);
-          disposeObject3D(activeGlbGroup);
-        }
-        activeGlbGroup = parsed;
-        carSlot.add(parsed);
-        requestRender();
-      } catch {
-        // fallback al modelo procedural
+        currentProcDiscipline = discipline;
+        currentProcTier = tierIdx;
+        proceduralHandle = buildVehicleByDiscipline(discipline, livery, tierIdx);
+        carSlot.add(proceduralHandle.group);
+      } else {
+        proceduralHandle.updateLivery(livery);
       }
+      requestRender();
     };
 
     sceneApiRef.current = {
@@ -418,10 +335,6 @@ export function CarCustomizer3D() {
       },
       syncCarModel,
     };
-
-    if (glbRef.current) {
-      syncCarModel(liveryRef.current, glbRef.current, discRef.current, gtTierRef.current);
-    }
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -457,73 +370,8 @@ export function CarCustomizer3D() {
     };
   }, []);
 
-  const handleGlbUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setGlbLoading(true);
-    try {
-      const buffer = await file.arrayBuffer();
-      // Validar lectura + detectar si el modelo trae texturas propias
-      const testGroup = await parseAndNormalizeGlb(buffer);
-      const hasTextures = Boolean(testGroup.userData.hasTextures);
-      disposeObject3D(testGroup);
-
-      // Si no tiene texturas propias, activar pintura del equipo automáticamente
-      const saved = await saveCustomCarGlb(file.name, buffer, 0, !hasTextures);
-      setGlbRecord(saved);
-      showToast(
-        hasTextures
-          ? `Modelo "${file.name}" importado con sus texturas. Pulsa cualquier color para repintarlo.`
-          : `Modelo "${file.name}" importado y adaptado a la pintura de tu equipo.`
-      );
-    } catch {
-      showToast('No se pudo leer el archivo .glb/.gltf. Asegúrate de que sea un binario GLTF válido.');
-    } finally {
-      setGlbLoading(false);
-    }
-  };
-
-  const handleRotateGlb = async () => {
-    if (!glbRecord) return;
-    try {
-      const nextRot = (glbRecord.rotationYDeg + 90) % 360;
-      const updated = await updateCustomCarGlbOptions({ rotationYDeg: nextRot });
-      if (updated) setGlbRecord(updated);
-    } catch {
-      showToast('No se pudo actualizar la rotación en el almacén local.');
-    }
-  };
-
-  const handleSetGlbColorsMode = async (apply: boolean) => {
-    if (!glbRecord || glbRecord.applyTeamColors === apply) return;
-    try {
-      const updated = await updateCustomCarGlbOptions({
-        applyTeamColors: apply,
-      });
-      if (updated) setGlbRecord(updated);
-    } catch {
-      showToast('No se pudo actualizar el modo de pintura en el almacén local.');
-    }
-  };
-
-  const handleUpdateLivery = async (patch: Parameters<typeof updateLivery>[0]) => {
+  const handleUpdateLivery = (patch: Parameters<typeof updateLivery>[0]) => {
     updateLivery(patch);
-    if (glbRecord && !glbRecord.applyTeamColors) {
-      try {
-        const updated = await updateCustomCarGlbOptions({ applyTeamColors: true });
-        if (updated) setGlbRecord(updated);
-      } catch {
-        // continuar con actualización de librea
-      }
-    }
-  };
-
-  const handleRemoveGlb = async () => {
-    await deleteCustomCarGlb();
-    setGlbRecord(null);
-    showToast('Modelo GLB eliminado. Has vuelto al monoplaza oficial.');
   };
 
   const palette = [
@@ -585,14 +433,14 @@ export function CarCustomizer3D() {
                 </span>
                 <p className="text-sm text-on-surface-variant max-w-md">
                   Tu navegador no tiene aceleración WebGL disponible ahora mismo. Aun así puedes
-                  editar los colores, dorsal o subir tu archivo .GLB desde el panel lateral.
+                  editar los colores y el dorsal desde el panel lateral.
                 </p>
               </div>
             )}
 
             <div className="pointer-events-none absolute top-3 left-3 bg-[#12121d]/95 border border-outline-variant/40 px-3 py-1.5">
               <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
-                {glbRecord ? `GLB ACTIVO: ${glbRecord.fileName}` : 'MONOPLAZA PROCEDURAL PBR'}
+                CHASIS OFICIAL PROCEDURAL PBR
               </span>
               <span className="font-data-mono text-[10px] text-on-surface-variant">
                 Arrastra para rotar 360° · Rueda para zoom
@@ -633,7 +481,7 @@ export function CarCustomizer3D() {
             </div>
           </div>
 
-          {/* Panel de Librea + Categoría de Vehículo + Importación .GLB */}
+          {/* Panel de Librea + Categoría de Vehículo */}
           <div className="lg:col-span-4 glass-panel p-5 border border-outline-variant/40 space-y-5">
             {/* Selector de Carrocería 3D */}
             <div>
@@ -686,94 +534,6 @@ export function CarCustomizer3D() {
                     </button>
                   ))}
                 </div>
-              )}
-            </div>
-            {/* Bloque Importar GLB personal */}
-            <div className="p-4 bg-surface-container-lowest border border-primary-fixed-dim/35 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                  TU MODELO 3D PERSONAL (.GLB)
-                </span>
-                {glbRecord && (
-                  <span className="font-data-mono text-[10px] text-emerald-400">
-                    {(glbRecord.sizeBytes / 1024).toFixed(0)} KB
-                  </span>
-                )}
-              </div>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".glb,.gltf"
-                onChange={handleGlbUpload}
-                className="hidden"
-              />
-
-              <button
-                type="button"
-                disabled={glbLoading}
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full py-2.5 bg-primary-fixed-dim/15 border border-primary-fixed-dim text-primary-fixed-dim font-headline-md text-xs tracking-wider hover:bg-primary-fixed-dim/25 cursor-pointer disabled:opacity-50"
-              >
-                {glbLoading
-                  ? 'CARGANDO MODELO 3D...'
-                  : glbRecord
-                    ? 'CAMBIAR ARCHIVO .GLB'
-                    : 'SUBIR MI MONOPLAZA (.GLB)'}
-              </button>
-
-              {glbRecord ? (
-                <div className="space-y-2 pt-1">
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleSetGlbColorsMode(false)}
-                      className={`py-1.5 border font-label-caps text-[9px] cursor-pointer ${
-                        !glbRecord.applyTeamColors
-                          ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 text-primary-fixed-dim'
-                          : 'border-outline-variant/40 text-on-surface-variant hover:text-primary'
-                      }`}
-                    >
-                      TEXTURAS .GLB
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSetGlbColorsMode(true)}
-                      className={`py-1.5 border font-label-caps text-[9px] cursor-pointer ${
-                        glbRecord.applyTeamColors
-                          ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 text-primary-fixed-dim'
-                          : 'border-outline-variant/40 text-on-surface-variant hover:text-primary'
-                      }`}
-                    >
-                      PINTURA EQUIPO
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={handleRotateGlb}
-                      className="py-1.5 border border-outline-variant/40 font-label-caps text-[9px] text-primary hover:border-primary-fixed-dim cursor-pointer"
-                    >
-                      ROTAR MORRO ({glbRecord.rotationYDeg}°)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRemoveGlb}
-                      className="py-1.5 border border-secondary/50 font-label-caps text-[9px] text-secondary hover:bg-secondary/15 cursor-pointer"
-                    >
-                      QUITAR .GLB
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-on-surface-variant leading-snug">
-                    Alinea el morro hacia la flecha cian (+Z). Al elegir cualquier color inferior se
-                    activa automáticamente <strong>Pintura Equipo</strong>.
-                  </p>
-                </div>
-              ) : (
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  Carga tu propio monoplaza en formato <strong>.glb</strong> desde tu dispositivo. Se
-                  guardará localmente para usarlo también en las carreras 3D.
-                </p>
               )}
             </div>
 

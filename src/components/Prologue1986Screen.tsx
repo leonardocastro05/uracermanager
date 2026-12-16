@@ -270,14 +270,16 @@ function buildRetroGrid(profile: PrologueProfile): RetroCar[] {
 }
 
 export function Prologue1986Screen() {
-  const { open2026TabletOffer, setView, selectedDiscipline, account } = useGame();
+  const { open2026TabletOffer, setView, selectedDiscipline, account, settings } = useGame();
   const profile = PROLOGUE_PROFILES[selectedDiscipline] ?? PROLOGUE_PROFILES.monoplazas;
 
   const [stage, setStage] = useState<PrologueStage>('race_80s');
   const [cars, setCars] = useState<RetroCar[]>(() => buildRetroGrid(profile));
-  const [speedMult, setSpeedMult] = useState<1 | 3>(1);
+  const [speedMult, setSpeedMult] = useState<1 | 2 | 3 | 4>(1);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
-  const [camMode, setCamMode] = useState<CameraMode3D>('satelite');
+  const [camMode, setCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
+  const [showTower, setShowTower] = useState(true);
+  const [showMobileTower, setShowMobileTower] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [crashStageSec, setCrashStageSec] = useState(0);
 
@@ -424,12 +426,14 @@ export function Prologue1986Screen() {
         drsActive: Boolean(c.isPlayer && c.batteryActive),
         tyreCompound: c.compound,
         tyreWear: c.tyreWear,
+        vehicleDiscipline: selectedDiscipline,
+        vehicleTierIndex: selectedDiscipline === 'resistencia' ? 2 : 0,
         gapText:
           c.position === 1
             ? 'LÍDER'
             : `+${Math.max(0.05, (leaderDist - c.totalDist) * 68).toFixed(2)}s`,
       })),
-    [cars, leaderDist]
+    [cars, leaderDist, selectedDiscipline]
   );
 
   const cars2D: TrackCarMarker[] = useMemo(
@@ -574,7 +578,7 @@ export function Prologue1986Screen() {
             {profile.eraTag}
           </span>
           <span className="font-headline-md text-xs sm:text-sm text-primary truncate">
-            {account.teamName || `Dorsal #${profile.livery.number}`} · {disciplineInfo.title} ·{' '}
+            uRacer Racing Team · Dorsal #{profile.livery.number} · {disciplineInfo.title} ·{' '}
             {profile.trackLabel}
           </span>
         </div>
@@ -597,14 +601,15 @@ export function Prologue1986Screen() {
         </div>
       </header>
 
-      <div className="relative flex-1 w-full bg-[#070913] overflow-hidden">
-        <div className="w-full h-[640px] lg:h-[calc(100vh-56px)] relative">
+      <div className="relative flex-1 w-full bg-[#070913] md:overflow-hidden flex flex-col">
+        <div className="w-full h-[38vh] min-h-[220px] md:h-[calc(100vh-56px)] relative shrink-0">
           {viewMode === '3d' ? (
             <Suspense fallback={<div className="w-full h-full bg-[#070913]" />}>
               <RaceTrack3D
                 circuit={prologueCircuit}
                 discipline={selectedDiscipline}
                 seriesTierIndex={0}
+                isWideTrack={selectedDiscipline === 'resistencia'}
                 weather={profile.weather}
                 flashbackMode
                 enduranceNightFactor={profile.nightFactor}
@@ -613,7 +618,7 @@ export function Prologue1986Screen() {
                 rivalProgress={((cars[0].totalDist % 1) + 1) % 1}
                 drsActive={playerCar.batteryActive}
                 raceCars={raceCars3D}
-                defaultCamMode="satelite"
+                defaultCamMode={settings.defaultRaceCamera}
                 camModeOverride={camMode}
                 onCamModeChange={setCamMode}
                 focusDriver={1}
@@ -640,10 +645,65 @@ export function Prologue1986Screen() {
                 'radial-gradient(ellipse at 50% 45%, rgba(251,146,60,0.06) 35%, rgba(194,65,12,0.22) 100%), linear-gradient(180deg, rgba(249,115,22,0.18) 0%, rgba(245,158,11,0.04) 42%, rgba(67,20,7,0.14) 100%)',
             }}
           />
+
+          {/* HUD móvil compacto sobre el 3D */}
+          <div className="md:hidden absolute top-2 left-2 right-2 z-20 flex items-center justify-between pointer-events-none">
+            <div className="bg-[#0e1320]/90 border border-outline-variant/50 px-2.5 py-1 flex items-center gap-2 pointer-events-auto">
+              <span className="font-headline-md text-[11px] text-white">{profile.shortTag}</span>
+              <span className="font-data-mono text-[10px] text-primary-fixed-dim tabular-nums">
+                V{leaderLap}/8
+              </span>
+              <span className="font-data-mono text-[10px] text-amber-300 tabular-nums">
+                {Math.min(35, Math.floor(elapsedSec))}s
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMobileTower((v) => !v)}
+              className="pointer-events-auto bg-[#0e1320]/92 border border-primary-fixed-dim/60 px-2.5 py-1 font-label-caps text-[10px] text-primary-fixed-dim cursor-pointer"
+            >
+              {showMobileTower ? 'CERRAR POS' : 'POSICIONES'}
+            </button>
+          </div>
         </div>
 
-        {/* Torre de clasificación izquierda */}
-        <aside className="absolute top-3 left-3 z-20 w-[238px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col">
+        {/* Botón restaurar torre en escritorio */}
+        {!showTower && (
+          <button
+            type="button"
+            onClick={() => setShowTower(true)}
+            className="hidden md:flex items-center gap-1.5 absolute top-3 left-3 z-20 px-3 py-1.5 bg-[#0e1320]/92 border border-primary-fixed-dim/60 text-primary-fixed-dim font-label-caps text-[10px] cursor-pointer shadow-lg"
+          >
+            <span className="material-symbols-outlined text-sm">format_list_numbered</span>
+            MOSTRAR TORRE
+          </button>
+        )}
+
+        {/* Torre de clasificación izquierda (escritorio + desplegable móvil) */}
+        <aside
+          className={`bg-[#0e1320]/95 border border-outline-variant/45 shadow-2xl flex-col z-30 ${
+            showMobileTower
+              ? 'flex fixed top-16 left-2 right-2 max-h-[65vh] overflow-y-auto md:hidden'
+              : showTower
+                ? 'hidden md:flex md:absolute md:top-3 md:left-3 md:w-[238px]'
+                : 'hidden'
+          }`}
+        >
+          <div className="flex items-center justify-between px-2 py-1 border-b border-outline-variant/35 bg-[#0b101b]">
+            <span className="font-label-caps text-[9px] text-primary-fixed-dim">
+              TORRE DE TIEMPOS
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowTower(false);
+                setShowMobileTower(false);
+              }}
+              className="font-label-caps text-[9px] text-on-surface-variant hover:text-white cursor-pointer"
+            >
+              OCULTAR ✕
+            </button>
+          </div>
           <div className="grid grid-cols-2 border-b border-outline-variant/40 text-center bg-[#141b2d]">
             <div className="py-2 px-2 border-r border-outline-variant/30">
               <span className="font-headline-md text-[11px] text-white block">
@@ -693,7 +753,7 @@ export function Prologue1986Screen() {
         </aside>
 
         {/* Tarjeta derecha de control */}
-        <aside className="mt-3 md:mt-0 md:absolute md:top-3 md:right-3 z-20 w-full md:w-[272px] px-3 md:px-0 pb-20 md:pb-0">
+        <aside className="mt-2 md:mt-0 md:absolute md:top-3 md:right-3 z-20 w-full md:w-[272px] px-2.5 md:px-0 pb-4 md:pb-0">
           <div className="bg-[#101524]/95 border border-primary-fixed-dim p-3.5 space-y-3 shadow-2xl">
             <div className="flex items-center gap-2.5">
               <img
@@ -859,7 +919,7 @@ export function Prologue1986Screen() {
         </aside>
 
         {/* Dock inferior estilo broadcast */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-[#101524]/95 border border-outline-variant/50 px-3 py-1.5 flex items-center gap-2 shadow-2xl">
+        <div className="relative md:absolute md:bottom-3 md:left-1/2 md:-translate-x-1/2 z-20 mx-2.5 mb-3 md:m-0 bg-[#101524]/95 border border-outline-variant/50 px-2 sm:px-3 py-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-2xl">
           <div className="flex border border-outline-variant/40 bg-[#090d18]">
             <button
               type="button"
@@ -868,7 +928,7 @@ export function Prologue1986Screen() {
                 viewMode === '3d' ? 'bg-primary-fixed-dim text-on-primary' : 'text-on-surface-variant'
               }`}
             >
-              3D SATÉLITE
+              3D
             </button>
             <button
               type="button"
@@ -877,7 +937,7 @@ export function Prologue1986Screen() {
                 viewMode === '2d' ? 'bg-primary-fixed-dim text-on-primary' : 'text-on-surface-variant'
               }`}
             >
-              MAPA 2D
+              2D
             </button>
           </div>
 
@@ -885,8 +945,8 @@ export function Prologue1986Screen() {
             <div className="flex items-center gap-1 border border-outline-variant/35 bg-[#090d18] px-1 py-0.5">
               {(
                 [
-                  { id: 'satelite', label: 'SATÉLITE' },
-                  { id: 'seguir', label: 'SEGUIR' },
+                  { id: 'satelite', label: 'SAT' },
+                  { id: 'seguir', label: 'COCHE' },
                   { id: 'helicoptero', label: 'HELI' },
                   { id: 'libre', label: 'LIBRE' },
                 ] as const
@@ -907,19 +967,21 @@ export function Prologue1986Screen() {
             </div>
           )}
 
-          <div className="flex items-center gap-1 border border-outline-variant/40 bg-[#151c2f] px-2 py-1">
-            {([1, 3] as const).map((spd) => (
-              <button
-                key={spd}
-                type="button"
-                onClick={() => setSpeedMult(spd)}
-                className={`px-2 py-1 font-data-mono text-[10px] font-bold cursor-pointer ${
-                  speedMult === spd ? 'bg-secondary-container text-white' : 'text-on-surface-variant'
-                }`}
-              >
-                {spd}X
-              </button>
-            ))}
+          <div className="flex items-center gap-1 border border-outline-variant/40 bg-[#151c2f] px-1.5 py-1">
+            {(selectedDiscipline === 'resistencia' ? ([1, 2, 4] as const) : ([1, 3] as const)).map(
+              (spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => setSpeedMult(spd)}
+                  className={`px-2 py-1 font-data-mono text-[10px] font-bold cursor-pointer ${
+                    speedMult === spd ? 'bg-secondary-container text-white' : 'text-on-surface-variant'
+                  }`}
+                >
+                  {spd}X
+                </button>
+              )
+            )}
           </div>
         </div>
       </div>

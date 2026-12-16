@@ -47,7 +47,7 @@ export function OnlineRankedPanel() {
       ? {
           id: 'player-self',
           managerName: account.username,
-          teamName: account.teamName || 'Scuderia Apex',
+          teamName: account.teamName || 'uRacer Racing Team',
           country: 'España',
           tier: onlineProfile.rankedTier,
           weeklyWins: onlineProfile.weeklyWins,

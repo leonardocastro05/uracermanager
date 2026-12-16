@@ -1,5 +1,9 @@
 import React, { useState } from 'react';
-import { getSponsorBuyoutPenaltyM, useGame } from '../context/GameContext';
+import {
+  getSponsorBuyoutPenaltyM,
+  SPONSOR_REFRESH_COST_M,
+  useGame,
+} from '../context/GameContext';
 import { SponsorContract, SponsorSlotType } from '../types';
 import { SponsorLogo } from './SponsorLogo';
 
@@ -200,10 +204,15 @@ export function SponsorsView() {
 
         <button
           type="button"
+          disabled={story.budgetM < SPONSOR_REFRESH_COST_M}
           onClick={refreshSponsorOffers}
-          className="px-4 py-2.5 border border-primary-fixed-dim/50 text-primary-fixed-dim font-label-caps text-[10px] hover:bg-primary-fixed-dim/15 cursor-pointer shrink-0"
+          className={`px-4 py-2.5 border font-label-caps text-[10px] shrink-0 transition-colors ${
+            story.budgetM < SPONSOR_REFRESH_COST_M
+              ? 'border-outline-variant/30 text-on-surface-variant/50 cursor-not-allowed'
+              : 'border-primary-fixed-dim/50 text-primary-fixed-dim hover:bg-primary-fixed-dim/15 cursor-pointer'
+          }`}
         >
-          EXPLORAR NUEVAS OFERTAS
+          EXPLORAR NUEVAS OFERTAS (€{SPONSOR_REFRESH_COST_M.toFixed(2)}M)
         </button>
       </div>
 

@@ -4,6 +4,7 @@ import {
   DIFFICULTIES,
   DISCIPLINES_CONFIG,
   EXTRA_CLASS_RIVAL_TEAM,
+  generateRotatingMarketIds,
   generateSponsorPool,
   getDisciplineBankruptcyEmail,
   getDisciplineCircuits,
@@ -61,6 +62,7 @@ import {
   SponsorContract,
   SponsorSlotType,
   StaffImportance,
+  StaffRole,
   StandingsDriverEntry,
   StandingsTeamEntry,
   StoryState,
@@ -68,6 +70,8 @@ import {
   TrackSkinId,
   TyreCompoundId,
 } from '../types';
+
+export const SPONSOR_REFRESH_COST_M = 0.25;
 
 const SETTINGS_STORAGE_KEY = 'ms_manager_settings_v2';
 const LEGACY_SENSITIVE_STORAGE_KEYS = [
@@ -80,9 +84,11 @@ const LEGACY_SENSITIVE_STORAGE_KEYS = [
   'ms_manager_ranked_server_v1',
 ];
 
+export const DEFAULT_STORY_TEAM_NAME = 'uRacer Racing Team';
+
 const DEFAULT_ACCOUNT: AccountState = {
   username: 'Invitado',
-  teamName: 'Nueva Escudería',
+  teamName: DEFAULT_STORY_TEAM_NAME,
   xp: 0,
   level: 1,
   onlineWins: 0,
@@ -227,7 +233,7 @@ function createStoryState(
   options: { tabletUnlocked: boolean; bankruptcyOfferAccepted: boolean }
 ): StoryState {
   const diff = DIFFICULTIES.find((d) => d.id === difficulty) ?? DIFFICULTIES[1];
-  const rep = difficulty === 'simple' ? 50 : difficulty === 'desafiante' ? 42 : 34;
+  const rep = difficulty === 'simple' ? 50 : difficulty === 'desafiante' ? 38 : 34;
   const fama = difficulty === 'estresante' ? 30 : 38;
   const { driverStandings, teamStandings } = buildInitialStandings(
     teamName,
@@ -244,6 +250,15 @@ function createStoryState(
       ]
     : [{ ...starterOffer }];
 
+  const initialMarket = generateRotatingMarketIds({
+    seriesTierIndex: 0,
+    reputacion: rep,
+    hiredDriverIds: [],
+    hiredStaffIds: [],
+    missingStaffRoles: ['race_engineer', 'tech_engineer', 'strategist'],
+    needMoreDrivers: true,
+  });
+
   return {
     initialized: true,
     discipline,
@@ -251,7 +266,7 @@ function createStoryState(
     difficulty,
     teamName,
     budgetM: diff.startBudgetM,
-    moral: difficulty === 'simple' ? 76 : difficulty === 'desafiante' ? 66 : 54,
+    moral: difficulty === 'simple' ? 76 : difficulty === 'desafiante' ? 60 : 54,
     reputacion: rep,
     fama,
     tabletUnlocked: options.tabletUnlocked,
@@ -298,38 +313,126 @@ function createStoryState(
     roundHistory: [],
     bankrupt: false,
     livery: { ...DEFAULT_LIVERY },
+    marketDriverIds: initialMarket.driverIds,
+    marketStaffIds: initialMarket.staffIds,
   };
 }
 
-function normalizeStoryTyreStock(raw: StoryState | null): StoryState | null {
+const LEGACY_DEFAULT_STORY_NAMES = new Set([
+  'Scuderia Apex',
+  'Nueva Escudería',
+  'uRacer Factory Team',
+  'Tu Escudería',
+  'Escudería',
+]);
+
+function normalizeLoadedStory(
+  raw: StoryState | null,
+  accountTeamName?: string
+): StoryState | null {
   if (!raw) return null;
+
+  const trimmedRawTeam = raw.teamName?.trim() ?? '';
+  const trimmedAccountTeam = accountTeamName?.trim() ?? '';
+  const shouldNormalizeTeamName =
+    !trimmedRawTeam ||
+    LEGACY_DEFAULT_STORY_NAMES.has(trimmedRawTeam) ||
+    (trimmedAccountTeam.length > 0 &&
+      trimmedRawTeam === trimmedAccountTeam &&
+      trimmedRawTeam !== DEFAULT_STORY_TEAM_NAME);
+  const resolvedTeamName = shouldNormalizeTeamName ? DEFAULT_STORY_TEAM_NAME : trimmedRawTeam;
+
+  const normalizedHq = INITIAL_HQ_MODULES.map((tmpl) => {
+    const existing = raw.hqModules?.find((m) => m.id === tmpl.id);
+    if (!existing) return { ...tmpl };
+    const safeLevel = Math.max(tmpl.id === 'tyres' ? 0 : 1, Math.min(10, existing.level));
+    return {
+      ...existing,
+      maxLevel: 10,
+      bonusText: tmpl.bonusText,
+      upgradeCostM: safeLevel <= 1 ? tmpl.upgradeCostM : existing.upgradeCostM,
+    };
+  });
+
+  const hiredDriverIds = (raw.drivers ?? []).map((d) => d.id);
+  const hiredStaffIds = [
+    raw.staff?.race_engineer?.id,
+    raw.staff?.tech_engineer?.id,
+    raw.staff?.strategist?.id,
+  ].filter((id): id is string => Boolean(id));
+  const missingStaffRoles: StaffRole[] = [];
+  if (!raw.staff?.race_engineer) missingStaffRoles.push('race_engineer');
+  if (!raw.staff?.tech_engineer) missingStaffRoles.push('tech_engineer');
+  if (!raw.staff?.strategist) missingStaffRoles.push('strategist');
+
+  const needsMarketBackfill =
+    !raw.marketDriverIds?.length || !raw.marketStaffIds?.length;
+  const backfilledMarket = needsMarketBackfill
+    ? generateRotatingMarketIds({
+        seriesTierIndex: raw.seriesTierIndex ?? 0,
+        reputacion: raw.reputacion ?? 40,
+        hiredDriverIds,
+        hiredStaffIds,
+        missingStaffRoles,
+        needMoreDrivers:
+          (raw.drivers?.length ?? 0) < getRequiredDriverCount(raw.discipline),
+      })
+    : null;
+
+  const baseNormalized: StoryState = {
+    ...raw,
+    teamName: resolvedTeamName,
+    driverStandings: shouldNormalizeTeamName
+      ? (raw.driverStandings ?? []).map((ds) =>
+          ds.isPlayer ? { ...ds, teamName: resolvedTeamName } : ds
+        )
+      : raw.driverStandings,
+    teamStandings: shouldNormalizeTeamName
+      ? (raw.teamStandings ?? []).map((ts) =>
+          ts.isPlayer ? { ...ts, teamName: resolvedTeamName } : ts
+        )
+      : raw.teamStandings,
+    roundHistory: shouldNormalizeTeamName
+      ? (raw.roundHistory ?? []).map((rh) =>
+          rh.winnerTeam === trimmedRawTeam ? { ...rh, winnerTeam: resolvedTeamName } : rh
+        )
+      : raw.roundHistory,
+    hqModules: normalizedHq,
+    marketDriverIds: raw.marketDriverIds?.length
+      ? raw.marketDriverIds
+      : backfilledMarket?.driverIds,
+    marketStaffIds: raw.marketStaffIds?.length
+      ? raw.marketStaffIds
+      : backfilledMarket?.staffIds,
+  };
+
   const expected = getWeekendTyreAllocation(raw.discipline, raw.seriesTierIndex);
   if (!expected) {
-    if (!raw.weekend.tyreStock) return raw;
+    if (!baseNormalized.weekend.tyreStock) return baseNormalized;
     return {
-      ...raw,
-      weekend: { ...raw.weekend, tyreStock: undefined },
+      ...baseNormalized,
+      weekend: { ...baseNormalized.weekend, tyreStock: undefined },
     };
   }
   const hasValidStock = Boolean(
-    raw.weekend.tyreStock &&
-      typeof raw.weekend.tyreStock.S === 'number' &&
-      typeof raw.weekend.tyreStock.M === 'number' &&
-      typeof raw.weekend.tyreStock.H === 'number' &&
-      typeof raw.weekend.tyreStock.W === 'number'
+    baseNormalized.weekend.tyreStock &&
+      typeof baseNormalized.weekend.tyreStock.S === 'number' &&
+      typeof baseNormalized.weekend.tyreStock.M === 'number' &&
+      typeof baseNormalized.weekend.tyreStock.H === 'number' &&
+      typeof baseNormalized.weekend.tyreStock.W === 'number'
   );
   const rulesPrefix = `mail-tyrerules-t${raw.seriesTierIndex}`;
-  const hasRulesMail = raw.emails.some((e) => e.id.startsWith(rulesPrefix));
+  const hasRulesMail = baseNormalized.emails.some((e) => e.id.startsWith(rulesPrefix));
   const tierLabel =
     DISCIPLINES_CONFIG[raw.discipline]?.tiers[raw.seriesTierIndex]?.name ?? 'Campeonato';
   return {
-    ...raw,
+    ...baseNormalized,
     weekend: {
-      ...raw.weekend,
-      tyreStock: hasValidStock ? raw.weekend.tyreStock : expected,
+      ...baseNormalized.weekend,
+      tyreStock: hasValidStock ? baseNormalized.weekend.tyreStock : expected,
     },
     emails: hasRulesMail
-      ? raw.emails
+      ? baseNormalized.emails
       : [
           buildWeekendTyreRulesEmail(
             raw.seriesTierIndex,
@@ -337,7 +440,7 @@ function normalizeStoryTyreStock(raw: StoryState | null): StoryState | null {
             expected,
             `Temporada ${raw.seasonsCompleted + 1}`
           ),
-          ...raw.emails,
+          ...baseNormalized.emails,
         ],
   };
 }
@@ -938,7 +1041,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     authTokenRef.current = payload.token;
     skipNextSyncRef.current = true;
     setAccount(payload.account);
-    setStory(normalizeStoryTyreStock(payload.story));
+    setStory(normalizeLoadedStory(payload.story, payload.account.teamName));
     setOnlineProfile(payload.onlineProfile);
     setOnlineLivery(payload.onlineLivery ?? { ...DEFAULT_ONLINE_LIVERY });
     setOnlineLeagues(payload.leagues?.length ? payload.leagues : INITIAL_PUBLIC_LEAGUES);
@@ -1041,7 +1144,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
     skipNextSyncRef.current = true;
     setAccount(res.data.account);
-    setStory(normalizeStoryTyreStock(res.data.story));
+    setStory(normalizeLoadedStory(res.data.story, res.data.account.teamName));
     setOnlineProfile(res.data.onlineProfile);
     setOnlineLivery(res.data.onlineLivery ?? { ...DEFAULT_ONLINE_LIVERY });
     setOnlineLeagues(res.data.leagues?.length ? res.data.leagues : INITIAL_PUBLIC_LEAGUES);
@@ -1082,12 +1185,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   };
 
   const open2026TabletOffer = () => {
-    if (selectedDiscipline === 'resistencia' && !account.isAdmin) {
-      showToast('Modo Resistencia bloqueado al público mientras preparamos sus mejoras.');
-      setView('category_select');
-      return;
-    }
-    const teamName = account.teamName?.trim() || 'Scuderia Apex';
+    const teamName = DEFAULT_STORY_TEAM_NAME;
     const pending = createStoryState('desafiante', selectedDiscipline, teamName, {
       tabletUnlocked: false,
       bankruptcyOfferAccepted: false,
@@ -1102,12 +1200,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   };
 
   const acceptBankruptcyAndStart = (diff: DifficultyId) => {
-    if (selectedDiscipline === 'resistencia' && !account.isAdmin) {
-      showToast('Modo Resistencia bloqueado al público mientras preparamos sus mejoras.');
-      setView('category_select');
-      return;
-    }
-    const teamName = account.teamName?.trim() || 'Scuderia Apex';
+    const teamName = DEFAULT_STORY_TEAM_NAME;
     const fresh = createStoryState(diff, selectedDiscipline, teamName, {
       tabletUnlocked: true,
       bankruptcyOfferAccepted: true,
@@ -1198,7 +1291,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           ? {
               ...m,
               level: m.level + 1,
-              upgradeCostM: Number((m.upgradeCostM * 1.38).toFixed(2)),
+              upgradeCostM: Number((m.upgradeCostM * 1.22).toFixed(2)),
             }
           : m
       );
@@ -1619,10 +1712,17 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const refreshSponsorOffers = () => {
     if (!story) return;
+    if (story.budgetM < SPONSOR_REFRESH_COST_M) {
+      showToast(
+        `Saldo insuficiente para buscar nuevas ofertas (€${SPONSOR_REFRESH_COST_M.toFixed(2)}M requeridos).`
+      );
+      return;
+    }
     setStory((prev) => {
       if (!prev) return prev;
       return {
         ...prev,
+        budgetM: Number((prev.budgetM - SPONSOR_REFRESH_COST_M).toFixed(2)),
         sponsorPool: generateSponsorPool(
           prev.reputacion,
           prev.fama,
@@ -1631,7 +1731,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         ),
       };
     });
-    showToast('Nuevas ofertas de patrocinadores recibidas según tu prestigio.');
+    showToast(
+      `Nuevas ofertas recibidas según tu prestigio (-€${SPONSOR_REFRESH_COST_M.toFixed(2)}M).`
+    );
   };
 
   const setWeekendPhase = (phase: StoryState['weekend']['phase']) => {
@@ -1704,9 +1806,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     const getLvl = (id: string) => story?.hqModules.find((m) => m.id === id)?.level ?? 1;
     const hqPaceDelta =
-      (getLvl('engine') - 1) * 0.16 +
-      (getLvl('front_wing') - 1) * 0.11 +
-      (getLvl('rear_wing') - 1) * 0.11;
+      (getLvl('engine') - 1) * 0.1 +
+      (getLvl('front_wing') - 1) * 0.07 +
+      (getLvl('rear_wing') - 1) * 0.07;
 
     const rawRows: Omit<SessionTimesheetRow, 'position' | 'gapSec'>[] = [];
 
@@ -1722,7 +1824,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const selectedDriver =
       effectiveSlot === 3 ? (p3 ?? p1) : effectiveSlot === 2 ? (p2 ?? p1) : (p1 ?? p2);
     const playerColor = story?.livery.primaryColor ?? '#00dce3';
-    const teamLabel = story?.teamName ?? 'Tu Escudería';
+    const teamLabel = story?.teamName ?? DEFAULT_STORY_TEAM_NAME;
 
     const compPaceSec = (c: TyreCompoundId) => -TYRE_COMPOUND_META[c].paceBonus * 42;
 
@@ -1771,6 +1873,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     const aiCompounds: TyreCompoundId[] = isGTDiv1 ? ['H'] : ['S', 'M', 'H'];
     const tierAiBoost = getTierAiSkillBoost(story?.seriesTierIndex ?? 0);
+    const desafiantePracticeBoost = story?.difficulty === 'desafiante' ? -0.22 : 0;
     RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
       rt.drivers.forEach((drv, dIdx) => {
         const aiComp = aiCompounds[(tIdx + dIdx + phaseIdx) % aiCompounds.length];
@@ -1782,7 +1885,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           teamName: rt.team,
           teamColor: rt.primary,
           compound: aiComp,
-          lapTimeSec: Number((baseSec + 0.65 - aiSkillDelta + compPaceSec(aiComp) + microVar).toFixed(3)),
+          lapTimeSec: Number(
+            (baseSec + 0.65 - aiSkillDelta + compPaceSec(aiComp) + microVar + desafiantePracticeBoost).toFixed(3)
+          ),
           isPlayer: false,
         });
       });
@@ -1995,7 +2100,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         ? 0
         : PTS_TABLE[evalPos] ?? 0
       : (PTS_TABLE[p1Pos] ?? 0) + (PTS_TABLE[p2Pos] ?? 0);
-    const diffMoneyMult = isSimple ? 1.3 : isStress ? 0.82 : 1.0;
+    const diffMoneyMult = isSimple ? 1.3 : isStress ? 0.82 : 0.94;
 
     const prizeM = Number(
       (
@@ -2022,7 +2127,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const tyreMod = story?.hqModules.find((m) => m.id === 'tyres');
     const tyreM =
       story?.tyreBrandName && tyreMod?.unlocked
-        ? Number((story.tyreBrandPriceM * (1 + tyreMod.level * 0.28)).toFixed(2))
+        ? Number((story.tyreBrandPriceM * (1 + tyreMod.level * 0.16)).toFixed(2))
         : 0;
 
     const salariesM = story
@@ -2042,7 +2147,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       story?.seriesTierIndex ?? 0
     );
     const circuit = activeCalendar[currentRound % activeCalendar.length];
-    const teamLabel = story?.teamName ?? 'Tu Escudería';
+    const teamLabel = story?.teamName ?? DEFAULT_STORY_TEAM_NAME;
     const leadDriverName = story?.drivers[0]?.name ?? 'Piloto 1';
 
     // Evaluación mediática y consecuencias naturales en Moral, Reputación y Fama
@@ -2215,8 +2320,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const enduranceMult = story?.discipline === 'resistencia' ? 1.25 : 1.0;
     const diffWearMult = isStress ? 1.22 : isSimple ? 0.78 : 1.0;
     const wearMitigation = Math.max(
-      0.32,
-      1 - (reliabilityLvl - 1) * 0.12 - ((techRating - 55) / 45) * 0.25
+      0.3,
+      1 - (reliabilityLvl - 1) * 0.068 - ((techRating - 55) / 45) * 0.25
     );
     const basePartWear = 13.5 * enduranceMult * diffWearMult * wearMitigation;
     const avgWearLoss = Number(basePartWear.toFixed(1));
@@ -2577,6 +2682,23 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         prev.seasonsCompleted + (seasonFinished ? 1 : 0)
       );
 
+      const missingRoles: StaffRole[] = [];
+      if (!prev.staff.race_engineer) missingRoles.push('race_engineer');
+      if (!prev.staff.tech_engineer) missingRoles.push('tech_engineer');
+      if (!prev.staff.strategist) missingRoles.push('strategist');
+      const rotatedMarket = generateRotatingMarketIds({
+        seriesTierIndex: prev.seriesTierIndex,
+        reputacion: nextRep,
+        hiredDriverIds: updatedDrivers.map((d) => d.id),
+        hiredStaffIds: [
+          prev.staff.race_engineer?.id,
+          prev.staff.tech_engineer?.id,
+          prev.staff.strategist?.id,
+        ].filter((id): id is string => Boolean(id)),
+        missingStaffRoles: missingRoles,
+        needMoreDrivers: updatedDrivers.length < getRequiredDriverCount(prev.discipline),
+      });
+
       return {
         ...prev,
         budgetM: nextBudget,
@@ -2591,6 +2713,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         raceSponsor: nextRaceSp,
         objectiveSponsor: nextObjSp,
         sponsorPool: nextSponsorPool,
+        marketDriverIds: rotatedMarket.driverIds,
+        marketStaffIds: rotatedMarket.staffIds,
         standingsPoints: prev.standingsPoints + racePoints,
         racesCompleted: prev.racesCompleted + 1,
         seasonsCompleted: seasonFinished ? prev.seasonsCompleted + 1 : prev.seasonsCompleted,
@@ -2747,6 +2871,23 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         prev.drivers.length === getRequiredDriverCount(nextDiscipline) &&
         Boolean(prev.staff.race_engineer && prev.staff.tech_engineer && prev.staff.strategist);
 
+      const missingRoles: StaffRole[] = [];
+      if (!prev.staff.race_engineer) missingRoles.push('race_engineer');
+      if (!prev.staff.tech_engineer) missingRoles.push('tech_engineer');
+      if (!prev.staff.strategist) missingRoles.push('strategist');
+      const nextSeasonMarket = generateRotatingMarketIds({
+        seriesTierIndex: nextTier,
+        reputacion: nextRep,
+        hiredDriverIds: prev.drivers.map((d) => d.id),
+        hiredStaffIds: [
+          prev.staff.race_engineer?.id,
+          prev.staff.tech_engineer?.id,
+          prev.staff.strategist?.id,
+        ].filter((id): id is string => Boolean(id)),
+        missingStaffRoles: missingRoles,
+        needMoreDrivers: prev.drivers.length < getRequiredDriverCount(nextDiscipline),
+      });
+
       return {
         ...prev,
         discipline: nextDiscipline,
@@ -2757,6 +2898,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         budgetM: Number((prev.budgetM + champPrize - goalBonusOut).toFixed(2)),
         reputacion: nextRep,
         sponsorPool: nextSponsorPool,
+        marketDriverIds: nextSeasonMarket.driverIds,
+        marketStaffIds: nextSeasonMarket.staffIds,
         driverStandings,
         teamStandings,
         roundHistory: [],

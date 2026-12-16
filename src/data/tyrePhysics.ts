@@ -153,7 +153,7 @@ export function getDisciplineWearMult(discipline: DisciplineId): number {
 }
 
 export function getTyreWearMitigation(reliabilityLvl: number, tyresLvl: number): number {
-  return Math.max(0.62, 1 - (reliabilityLvl - 1) * 0.045 - tyresLvl * 0.04);
+  return Math.max(0.58, 1 - (reliabilityLvl - 1) * 0.026 - tyresLvl * 0.022);
 }
 
 /**

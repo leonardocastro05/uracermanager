@@ -353,6 +353,8 @@ export interface StoryState {
   roundHistory: RoundHistoryEntry[];
   bankrupt: boolean;
   livery: CarLivery;
+  marketDriverIds?: string[];
+  marketStaffIds?: string[];
 }
 
 // =========================================================================

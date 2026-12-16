@@ -199,7 +199,7 @@ function buildInitialGrid(
         number: '21',
         finish: 'carbono',
       };
-  const teamName = onlineConfig ? onlineConfig.teamName : story?.teamName ?? 'Escudería';
+  const teamName = onlineConfig ? onlineConfig.teamName : story?.teamName ?? 'uRacer Racing Team';
 
   if (onlineConfig) {
     const d1 = onlineConfig.drivers[0];
@@ -225,9 +225,9 @@ function buildInitialGrid(
 
     const getLvl = (id: string) => story.hqModules.find((m) => m.id === id)?.level ?? 1;
     const hqBoost =
-      (getLvl('engine') - 1) * 1.15 +
-      (getLvl('front_wing') - 1) * 0.75 +
-      (getLvl('rear_wing') - 1) * 0.75;
+      (getLvl('engine') - 1) * 0.72 +
+      (getLvl('front_wing') - 1) * 0.46 +
+      (getLvl('rear_wing') - 1) * 0.46;
     const avgPartHealth =
       story.carParts.reduce((s, p) => s + p.health, 0) / Math.max(1, story.carParts.length);
     const wearPenalty = avgPartHealth < 55 ? -((55 - avgPartHealth) * 0.12) : 0;
@@ -250,7 +250,7 @@ function buildInitialGrid(
     p2BaseSkill = 75 + (p2BaseSkill - 75) * 0.6;
   }
 
-  const diffOffset = difficulty === 'simple' ? -4 : difficulty === 'estresante' ? 4 : 0;
+  const diffOffset = difficulty === 'simple' ? -4 : difficulty === 'estresante' ? 4 : 3.2;
 
   const gtCrew: GTCrewMember[] = [
     {
@@ -823,6 +823,7 @@ export function LiveRaceView({
     ? story.hqModules.find((m) => m.id === 'drs')?.level ?? 1
     : onlineRaceConfig?.hqStats.drsLvl ?? 1;
   const tyresLvl = story ? story.hqModules.find((m) => m.id === 'tyres')?.level ?? 0 : 0;
+  const raceDifficulty = story?.difficulty ?? 'desafiante';
 
   // Parada más lenta en GT (ruedas cerradas) y Resistencia (repostaje + relevo de piloto)
   const strategistStars = story?.staff.strategist?.stars ?? 2.8;
@@ -838,8 +839,8 @@ export function LiveRaceView({
   const tyreWearMitigation = getTyreWearMitigation(reliabilityLvl, tyresLvl);
   const discWearMult = getDisciplineWearMult(activeDiscipline);
   // Batería no recuperable: descarga progresiva y ligada al nivel de Tecnología -> Batería en el HQ
-  const batteryDrainRate = Math.max(0.75, 2.35 - (batteryLvl - 1) * 0.35);
-  const drsExtraSpeed = isGT ? 0.016 : 0.012 + (drsLvl - 1) * 0.0025;
+  const batteryDrainRate = Math.max(0.65, 2.35 - (batteryLvl - 1) * 0.19);
+  const drsExtraSpeed = isGT ? 0.016 : 0.012 + (drsLvl - 1) * 0.0016;
 
   const onRaceCompleteRef = useRef(onRaceComplete);
   onRaceCompleteRef.current = onRaceComplete;
@@ -1310,7 +1311,10 @@ export function LiveRaceView({
               }
             }
           } else {
-            const autoAiBoost = !car.driverIndex && inDrsRange && car.ersCharge > 18;
+            const aiErsThreshold =
+              raceDifficulty === 'desafiante' || raceDifficulty === 'estresante' ? 12 : 18;
+            const autoAiBoost =
+              !car.driverIndex && inDrsRange && car.ersCharge > aiErsThreshold;
             wantBoost = (car.driverIndex ? car.ersEnabled : autoAiBoost) && car.ersCharge > 0.1;
             if (wantBoost) {
               car.ersCharge = Math.max(
@@ -1703,14 +1707,16 @@ export function LiveRaceView({
                 : Math.min(100 - car.fuelPct, car.fuelAddPct ?? 0)
               : 0;
             const enduranceRefuelExtra = isEndurance ? (enduranceAddedPct / 100) * 3.8 : 0;
+            const aiPitBonus =
+              !car.driverIndex && raceDifficulty === 'desafiante' ? -0.25 : 0;
             const baseStop =
               (car.driverIndex
                 ? playerPitTimeSec
                 : isEndurance
-                  ? 3.8
+                  ? 3.8 + aiPitBonus
                   : isGT
-                    ? 3.75
-                    : 2.55) +
+                    ? 3.75 + aiPitBonus
+                    : 2.55 + aiPitBonus) +
               swapExtra +
               enduranceRefuelExtra;
             const fumble =
@@ -3730,6 +3736,7 @@ export function LiveRaceView({
               trackSkin={activeTrackSkin}
               enduranceNightFactor={enduranceNightFactor}
               playerLivery={activeLivery}
+              playerTeamName={onlineRaceConfig?.teamName ?? story?.teamName ?? 'uRacer Racing Team'}
               playerProgress={((p1Car.totalDist % 1) + 1) % 1}
               rivalProgress={(((p2Car ?? p1Car).totalDist % 1) + 1) % 1}
               drsActive={p1Car.drsActive || Boolean(p2Car?.drsActive)}

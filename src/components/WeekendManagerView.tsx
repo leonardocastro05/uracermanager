@@ -361,7 +361,7 @@ export function WeekendManagerView({
         ? -3.5
         : activeStory.difficulty === 'estresante'
           ? 3.5
-          : 0;
+          : 2.8;
     const p1Skill = activeStory.drivers[0]?.pace ?? 72;
     const p2Skill = activeStory.drivers[1]?.pace ?? 69;
 
@@ -735,7 +735,7 @@ export function WeekendManagerView({
       );
       const setupDeltaSec = ((74 - evalRes.score) / 100) * 1.45;
       const hqBonusSec =
-        ((activeStory.hqModules.find((m) => m.id === 'engine')?.level ?? 1) - 1) * 0.16;
+        ((activeStory.hqModules.find((m) => m.id === 'engine')?.level ?? 1) - 1) * 0.1;
       const trackEvolutionSec = (nextElapsed / QUALY_DURATION_SEC) * 0.42;
 
       const consumedThisTick: Partial<Record<TyreCompoundId, number>> = {};
@@ -1316,6 +1316,7 @@ export function WeekendManagerView({
                 seriesTierIndex={story.seriesTierIndex}
                 isWideTrack={isWideWeekendTrack}
                 playerLivery={story.livery}
+                playerTeamName={story.teamName}
                 playerProgress={practiceLapProgress}
                 rivalProgress={p2LapProgress}
                 drsActive={speedKmh > 272}
@@ -2190,6 +2191,7 @@ export function WeekendManagerView({
                   seriesTierIndex={story.seriesTierIndex}
                   isWideTrack={isWideWeekendTrack}
                   playerLivery={story.livery}
+                  playerTeamName={story.teamName}
                   playerProgress={p1Qualy?.progress ?? 0.04}
                   rivalProgress={p2Qualy?.progress ?? 0.08}
                   camModeOverride={qualyCamMode}
@@ -3509,6 +3511,7 @@ export function WeekendManagerView({
                       seriesTierIndex={story.seriesTierIndex}
                       isWideTrack={isWideWeekendTrack}
                       playerLivery={story.livery}
+                      playerTeamName={story.teamName}
                       playerProgress={0.02}
                       rivalProgress={0.14}
                       camModeOverride="panoramica"

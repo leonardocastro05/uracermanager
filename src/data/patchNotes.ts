@@ -15,6 +15,35 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.14',
+    date: '16 Dic 2026',
+    title: 'Rediseño Artístico 3D de Circuitos, Zoom Libre y Equilibrio',
+    summary:
+      'Salto visual en todos los trazados 3D con biomas desérticos, gradas arquitectónicas con público articulado, edificios HQ de cada escudería en pista, prototipo de Resistencia renovado, zoom regulable por el jugador y ajustes clave de gestión.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Entorno 3D renovado en los circuitos: nuevos árboles multicapa en trazados naturales, gradas de 4 niveles con palco VIP, techo en voladizo y focos de estadio, junto a público articulado con rostro y brazos animados en las tribunas.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Biomas desérticos y HQ de los equipos en el paddock: los circuitos calurosos y de desierto eliminan la arboleda para rodearse de arena ondulada, dunas 3D y mesetas rocosas, sumando además edificios HQ individuales de cada escudería junto al paddock y el trazado.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Rediseño integral de los prototipos de Resistencia (LMP3, LMP2 e Hypercar) y sincronización de las cámaras del Prólogo con el nuevo encuadre alto por defecto, ajustable al gusto con rueda del ratón, gesto táctil o selector de zoom.',
+      },
+      {
+        category: 'BALANCE',
+        text: 'Módulos de mejora de la HQ ampliados de 5 a 10 niveles, impulso competitivo de la IA en el modo Desafiante y nuevo coste económico al solicitar rondas adicionales de ofertas de patrocinio.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Mercado dinámico de pilotos y técnicos (rota su oferta disponible tras cada fin de semana de Gran Premio), nombre oficial uRacer Racing Team por defecto en todas las categorías del Modo Historia y retirada de carga externa de modelos .glb para garantizar partidas limpias.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.13',
     date: '15 Dic 2026',
     title: 'Modo Resistencia (3 Pilotos) y Parrillas Multiclase de 40 Coches',

@@ -585,7 +585,7 @@ export async function upsertEnvAdminUser(params: {
     return createUserWithSave({
       username: params.username,
       usernameKey: params.usernameKey,
-      teamName: 'uRacer Factory Team',
+      teamName: 'uRacer Racing Team',
       emailEnc: null,
       passwordSalt: params.passwordSalt,
       passwordHash: params.passwordHash,
@@ -860,7 +860,7 @@ export async function listRankedBoardForUser(userId: string): Promise<RankedServ
     players.push({
       id: user.id,
       managerName: user.username,
-      teamName: user.team_name || 'Scuderia Privada',
+      teamName: user.team_name || 'uRacer Racing Team',
       country: 'Internacional',
       tier: profile.rankedTier ?? 'Learner',
       weeklyWins: wins,

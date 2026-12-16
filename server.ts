@@ -540,7 +540,7 @@ async function startServer() {
         bodyStory === null
           ? null
           : bodyStory !== undefined
-            ? sanitizeStoryState(bodyStory, user.team_name)
+            ? sanitizeStoryState(bodyStory, 'uRacer Racing Team')
             : currentSave.story;
 
       if (!user.is_admin && cleanStory?.discipline === 'resistencia') {
@@ -564,13 +564,9 @@ async function startServer() {
         }
       }
       const nextLevel = Math.floor(nextXp / 100) + 1;
-      const nextTeamName = cleanStory?.teamName
-        ? sanitizePlainText(cleanStory.teamName, 40) || user.team_name
-        : user.team_name;
-
       const updatedUser = await saveUserGameState({
         userId: user.id,
-        teamName: nextTeamName,
+        teamName: user.team_name,
         xp: nextXp,
         level: nextLevel,
         story: cleanStory,
@@ -893,7 +889,7 @@ async function startServer() {
         {
           id: user.id,
           managerName: user.username,
-          teamName: user.team_name || 'Scuderia Apex',
+          teamName: user.team_name || 'uRacer Racing Team',
           country: cleanCountry,
           isPlayer: true,
           points: 0,
@@ -949,7 +945,7 @@ async function startServer() {
             {
               id: user.id,
               managerName: user.username,
-              teamName: user.team_name || 'Scuderia Apex',
+              teamName: user.team_name || 'uRacer Racing Team',
               country: 'Internacional',
               isPlayer: false,
               points: 0,
@@ -1146,7 +1142,7 @@ async function startServer() {
       {
         id: user.id,
         managerName: user.username,
-        teamName: user.team_name || 'Scuderia Apex',
+        teamName: user.team_name || 'uRacer Racing Team',
         country: 'Internacional',
         tier: currentTier,
         weeklyWins: save.onlineProfile.weeklyWins,

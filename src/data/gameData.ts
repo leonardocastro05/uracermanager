@@ -7,6 +7,7 @@ import {
   MarketDriver,
   MarketStaff,
   SponsorContract,
+  StaffRole,
   TyreCompoundId,
 } from '../types';
 
@@ -45,8 +46,8 @@ export const DISCIPLINES_CONFIG: Record<
     subtitle: 'OPEN WHEEL F3 · F2 · MUNDIAL ÉLITE',
     image: ASSETS.carBlueprint,
     description:
-      'Asciende desde la categoría formativa de monoplazas hasta la élite mundial con gestión milimétrica de DRS, batería ERS y aerodinámica pura.',
-    highlightNote: 'Categoría base clásica: carreras de 11–13 vueltas que escalan exponencialmente al ascender.',
+      'Asciende desde la categoría junior de monoplazas hasta la élite mundial con gestión de batería ERS y trabajo duro.',
+    highlightNote: 'Categoría base clásica: carreras de 11–13 vueltas que escalan exponencialmente al ascender. Obligatorio ganar para ascender',
     tiers: [
       { name: 'Open Wheel F3 Nacional', badge: 'TIER 1 · BASE', lapMultiplier: 1.0, prizeMultiplier: 0.9 },
       { name: 'Continental F2 Series', badge: 'TIER 2 · INTERMEDIA', lapMultiplier: 1.42, prizeMultiplier: 1.25 },
@@ -59,8 +60,8 @@ export const DISCIPLINES_CONFIG: Record<
     subtitle: 'TURISMOS · GT4 · GT3 · GT2',
     image: ASSETS.loadingBg,
     description:
-      'Competiciones de carrocería cerrada con 1 coche compartido por 2 pilotos, duelos cuerpo a cuerpo constantes y tráfico multiclase junto a Hypercars desde GT3.',
-    highlightNote: 'Progresión por 4 divisiones: Turismos -> GT4 -> GT3 (Multiclase 40 coches) -> GT2 Pro.',
+      'Competiciones de carrocería cerrada con 1 coche compartido por 2 pilotos con salud limitada y junto a Hypercars desde GT3.',
+    highlightNote: 'Progresión por 4 divisiones: Turismos -> GT4 -> GT3 ( 40 coches) -> GT2 Pro.',
     tiers: [
       { name: 'Copa Nacional Turismos', badge: 'TIER 1 · BASE', lapMultiplier: 1.0, prizeMultiplier: 0.88 },
       { name: 'Campeonato GT4 Europeo', badge: 'TIER 2 · GT4', lapMultiplier: 1.38, prizeMultiplier: 1.15 },
@@ -74,12 +75,12 @@ export const DISCIPLINES_CONFIG: Record<
     subtitle: 'LMP3 · LMP2 · HYPERCAR 24H',
     image: ASSETS.onlineCardBg,
     description:
-      'Carreras por tiempo (10–15 min) con 3 pilotos compartiendo un mismo prototipo. Todos deben salir a pista obligatoriamente, gestionando salud (mín. 20%) y repostajes discretos.',
-    highlightNote: 'Calendarios de 6, 8 y 10 circuitos amplios. En Hypercar 24H: parrilla multiclase de 40 coches (HYP + GT).',
+      'Carreras por tiempo (10–15 min) con 3 pilotos compartiendo un mismo vehículo. Repostajes activado y paradas obligatorias.',
+    highlightNote: 'Calendarios de 6, 8 y 10 circuitos amplios. En Hypercar 24H: parrilla de 40 coches (HYP + GT).',
     tiers: [
       { name: 'Copa Endurance LMP3', badge: 'TIER 1 · 6 CITAS · 10 MIN', lapMultiplier: 1.18, prizeMultiplier: 1.1 },
       { name: 'World Endurance LMP2', badge: 'TIER 2 · 8 CITAS · 12 MIN', lapMultiplier: 1.68, prizeMultiplier: 1.55 },
-      { name: 'Hypercar 24H World Series', badge: 'TIER 3 · 10 CITAS · 15 MIN MULTICLASE', lapMultiplier: 2.42, prizeMultiplier: 2.15 },
+      { name: 'Hypercar 24H World Series', badge: 'TIER 3 · 10 CITAS · 15 MIN', lapMultiplier: 2.42, prizeMultiplier: 2.15 },
     ],
   },
 };
@@ -108,7 +109,7 @@ export const DIFFICULTIES: DifficultyConfig[] = [
     tagline: 'Estándar equilibrado y realista',
     xpMultiplier: 1.0,
     baseXpPerRace: 22,
-    startBudgetM: 25.0,
+    startBudgetM: 20.5,
     moralDecayRisk: 'Caída moderada si fallas objetivos',
     pressPressure: 'Prensa crítica y negociaciones realistas',
     sponsorBonus: 'Contratos equilibrados según reputación',
@@ -142,81 +143,81 @@ export const INITIAL_HQ_MODULES: HQModuleState[] = [
   {
     id: 'engine',
     buildingId: 'engine',
-    name: 'Unidad de Potencia (Motor)',
+    name: 'Unidad de Potencia',
     level: 1,
-    maxLevel: 5,
+    maxLevel: 10,
     unlocked: true,
-    description: 'Banco de dinamómetro V6 híbrido y gestión térmica de combustión.',
-    bonusText: '+3.5% potencia máxima y aceleración en salida por nivel',
-    upgradeCostM: 4.2,
+    description: 'V6 híbrido y gestión de combustión.',
+    bonusText: '+2.0% potencia máxima y aceleración en salida por nivel',
+    upgradeCostM: 2.6,
   },
   {
     id: 'battery',
     buildingId: 'technology',
-    name: 'Batería ERS (Edificio Tecnología)',
+    name: 'Batería ERS',
     level: 1,
-    maxLevel: 5,
+    maxLevel: 10,
     unlocked: true,
     description: 'Celdas de alta densidad MGU-K y recuperación de frenada independientes del DRS.',
-    bonusText: '+14% capacidad y recarga de batería eléctrica por nivel',
-    upgradeCostM: 2.9,
+    bonusText: '+9% capacidad y recarga de batería eléctrica por nivel',
+    upgradeCostM: 1.9,
   },
   {
     id: 'drs',
     buildingId: 'technology',
-    name: 'Actuador DRS (Edificio Tecnología)',
+    name: 'Actuador DRS',
     level: 1,
-    maxLevel: 5,
+    maxLevel: 10,
     unlocked: true,
     description: 'Mecanismo hidráulico de baja latencia e impulsos en recta por separado de la batería.',
-    bonusText: '+3% punta en zona DRS y menor resistencia al aire por nivel',
-    upgradeCostM: 2.7,
+    bonusText: '+1.8% punta en zona DRS y menor resistencia al aire por nivel',
+    upgradeCostM: 1.8,
   },
   {
     id: 'front_wing',
     buildingId: 'wings',
-    name: 'Alerón Delantero (Edificio Alerones)',
+    name: 'Alerón Delantero',
     level: 1,
-    maxLevel: 5,
+    maxLevel: 10,
     unlocked: true,
-    description: 'Cascada de planos frontales e incidencia de giro en curvas lentas y medias.',
-    bonusText: '+3.5% mordida delantera y estabilidad en frenada por nivel',
-    upgradeCostM: 2.8,
+    description: 'Planos frontales e incidencia de giro en curvas lentas y medias.',
+    bonusText: '+2.0% mordida delantera y estabilidad en frenada por nivel',
+    upgradeCostM: 1.85,
   },
   {
     id: 'rear_wing',
     buildingId: 'wings',
-    name: 'Alerón Trasero (Edificio Alerones)',
+    name: 'Alerón Trasero',
     level: 1,
-    maxLevel: 5,
+    maxLevel: 10,
     unlocked: true,
     description: 'Plano principal trasero, difusor superior y eficiencia de carga en curva rápida.',
-    bonusText: '+3.5% tracción trasera y paso por curva rápida por nivel',
-    upgradeCostM: 2.9,
+    bonusText: '+2.0% tracción trasera y paso por curva rápida por nivel',
+    upgradeCostM: 1.9,
   },
   {
     id: 'reliability',
     buildingId: 'reliability',
-    name: 'Zona de Fiabilidad y Control de Vida',
+    name: 'Zona de Fiabilidad y Control de Piezas',
     level: 1,
-    maxLevel: 5,
+    maxLevel: 10,
     unlocked: true,
     description:
       'Laboratorio de fatiga de materiales. Reduce el desgaste de todas tus piezas en carrera para no tener que sustituirlas tan a menudo.',
-    bonusText: '-12% desgaste de piezas por carrera y -22% probabilidad de avería por nivel',
-    upgradeCostM: 3.6,
+    bonusText: '-7% desgaste de piezas por carrera y -12% probabilidad de avería por nivel',
+    upgradeCostM: 2.3,
   },
   {
     id: 'tyres',
     buildingId: 'tyres',
-    name: 'Edificio de Neumáticos (Marca Propia)',
+    name: 'Edificio de Neumáticos',
     level: 0,
-    maxLevel: 5,
+    maxLevel: 10,
     unlocked: false,
     description:
-      'Planta exclusiva de vulcanizado y marca comercial propia. Requiere completar 1 temporada entera y alcanzar Nivel 10 de cuenta.',
-    bonusText: 'Genera ingresos comerciales por carrera y reduce degradación de goma',
-    upgradeCostM: 6.5,
+      'Planta exclusiva de marca comercial propia. Requiere completar 1 temporada entera y alcanzar Nivel 10 de cuenta.',
+    bonusText: 'Genera ingresos comerciales por carrera y reduce la degradación de goma',
+    upgradeCostM: 4.2,
   },
 ];
 
@@ -226,7 +227,7 @@ export const INITIAL_CAR_PARTS: CarPartState[] = [
     name: 'Bloque Motor V6',
     health: 100,
     replaceCostM: 2.4,
-    performanceImpact: 'Afecta potencia punta y riesgo de rotura en recta',
+    performanceImpact: 'Afecta potencia y riesgo de rotura en recta',
   },
   {
     id: 'battery',
@@ -1328,6 +1329,130 @@ export function generateSponsorPool(
   return offers;
 }
 
+function pickRandomDistinct<T>(arr: T[], count: number): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, Math.max(0, count));
+}
+
+export function generateRotatingMarketIds(params: {
+  seriesTierIndex: number;
+  reputacion: number;
+  hiredDriverIds: string[];
+  hiredStaffIds: string[];
+  missingStaffRoles?: StaffRole[];
+  needMoreDrivers?: boolean;
+}): { driverIds: string[]; staffIds: string[] } {
+  const {
+    seriesTierIndex,
+    reputacion,
+    hiredDriverIds,
+    hiredStaffIds,
+    missingStaffRoles = [],
+    needMoreDrivers = false,
+  } = params;
+
+  const availableDrivers = MARKET_DRIVERS.filter((d) => !hiredDriverIds.includes(d.id));
+  const formativos = availableDrivers.filter((d) => d.tier === 'formativo');
+  const novatos = availableDrivers.filter((d) => d.tier === 'novato');
+  const pros = availableDrivers.filter((d) => d.tier === 'pro');
+  const elites = availableDrivers.filter((d) => d.tier === 'elite');
+
+  // Mercado impredecible: hay fines de semana flojos y otros donde asoman fichajes potentes
+  const luckyWeekendRoll = Math.random();
+  const chosenDrivers: MarketDriver[] = [];
+
+  if (seriesTierIndex === 0) {
+    const formCount = needMoreDrivers ? 3 : luckyWeekendRoll > 0.65 ? 2 : 3;
+    const novCount = luckyWeekendRoll > 0.55 ? 2 : 1;
+    const proCount = luckyWeekendRoll > 0.48 || reputacion >= 55 ? 1 : 0;
+    const eliteCount = luckyWeekendRoll > 0.8 ? 1 : 0;
+    chosenDrivers.push(
+      ...pickRandomDistinct(formativos, formCount),
+      ...pickRandomDistinct(novatos, novCount),
+      ...pickRandomDistinct(pros, proCount),
+      ...pickRandomDistinct(elites, eliteCount)
+    );
+  } else if (seriesTierIndex === 1) {
+    const formCount = needMoreDrivers ? 2 : 1;
+    const novCount = luckyWeekendRoll > 0.5 ? 2 : 3;
+    const proCount = luckyWeekendRoll > 0.42 ? 2 : 1;
+    const eliteCount = luckyWeekendRoll > 0.72 || reputacion >= 70 ? 1 : 0;
+    chosenDrivers.push(
+      ...pickRandomDistinct(formativos, formCount),
+      ...pickRandomDistinct(novatos, novCount),
+      ...pickRandomDistinct(pros, proCount),
+      ...pickRandomDistinct(elites, eliteCount)
+    );
+  } else {
+    const novCount = luckyWeekendRoll < 0.3 ? 2 : 1;
+    const proCount = luckyWeekendRoll > 0.45 ? 3 : 2;
+    const eliteCount = luckyWeekendRoll > 0.35 ? 2 : 1;
+    chosenDrivers.push(
+      ...pickRandomDistinct(novatos, novCount),
+      ...pickRandomDistinct(pros, proCount),
+      ...pickRandomDistinct(elites, eliteCount)
+    );
+    if (needMoreDrivers) {
+      chosenDrivers.push(...pickRandomDistinct(formativos, 1));
+    }
+  }
+
+  // Rellenar hasta 6 candidatos únicos por fin de semana
+  const chosenDriverIds = new Set(chosenDrivers.map((d) => d.id));
+  const fallbackDrivers = pickRandomDistinct(
+    availableDrivers.filter((d) => !chosenDriverIds.has(d.id)),
+    Math.max(0, 6 - chosenDriverIds.size)
+  );
+  fallbackDrivers.forEach((d) => chosenDriverIds.add(d.id));
+
+  // Trabajadores: 6 perfiles rotativos por fin de semana garantizando cubrir vacantes críticas
+  const availableStaff = MARKET_STAFF.filter((s) => !hiredStaffIds.includes(s.id));
+  const chosenStaffIds = new Set<string>();
+
+  const roles: StaffRole[] = ['race_engineer', 'tech_engineer', 'strategist'];
+  roles.forEach((role) => {
+    const rolePool = availableStaff.filter((s) => s.role === role);
+    if (missingStaffRoles.includes(role) && rolePool.length > 0) {
+      // Garantizar al menos 1 candidato contratable si el rol está vacío (incluye accesibles)
+      const accessible = rolePool.filter((s) => s.stars <= 3.5);
+      const pickFrom = accessible.length > 0 && Math.random() < 0.72 ? accessible : rolePool;
+      const picked = pickRandomDistinct(pickFrom, 1);
+      picked.forEach((s) => chosenStaffIds.add(s.id));
+    } else if (rolePool.length > 0 && Math.random() > 0.18) {
+      const picked = pickRandomDistinct(rolePool, 1);
+      picked.forEach((s) => chosenStaffIds.add(s.id));
+    }
+  });
+
+  // Completar hasta 6 trabajadores rotativos en el mercado del fin de semana
+  const remainingStaff = availableStaff.filter((s) => !chosenStaffIds.has(s.id));
+  // Sesgo ligero según tier para que las estrellas 4.5-5.0 no salgan siempre el primer día
+  const weightedPool = remainingStaff.filter(
+    (s) => s.stars <= (seriesTierIndex >= 2 ? 5 : seriesTierIndex === 1 ? 4.5 : 4.0) || Math.random() > 0.65
+  );
+  const extraStaff = pickRandomDistinct(
+    weightedPool.length > 0 ? weightedPool : remainingStaff,
+    Math.max(0, 6 - chosenStaffIds.size)
+  );
+  extraStaff.forEach((s) => chosenStaffIds.add(s.id));
+
+  if (chosenStaffIds.size < 6) {
+    pickRandomDistinct(
+      availableStaff.filter((s) => !chosenStaffIds.has(s.id)),
+      6 - chosenStaffIds.size
+    ).forEach((s) => chosenStaffIds.add(s.id));
+  }
+
+  return {
+    driverIds: Array.from(chosenDriverIds).slice(0, 6),
+    staffIds: Array.from(chosenStaffIds).slice(0, 6),
+  };
+}
+
 export {
   CIRCUITS_CALENDAR,
   getDisciplineCircuits,
@@ -1376,7 +1501,7 @@ export function buildWeekendTyreRulesEmail(
 export const BANKRUPTCY_OFFER_EMAIL: InboxMessage = {
   id: 'mail-rescue-2026',
   category: 'inversores',
-  sender: 'Junta Liquidadora · Scuderia Apex (2026)',
+  sender: 'Junta Liquidadora · uRacer Racing Team (2026)',
   subject: 'OFERTA URGENTE: Toma el control de la escudería en bancarrota',
   body: 'Año 2026. Han pasado 40 años desde tu brutal accidente en Italia 1986. Nuestra escudería está al borde de la disolución total por deudas y falta de liderazgo. Queremos traspasarte el control absoluto desde esta tablet oficial para reconstruir el cuartel general, fichar pilotos y técnicos, y devolver el coche a lo más alto. Si aceptas el cargo, instalaremos todo el ecosistema de gestión en tu dispositivo.',
   timestamp: '2026 · URGENTE',

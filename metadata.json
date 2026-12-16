@@ -1,6 +1,6 @@
 {
-  "name": "Paddock Command",
-  "description": "Formula Motorsport Team Management, R&D Telemetry, Staff Registry, and Race Strategy Command Suite.",
+  "name": "uRacer Manager",
+  "description": "Formula Motorsport Team Managementand Race Strategy Command Suite. GT · HyperCars · single-seater",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -8,11 +8,9 @@ import {
   afterDraw,
   detectSoftwareGl,
   disposeObject3D,
-  parseAndNormalizeGlb,
   ProceduralF1Handle,
 } from '../three/f1Builder';
 import { buildVehicleByDiscipline } from '../three/vehicleBuilders';
-import { loadCustomCarGlb } from '../utils/glbStorage';
 
 export type CameraMode3D =
   | 'satelite'
@@ -114,7 +112,6 @@ interface ManagedCar3D {
   vehicleTierIndex: number;
   container: THREE.Group;
   proc: ProceduralF1Handle;
-  glbGroup: THREE.Group | null;
   wheelMeshes: THREE.Object3D[];
   smoothProgress: number;
   smoothLateral: number;
@@ -131,6 +128,7 @@ export function RaceTrack3D({
   isWideTrack = false,
   enduranceNightFactor = 0,
   playerLivery,
+  playerTeamName = 'uRacer Racing Team',
   playerProgress,
   rivalProgress,
   drsActive = false,
@@ -155,6 +153,7 @@ export function RaceTrack3D({
   isWideTrack?: boolean;
   enduranceNightFactor?: number;
   playerLivery: CarLivery;
+  playerTeamName?: string;
   playerProgress: number;
   rivalProgress?: number;
   drsActive?: boolean;
@@ -211,7 +210,6 @@ export function RaceTrack3D({
     }, 180);
   };
 
-  const [usingGlb, setUsingGlb] = useState(false);
   const [webglError, setWebglError] = useState(false);
 
   const stateRef = useRef({
@@ -311,6 +309,12 @@ export function RaceTrack3D({
     const built = buildCircuit3DWorld(circuit, maxAniso, {
       trackSkin,
       wideTrack: Boolean(isWideTrack),
+      playerColors: {
+        primary: stateRef.current.playerLivery.primaryColor,
+        secondary: stateRef.current.playerLivery.secondaryColor,
+        accent: stateRef.current.playerLivery.accentColor,
+        teamName: playerTeamName,
+      },
     });
 
     // Métricas espaciales reales del circuito para escalar cámaras, niebla, sombras y lluvia proporcionalmente
@@ -357,32 +361,76 @@ export function RaceTrack3D({
       ? new THREE.Color(0xd66a22)
       : built.skyColor.clone();
     const cloudSkyColor = new THREE.Color(
-      flashbackMode ? 0xb3521c : built.isNight ? 0x060a14 : 0x263140
+      flashbackMode
+        ? 0xb3521c
+        : built.isNight
+          ? built.isDesert
+            ? 0x100c14
+            : 0x060a14
+          : built.isDesert
+            ? 0x6e543d
+            : 0x263140
     );
     const rainSkyColor = new THREE.Color(
-      flashbackMode ? 0x8d4119 : built.isNight ? 0x040710 : 0x1a2330
+      flashbackMode
+        ? 0x8d4119
+        : built.isNight
+          ? 0x040710
+          : built.isDesert
+            ? 0x4f3d2c
+            : 0x1a2330
     );
     const duskSkyColor = new THREE.Color(flashbackMode ? 0x8f3412 : 0x3a1c28);
     const nightEnduranceColor = new THREE.Color(flashbackMode ? 0x5c230e : 0x050814);
     const activeSky = baseSkyColor.clone();
     scene.background = activeSky;
     const baseFogDensity =
-      (flashbackMode ? 0.0009 : built.isNight ? 0.00105 : 0.00062) * fogDistScale;
+      (flashbackMode
+        ? 0.0009
+        : built.isNight
+          ? 0.00105
+          : built.isDesert
+            ? 0.00074
+            : 0.00062) * fogDistScale;
     const fog = new THREE.FogExp2(activeSky.getHex(), baseFogDensity);
     scene.fog = fog;
     scene.add(built.worldGroup);
 
-    // Iluminación balanceada (cálida naranja flashback en prólogo histórico)
+    // Iluminación balanceada (adaptada a desiertos cálidos, noche urbana/desértica y flashback)
     const hemi = new THREE.HemisphereLight(
-      flashbackMode ? 0xffbf7a : built.isNight ? 0x60a5fa : 0xcce8ff,
-      flashbackMode ? 0x4d2814 : built.isNight ? 0x111827 : 0x243326,
-      flashbackMode ? 0.95 : built.isNight ? 0.65 : 0.78
+      flashbackMode
+        ? 0xffbf7a
+        : built.isDesert
+          ? built.isNight
+            ? 0x7a8bb5
+            : 0xffebd2
+          : built.isNight
+            ? 0x60a5fa
+            : 0xcce8ff,
+      flashbackMode
+        ? 0x4d2814
+        : built.isDesert
+          ? built.isNight
+            ? 0x3d2a18
+            : 0xa67443
+          : built.isNight
+            ? 0x111827
+            : 0x243326,
+      flashbackMode ? 0.95 : built.isDesert ? (built.isNight ? 0.72 : 0.9) : built.isNight ? 0.65 : 0.78
     );
     scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(
-      flashbackMode ? 0xffab52 : built.isNight ? 0xcbd5e1 : 0xfff5e4,
-      flashbackMode ? 1.7 : built.isNight ? 1.25 : 1.55
+      flashbackMode
+        ? 0xffab52
+        : built.isDesert
+          ? built.isNight
+            ? 0xf5d0a9
+            : 0xffe8c2
+          : built.isNight
+            ? 0xcbd5e1
+            : 0xfff5e4,
+      flashbackMode ? 1.7 : built.isDesert ? (built.isNight ? 1.35 : 1.72) : built.isNight ? 1.25 : 1.55
     );
     sun.position.set(165, flashbackMode ? 135 : 195, 130);
     if (!isSoftwareGl) {
@@ -401,8 +449,14 @@ export function RaceTrack3D({
     scene.add(sun);
 
     const rim = new THREE.DirectionalLight(
-      flashbackMode ? 0xff701f : trackSkin === 'galactic' ? 0xc084fc : 0x00dce3,
-      flashbackMode ? 0.78 : 0.55
+      flashbackMode
+        ? 0xff701f
+        : trackSkin === 'galactic'
+          ? 0xc084fc
+          : built.isDesert
+            ? 0xf59e0b
+            : 0x00dce3,
+      flashbackMode ? 0.78 : built.isDesert ? 0.62 : 0.55
     );
     rim.position.set(-190, 70, -160);
     scene.add(rim);
@@ -569,7 +623,6 @@ export function RaceTrack3D({
     scene.add(playerContainer);
 
     let playerWheelMeshes: THREE.Object3D[] = defaultPlayerCar.wheelMeshes;
-    let activeGlbGroup: THREE.Group | null = null;
 
     const rivalMain = buildVehicleByDiscipline(discipline, RIVAL_LIVERIES[0], seriesTierIndex);
     scene.add(rivalMain.group);
@@ -591,49 +644,6 @@ export function RaceTrack3D({
     const multiCarGroup = new THREE.Group();
     scene.add(multiCarGroup);
     const carPool = new Map<string, ManagedCar3D>();
-    let cachedCustomRec: Awaited<ReturnType<typeof loadCustomCarGlb>> = null;
-    let glbMountSeq = 0;
-
-    const attachGlbToManagedCar = async (entry: ManagedCar3D, liv: CarLivery) => {
-      if (!cachedCustomRec || disposed) return;
-      const seq = glbMountSeq;
-      try {
-        const glb = await parseAndNormalizeGlb(cachedCustomRec.buffer, {
-          rotationYDeg: cachedCustomRec.rotationYDeg,
-          applyTeamColors: cachedCustomRec.applyTeamColors,
-          livery: liv,
-        });
-        if (disposed || seq !== glbMountSeq) {
-          disposeObject3D(glb);
-          return;
-        }
-        if (entry.proc.group.parent === entry.container) {
-          entry.container.remove(entry.proc.group);
-        }
-        if (entry.glbGroup) {
-          entry.container.remove(entry.glbGroup);
-          disposeObject3D(entry.glbGroup);
-        }
-        // Distintivo T-Cam sutil sobre la toma superior para diferenciar Piloto 1 vs Piloto 2
-        const tCamColor = entry.driverIndex === 2 ? 0xfacc15 : 0x00f7ff;
-        const tCam = new THREE.Mesh(
-          new THREE.BoxGeometry(0.42, 0.07, 0.14),
-          new THREE.MeshStandardMaterial({
-            color: tCamColor,
-            emissive: tCamColor,
-            emissiveIntensity: 0.95,
-          })
-        );
-        tCam.position.set(0, 1.08, -0.35);
-        glb.add(tCam);
-
-        entry.glbGroup = glb;
-        entry.container.add(glb);
-        entry.wheelMeshes = [];
-      } catch {
-        // fallback al procedural si falla
-      }
-    };
 
     const getOrCreateManagedCar = (input: RaceCar3DInput, totalCarsCount = 20): ManagedCar3D => {
       const targetDisc = input.vehicleDiscipline ?? discipline;
@@ -702,7 +712,6 @@ export function RaceTrack3D({
         vehicleTierIndex: targetTier,
         container: containerObj,
         proc,
-        glbGroup: null,
         wheelMeshes: proc.wheelMeshes,
         smoothProgress: input.progress,
         smoothLateral: input.lateralOffset ?? 0,
@@ -714,47 +723,7 @@ export function RaceTrack3D({
         proc.updateTyreCompound?.(input.tyreCompound);
       }
       carPool.set(input.id, entry);
-
-      if (isP && cachedCustomRec && discipline === 'monoplazas') {
-        attachGlbToManagedCar(entry, liv).catch(() => {});
-      }
       return entry;
-    };
-
-    const mountSingleGlb = async (liv: CarLivery) => {
-      if (!cachedCustomRec || disposed) return;
-      const seq = ++glbMountSeq;
-      const glbGroup = await parseAndNormalizeGlb(cachedCustomRec.buffer, {
-        rotationYDeg: cachedCustomRec.rotationYDeg,
-        applyTeamColors: cachedCustomRec.applyTeamColors,
-        livery: liv,
-      });
-      if (disposed || seq !== glbMountSeq) {
-        disposeObject3D(glbGroup);
-        return;
-      }
-      if (defaultPlayerCar.group.parent === playerContainer) {
-        playerContainer.remove(defaultPlayerCar.group);
-        disposeObject3D(defaultPlayerCar.group);
-      }
-      if (activeGlbGroup) {
-        playerContainer.remove(activeGlbGroup);
-        disposeObject3D(activeGlbGroup);
-      }
-      activeGlbGroup = glbGroup;
-      playerContainer.add(glbGroup);
-      playerWheelMeshes = [];
-      setUsingGlb(true);
-
-      // Actualizar también ambos coches del jugador en el pool si existen
-      carPool.forEach((entry) => {
-        if (entry.driverIndex) {
-          attachGlbToManagedCar(entry, {
-            ...liv,
-            accentColor: entry.driverIndex === 2 ? '#facc15' : liv.accentColor,
-          }).catch(() => {});
-        }
-      });
     };
 
     updateLiveryRef.current = (nextLiv) => {
@@ -767,34 +736,7 @@ export function RaceTrack3D({
           });
         }
       });
-      if (cachedCustomRec?.applyTeamColors) {
-        mountSingleGlb(nextLiv).catch(() => {});
-      }
     };
-
-    // Cargar modelo .glb guardado del usuario si compite en Monoplazas
-    if (discipline === 'monoplazas') {
-      loadCustomCarGlb().then(async (rec) => {
-        if (disposed || !rec) return;
-        cachedCustomRec = rec;
-        try {
-          await mountSingleGlb(stateRef.current.playerLivery);
-          carPool.forEach((entry) => {
-            if (entry.driverIndex) {
-              attachGlbToManagedCar(entry, {
-                ...stateRef.current.playerLivery,
-                accentColor:
-                  entry.driverIndex === 2
-                    ? '#facc15'
-                    : stateRef.current.playerLivery.accentColor,
-              }).catch(() => {});
-            }
-          });
-        } catch {
-          // mantener modelo procedural si el archivo estuviera corrupto
-        }
-      });
-    }
 
     // Posición inicial de cámara proporcional al trazado según modo por defecto y zoom guardado
     const initPt = built.curve.getPointAt(built.startT);
@@ -1534,7 +1476,7 @@ export function RaceTrack3D({
             MOTOR 3D · {circuit.country.toUpperCase()}
           </span>
           <span className="font-data-mono text-[10px] text-on-surface-variant">
-            {usingGlb ? 'MODELO GLB PERSONAL' : 'CHASIS OFICIAL'}
+            CHASIS OFICIAL
           </span>
         </div>
       )}

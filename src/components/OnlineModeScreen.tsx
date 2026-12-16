@@ -256,7 +256,7 @@ export function OnlineModeScreen() {
           ];
 
     const onlineRaceConfig: OnlineRaceOverride = {
-      teamName: account.teamName || 'Scuderia Apex',
+      teamName: account.teamName || 'uRacer Racing Team',
       livery: onlineLivery,
       discipline: activeLeague.discipline,
       trackSkin: onlineProfile.equippedTrackSkin,
@@ -350,7 +350,7 @@ export function OnlineModeScreen() {
 
               <div className="flex flex-wrap items-baseline gap-3">
                 <h1 className="font-display-lg text-2xl sm:text-3xl text-primary uppercase">
-                  {account.teamName || 'Scuderia Apex'}
+                  {account.teamName || 'uRacer Racing Team'}
                 </h1>
                 <span className="font-data-mono text-xs text-on-surface-variant">
                   ({account.username})

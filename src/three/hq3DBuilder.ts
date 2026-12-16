@@ -837,7 +837,7 @@ export function buildHQ3DCampus(options: {
   const engineGroup = new THREE.Group();
   engineGroup.position.set(-17.5, 0.16, -11);
   addBuildingPlinth(engineGroup, 14.5, 11.0);
-  const engH = 4.0 + options.levels.engine * 0.36;
+  const engH = 3.9 + options.levels.engine * 0.22;
   const engClad = createCladdingTextures('#2b323d', '#191e26', maxAniso);
   const engWallMat = new THREE.MeshStandardMaterial({
     map: engClad.map,
@@ -950,7 +950,7 @@ export function buildHQ3DCampus(options: {
     metalness: 0.32,
   });
 
-  const batH = 3.5 + options.levels.battery * 0.34;
+  const batH = 3.4 + options.levels.battery * 0.21;
   const batWing = new THREE.Mesh(new THREE.BoxGeometry(6.0, batH, 8.6), techWallMat);
   batWing.position.set(-3.9, 0.18 + batH * 0.5, 0);
   batWing.castShadow = true;
@@ -986,7 +986,7 @@ export function buildHQ3DCampus(options: {
     techGroup.add(rack);
   }
 
-  const drsH = 3.5 + options.levels.drs * 0.34;
+  const drsH = 3.4 + options.levels.drs * 0.21;
   const drsWing = new THREE.Mesh(new THREE.BoxGeometry(6.0, drsH, 8.6), brushedDarkSteel);
   drsWing.position.set(3.9, 0.18 + drsH * 0.5, 0);
   drsWing.castShadow = true;
@@ -1040,7 +1040,7 @@ export function buildHQ3DCampus(options: {
   const wingsGroup = new THREE.Group();
   wingsGroup.position.set(-17.5, 0.16, 11);
   addBuildingPlinth(wingsGroup, 15.2, 11.4);
-  const tunnelH = 3.8 + ((options.levels.frontWing + options.levels.rearWing) / 2) * 0.3;
+  const tunnelH = 3.7 + ((options.levels.frontWing + options.levels.rearWing) / 2) * 0.2;
 
   const ductPts = [
     new THREE.Vector2(3.15, -5.8),
@@ -1112,7 +1112,7 @@ export function buildHQ3DCampus(options: {
   const relColor =
     options.avgPartHealth < 45 ? 0xef4444 : options.avgPartHealth < 75 ? 0xf59e0b : 0x10b981;
   const relBeacon = makeBeaconMat(relColor);
-  const relH = 3.6 + options.levels.reliability * 0.36;
+  const relH = 3.5 + options.levels.reliability * 0.22;
 
   const relMain = new THREE.Mesh(new THREE.BoxGeometry(12.6, relH, 8.2), techWallMat);
   relMain.position.y = 0.18 + relH * 0.5;

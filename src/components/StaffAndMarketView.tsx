@@ -421,10 +421,17 @@ export function MarketView() {
   const discMeta = DISCIPLINES_CONFIG[story.discipline];
   const currentLeagueName = discMeta.tiers[story.seriesTierIndex]?.name ?? 'Categoría Base';
 
-  const visibleDrivers = MARKET_DRIVERS.filter((d) =>
+  const marketDriversPool = story.marketDriverIds?.length
+    ? MARKET_DRIVERS.filter((d) => story.marketDriverIds!.includes(d.id))
+    : MARKET_DRIVERS;
+  const marketStaffPool = story.marketStaffIds?.length
+    ? MARKET_STAFF.filter((s) => story.marketStaffIds!.includes(s.id))
+    : MARKET_STAFF;
+
+  const visibleDrivers = marketDriversPool.filter((d) =>
     driverTier === 'all' ? true : d.tier === driverTier
   );
-  const visibleStaff = MARKET_STAFF.filter((s) =>
+  const visibleStaff = marketStaffPool.filter((s) =>
     staffFilter === 'all' ? true : s.role === staffFilter
   );
 
@@ -440,8 +447,8 @@ export function MarketView() {
             Mercado y Despacho
           </h2>
           <p className="text-xs sm:text-sm text-on-surface-variant mt-1">
-            Al iniciar en la división más baja, los pilotos Élite rechazan bajar de categoría hasta
-            que asciendas o ganes prestigio.
+            El mercado rota después de cada fin de semana de carrera: algunos GPs traen perfiles
+            modestos y tras 1–2 citas pueden aparecer mejores fichajes.
           </p>
         </div>
 
@@ -455,7 +462,7 @@ export function MarketView() {
                 : 'text-on-surface-variant hover:text-primary'
             }`}
           >
-            PILOTOS ({MARKET_DRIVERS.length})
+            PILOTOS ({marketDriversPool.length})
           </button>
           <button
             type="button"
@@ -466,7 +473,7 @@ export function MarketView() {
                 : 'text-on-surface-variant hover:text-primary'
             }`}
           >
-            TRABAJADORES ({MARKET_STAFF.length})
+            TRABAJADORES ({marketStaffPool.length})
           </button>
         </div>
       </div>
@@ -476,7 +483,7 @@ export function MarketView() {
           <div className="flex flex-wrap gap-2">
             {(
               [
-                { id: 'all', label: `TODOS (${MARKET_DRIVERS.length})` },
+                { id: 'all', label: `TODOS (${marketDriversPool.length})` },
                 { id: 'formativo', label: 'FORMATIVO' },
                 { id: 'novato', label: 'NOVATO' },
                 { id: 'pro', label: 'PRO' },
@@ -497,6 +504,18 @@ export function MarketView() {
               </button>
             ))}
           </div>
+
+          {visibleDrivers.length === 0 ? (
+            <div className="glass-panel p-6 border border-outline-variant/35 text-center space-y-2">
+              <p className="font-headline-md text-base text-primary">
+                Sin pilotos de esta categoría disponibles este fin de semana
+              </p>
+              <p className="text-xs text-on-surface-variant">
+                El mercado cambia tras cada fin de semana de carrera. Prueba otro filtro o vuelve
+                después del próximo Gran Premio.
+              </p>
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {visibleDrivers.map((drv) => {
@@ -586,7 +605,7 @@ export function MarketView() {
           <div className="flex flex-wrap gap-2">
             {(
               [
-                { id: 'all', label: 'TODOS (15)' },
+                { id: 'all', label: `TODOS (${marketStaffPool.length})` },
                 { id: 'race_engineer', label: 'ING. DE CARRERA' },
                 { id: 'tech_engineer', label: 'ING. TÉCNICO' },
                 { id: 'strategist', label: 'ESTRATEGA' },
@@ -606,6 +625,17 @@ export function MarketView() {
               </button>
             ))}
           </div>
+
+          {visibleStaff.length === 0 ? (
+            <div className="glass-panel p-6 border border-outline-variant/35 text-center space-y-2">
+              <p className="font-headline-md text-base text-primary">
+                Sin especialistas de este rol en el mercado actual
+              </p>
+              <p className="text-xs text-on-surface-variant">
+                El mercado de trabajadores se renueva después de cada fin de semana de carrera.
+              </p>
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {visibleStaff.map((st) => {
@@ -736,7 +766,7 @@ function OfficeNegotiationModal({
   const initialPatience = (() => {
     if (target.kind === 'renew') return Math.max(30, Math.min(100, target.driver.patience));
     if (story?.difficulty === 'estresante') return 85;
-    if (story?.difficulty === 'desafiante') return 95;
+    if (story?.difficulty === 'desafiante') return 90;
     return 100;
   })();
 
@@ -790,7 +820,7 @@ function OfficeNegotiationModal({
         : 0;
 
     const diffTargetOffset =
-      story.difficulty === 'simple' ? -10 : story.difficulty === 'desafiante' ? 3 : 12;
+      story.difficulty === 'simple' ? -10 : story.difficulty === 'desafiante' ? 6 : 12;
 
     const tierBaseTarget = isDriverLike
       ? target.driver.tier === 'elite'
@@ -833,7 +863,7 @@ function OfficeNegotiationModal({
     );
 
     const expectedSalaryMin =
-      story.difficulty === 'estresante' ? 1.18 : story.difficulty === 'desafiante' ? 1.05 : 0.94;
+      story.difficulty === 'estresante' ? 1.18 : story.difficulty === 'desafiante' ? 1.08 : 0.94;
     const salaryOk = salaryRatio >= expectedSalaryMin;
     const bonusThreshold = isDriverLike ? (target.driver.tier === 'pro' || target.driver.tier === 'elite' ? 1.8 : 1.0) : 0.6;
     const bonusOk = seasonBonusM >= bonusThreshold;
@@ -936,7 +966,7 @@ function OfficeNegotiationModal({
     // Solo al lanzar la oferta calculamos la pérdida de paciencia y damos feedback
     const gap = Math.max(1, res.targetBar - res.score);
     const diffScale =
-      story.difficulty === 'simple' ? 0.78 : story.difficulty === 'desafiante' ? 1.0 : 1.18;
+      story.difficulty === 'simple' ? 0.78 : story.difficulty === 'desafiante' ? 1.08 : 1.18;
     const rawDrop = gap <= 8 ? 24 : gap <= 20 ? 36 : 52;
     const patienceDrop = Math.round(rawDrop * diffScale);
     const nextPatience = Math.max(0, officePatience - patienceDrop);
