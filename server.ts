@@ -926,9 +926,25 @@ async function startServer() {
   // -------------------------------------------------------------------------
   // ONLINE AUTHORITATIVE ENDPOINTS
   // -------------------------------------------------------------------------
-  function requireOnlineUnlocked(_user: DbUserRow, _res: Response): boolean {
+  function requireOnlineUnlocked(user: DbUserRow, res: Response): boolean {
+    if (!user.is_admin) {
+      res.status(403).json({
+        error: 'Modo Online bloqueado temporalmente en remodelación. Solo disponible para Admin.',
+      });
+      return false;
+    }
     return true;
   }
+
+  app.use('/api/online', requireAuth, asyncRoute(async (req: AuthedRequest, res, next) => {
+    const user = await getUserById(req.authUser!.id);
+    if (!user) {
+      res.status(404).json({ error: 'Usuario no encontrado.' });
+      return;
+    }
+    if (!requireOnlineUnlocked(user, res)) return;
+    next();
+  }));
 
   app.post('/api/online/store/checkout', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
     const user = (await getUserById(req.authUser!.id))!;

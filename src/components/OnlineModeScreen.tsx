@@ -437,6 +437,53 @@ export function OnlineModeScreen() {
     reader.readAsDataURL(file);
   };
 
+  if (!account.isAdmin) {
+    return (
+      <div className="min-h-screen flex flex-col bg-surface telemetry-grid">
+        <MainHeader onBack={() => setView('main_menu')} />
+        <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
+          <div className="max-w-2xl w-full glass-panel border border-secondary-container/60 p-6 sm:p-10 space-y-6">
+            <div className="flex items-start gap-4">
+              <div className="w-14 h-14 bg-secondary-container/15 border border-secondary-container/60 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-3xl text-secondary">lock</span>
+              </div>
+              <div>
+                <span className="font-label-caps text-[10px] text-secondary">
+                  MODO EN REMODELACIÓN · ACCESO RESTRINGIDO
+                </span>
+                <h1 className="font-display-lg text-2xl sm:text-4xl text-primary uppercase mt-1">
+                  Modo Online Bloqueado
+                </h1>
+              </div>
+            </div>
+
+            <p className="text-sm sm:text-base text-on-surface-variant leading-relaxed">
+              El ecosistema multijugador Online está cerrado temporalmente mientras lo limpiamos y
+              rediseñamos por completo. Solo la cuenta Administradora tiene acceso durante esta fase.
+            </p>
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => setView('category_select')}
+                className="px-6 py-3 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer"
+              >
+                IR AL MODO HISTORIA
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('main_menu')}
+                className="px-6 py-3 border border-outline-variant/50 text-on-surface hover:border-primary-fixed-dim hover:text-primary-fixed-dim font-headline-md text-xs tracking-widest cursor-pointer"
+              >
+                VOLVER AL MENÚ
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   // Helper UI para panel de Reglajes + Combustible + Prácticas + Qualy
   const renderStrategyAndSessionsPanel = (opts: {
     roomKey: string;

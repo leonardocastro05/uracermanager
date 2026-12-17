@@ -12,7 +12,10 @@ export function MainMenuScreen() {
     setView,
     continueStory,
     deleteStoryAndRestart,
+    showToast,
   } = useGame();
+
+  const onlineLocked = !account.isAdmin;
 
   return (
     <div className="min-h-screen flex flex-col bg-surface telemetry-grid">
@@ -96,26 +99,51 @@ export function MainMenuScreen() {
             </div>
           </section>
 
-          {/* MODO ONLINE (ABIERTO PARA TODOS LOS JUGADORES) */}
-          <section className="glass-panel relative overflow-hidden min-h-[320px] sm:min-h-[440px] flex flex-col justify-end border border-primary-fixed-dim/55 hover:border-primary-fixed-dim transition-all group">
+          {/* MODO ONLINE (CANDADO ACTIVO · EN REMODELACIÓN, SOLO ADMIN) */}
+          <section
+            className={`glass-panel relative overflow-hidden min-h-[320px] sm:min-h-[440px] flex flex-col justify-end border transition-all group ${
+              onlineLocked
+                ? 'border-secondary-container/60'
+                : 'border-primary-fixed-dim/55 hover:border-primary-fixed-dim'
+            }`}
+          >
             <div className="absolute inset-0 z-0 transition-transform duration-700 group-hover:scale-105">
               <ImageWithFallback
                 src={ASSETS.onlineCardBg}
                 alt="Modo Online - Parrilla mojada al atardecer"
-                className="w-full h-full object-cover"
+                className={`w-full h-full object-cover ${onlineLocked ? 'grayscale opacity-55' : ''}`}
                 fallbackIcon="public"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#090a0f] via-[#0f1016]/80 to-[#0f1016]/25" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#090a0f] via-[#0f1016]/85 to-[#0f1016]/35" />
             </div>
+
+            {onlineLocked && (
+              <div className="relative z-10 m-4 sm:m-6 self-start inline-flex items-center gap-2 px-3 py-1.5 bg-[#0b0e17]/90 border border-secondary/60 text-secondary">
+                <span className="material-symbols-outlined text-base">lock</span>
+                <span className="font-label-caps text-[10px] tracking-widest">
+                  BLOQUEADO EN REMODELACIÓN · SOLO ADMIN
+                </span>
+              </div>
+            )}
 
             <div className="relative z-10 p-5 sm:p-8 space-y-4 sm:space-y-5 mt-auto">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
                 <span className="font-label-caps text-[10px] tracking-[0.2em] text-primary-fixed-dim">
-                  LIGAS L–V · COMUNIDAD 24/7 · RANKED
+                  {onlineLocked
+                    ? 'MODO EN REMODELACIÓN · PRÓXIMAMENTE'
+                    : 'LIGAS L–V · COMUNIDAD 24/7 · RANKED'}
                 </span>
-                <span className="font-data-mono text-[11px] sm:text-xs flex items-center gap-1.5 text-emerald-300">
-                  <span className="material-symbols-outlined text-sm">public</span>
-                  NVL ONLINE {onlineProfile.onlineLevel} · {account.onlineWins}W / {account.onlineRaces}R
+                <span
+                  className={`font-data-mono text-[11px] sm:text-xs flex items-center gap-1.5 ${
+                    onlineLocked ? 'text-secondary' : 'text-emerald-300'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-sm">
+                    {onlineLocked ? 'lock' : 'public'}
+                  </span>
+                  {onlineLocked
+                    ? 'ACCESO CERRADO'
+                    : `NVL ONLINE ${onlineProfile.onlineLevel} · ${account.onlineWins}W / ${account.onlineRaces}R`}
                 </span>
               </div>
 
@@ -124,18 +152,32 @@ export function MainMenuScreen() {
                   Modo Online
                 </h2>
                 <p className="font-body-base text-on-surface-variant text-sm sm:text-base mt-1.5 sm:mt-2 max-w-xl">
-                  Compite en ligas diarias con horarios reales, carreras infinitas de comunidad, foro en vivo, práctica, clasificación y podio.
+                  {onlineLocked
+                    ? 'Estamos rediseñando y limpiando el modo multijugador Online para ofrecer una experiencia mucho más pulida. Disponible solo para administración.'
+                    : 'Compite en ligas diarias con horarios reales, carreras infinitas de comunidad, foro en vivo, práctica, clasificación y podio.'}
                 </p>
               </div>
 
               <div className="flex flex-wrap gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => setView('online_mode')}
-                  className="w-full sm:w-auto min-h-[44px] py-3.5 px-8 font-headline-md text-xs sm:text-sm tracking-widest transition-all cursor-pointer flex items-center justify-center gap-2 bg-primary-fixed-dim text-on-primary hover:brightness-110"
+                  onClick={() => {
+                    if (onlineLocked) {
+                      showToast('Modo Online cerrado por remodelación. Solo disponible para la cuenta Admin.');
+                      return;
+                    }
+                    setView('online_mode');
+                  }}
+                  className={`w-full sm:w-auto min-h-[44px] py-3.5 px-8 font-headline-md text-xs sm:text-sm tracking-widest transition-all flex items-center justify-center gap-2 ${
+                    onlineLocked
+                      ? 'bg-[#121622] border border-secondary/60 text-secondary hover:bg-secondary/10 cursor-not-allowed'
+                      : 'bg-primary-fixed-dim text-on-primary hover:brightness-110 cursor-pointer'
+                  }`}
                 >
-                  <span className="material-symbols-outlined text-base">public</span>
-                  ENTRAR AL MODO ONLINE
+                  <span className="material-symbols-outlined text-base">
+                    {onlineLocked ? 'lock' : 'public'}
+                  </span>
+                  {onlineLocked ? 'MODO ONLINE BLOQUEADO' : 'ENTRAR AL MODO ONLINE'}
                 </button>
               </div>
             </div>
