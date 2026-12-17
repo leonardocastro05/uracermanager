@@ -11,9 +11,11 @@ import {
 } from '../src/data/onlineData';
 import type {
   CarLivery,
+  CommunityRaceRoom,
   OnlineLeague,
   OnlineProfileState,
   RankedServerPlayer,
+  RecentSignupEvent,
   StoryState,
 } from '../src/types';
 import type { DbUserRow } from './db';
@@ -135,6 +137,26 @@ export function initSqliteFallback(dataDir: string): void {
       id TEXT PRIMARY KEY,
       tier TEXT NOT NULL,
       payload_json TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS community_rooms (
+      id TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS recent_signups (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS stripe_payments (
+      session_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      pack_id TEXT NOT NULL,
+      coins INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
     );
   `);
 
@@ -459,8 +481,8 @@ export function sqliteUpdateUserOnlineStats(
 
 export function sqliteListPublicLeaguesForUser(userId: string | null): OnlineLeague[] {
   const rows = requireDb()
-    .prepare('SELECT payload_json FROM public_leagues ORDER BY updated_at DESC')
-    .all() as { payload_json: string }[];
+    .prepare('SELECT creator_user_id, payload_json FROM public_leagues ORDER BY updated_at DESC')
+    .all() as { creator_user_id: string | null; payload_json: string }[];
 
   const leagues: OnlineLeague[] = [];
   for (const r of rows) {
@@ -468,6 +490,7 @@ export function sqliteListPublicLeaguesForUser(userId: string | null): OnlineLea
       const lg = JSON.parse(r.payload_json) as OnlineLeague;
       leagues.push({
         ...lg,
+        creatorUserId: r.creator_user_id ?? lg.creatorUserId ?? null,
         members: lg.members.map((m) => ({
           ...m,
           isPlayer: userId !== null && m.id === userId,
@@ -482,11 +505,31 @@ export function sqliteListPublicLeaguesForUser(userId: string | null): OnlineLea
 
 export function sqliteGetPublicLeagueById(leagueId: string): OnlineLeague | null {
   const row = requireDb()
-    .prepare('SELECT payload_json FROM public_leagues WHERE id = ?')
-    .get(leagueId) as { payload_json: string } | undefined;
+    .prepare('SELECT creator_user_id, payload_json FROM public_leagues WHERE id = ?')
+    .get(leagueId) as { creator_user_id: string | null; payload_json: string } | undefined;
   if (!row) return null;
   try {
-    return JSON.parse(row.payload_json) as OnlineLeague;
+    const parsed = JSON.parse(row.payload_json) as OnlineLeague;
+    return {
+      ...parsed,
+      creatorUserId: row.creator_user_id ?? parsed.creatorUserId ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function sqliteGetPublicLeagueRecord(
+  leagueId: string
+): { league: OnlineLeague; creatorUserId: string | null } | null {
+  const row = requireDb()
+    .prepare('SELECT creator_user_id, payload_json FROM public_leagues WHERE id = ?')
+    .get(leagueId) as { creator_user_id: string | null; payload_json: string } | undefined;
+  if (!row) return null;
+  try {
+    const league = JSON.parse(row.payload_json) as OnlineLeague;
+    const creatorUserId = row.creator_user_id ?? league.creatorUserId ?? null;
+    return { league: { ...league, creatorUserId }, creatorUserId };
   } catch {
     return null;
   }
@@ -495,9 +538,13 @@ export function sqliteGetPublicLeagueById(leagueId: string): OnlineLeague | null
 export function sqliteSavePublicLeague(league: OnlineLeague, creatorUserId: string | null): void {
   const d = requireDb();
   const now = Date.now();
-  const exists = d.prepare('SELECT id FROM public_leagues WHERE id = ?').get(league.id);
+  const exists = d.prepare('SELECT id, creator_user_id FROM public_leagues WHERE id = ?').get(league.id) as
+    | { id: string; creator_user_id: string | null }
+    | undefined;
+  const resolvedCreatorId = creatorUserId ?? exists?.creator_user_id ?? league.creatorUserId ?? null;
   const cleanPayload: OnlineLeague = {
     ...league,
+    creatorUserId: resolvedCreatorId,
     members: league.members.map((m) => ({ ...m, isPlayer: false })),
   };
   if (exists) {
@@ -520,7 +567,7 @@ export function sqliteSavePublicLeague(league: OnlineLeague, creatorUserId: stri
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       cleanPayload.id,
-      creatorUserId,
+      resolvedCreatorId,
       cleanPayload.name,
       cleanPayload.country,
       cleanPayload.scheduleTime,
@@ -530,6 +577,139 @@ export function sqliteSavePublicLeague(league: OnlineLeague, creatorUserId: stri
       now
     );
   }
+}
+
+export function sqliteDeletePublicLeagueAndClean(leagueId: string): void {
+  const d = requireDb();
+  d.prepare('DELETE FROM public_leagues WHERE id = ?').run(leagueId);
+  const saves = d
+    .prepare('SELECT user_id, online_profile_json FROM game_saves')
+    .all() as { user_id: string; online_profile_json: string }[];
+  const updateStmt = d.prepare(
+    'UPDATE game_saves SET online_profile_json = ?, updated_at = ? WHERE user_id = ?'
+  );
+  const now = Date.now();
+  for (const s of saves) {
+    try {
+      const prof = JSON.parse(s.online_profile_json) as OnlineProfileState;
+      const hadJoined = Array.isArray(prof.joinedLeagueIds) && prof.joinedLeagueIds.includes(leagueId);
+      const hadActive = prof.activeLeagueId === leagueId;
+      if (!hadJoined && !hadActive) continue;
+      const nextJoined = (prof.joinedLeagueIds ?? []).filter((id) => id !== leagueId);
+      const nextProf: OnlineProfileState = {
+        ...prof,
+        joinedLeagueIds: nextJoined,
+        activeLeagueId: hadActive ? nextJoined[0] ?? null : prof.activeLeagueId,
+      };
+      updateStmt.run(JSON.stringify(nextProf), now, s.user_id);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function sqliteListCommunityRooms(): CommunityRaceRoom[] {
+  const rows = requireDb()
+    .prepare('SELECT payload_json FROM community_rooms ORDER BY id ASC')
+    .all() as { payload_json: string }[];
+  const rooms: CommunityRaceRoom[] = [];
+  for (const r of rows) {
+    try {
+      rooms.push(JSON.parse(r.payload_json) as CommunityRaceRoom);
+    } catch {
+      // ignore
+    }
+  }
+  return rooms;
+}
+
+export function sqliteGetCommunityRoom(roomId: string): CommunityRaceRoom | null {
+  const row = requireDb()
+    .prepare('SELECT payload_json FROM community_rooms WHERE id = ?')
+    .get(roomId) as { payload_json: string } | undefined;
+  if (!row) return null;
+  try {
+    return JSON.parse(row.payload_json) as CommunityRaceRoom;
+  } catch {
+    return null;
+  }
+}
+
+export function sqliteSaveCommunityRoom(room: CommunityRaceRoom): void {
+  const d = requireDb();
+  const now = Date.now();
+  const exists = d.prepare('SELECT id FROM community_rooms WHERE id = ?').get(room.id);
+  if (exists) {
+    d.prepare('UPDATE community_rooms SET payload_json = ?, updated_at = ? WHERE id = ?').run(
+      JSON.stringify(room),
+      now,
+      room.id
+    );
+  } else {
+    d.prepare('INSERT INTO community_rooms (id, payload_json, updated_at) VALUES (?, ?, ?)').run(
+      room.id,
+      JSON.stringify(room),
+      now
+    );
+  }
+}
+
+export function sqliteRecordRecentSignup(username: string): RecentSignupEvent {
+  const evt: RecentSignupEvent = {
+    id: `reg_${crypto.randomUUID()}`,
+    username,
+    createdAt: Date.now(),
+  };
+  const d = requireDb();
+  d.prepare('INSERT INTO recent_signups (id, username, created_at) VALUES (?, ?, ?)').run(
+    evt.id,
+    evt.username,
+    evt.createdAt
+  );
+  d.prepare(
+    `DELETE FROM recent_signups WHERE id NOT IN (
+      SELECT id FROM recent_signups ORDER BY created_at DESC LIMIT 12
+    )`
+  ).run();
+  return evt;
+}
+
+export function sqliteListRecentSignups(limit = 8): RecentSignupEvent[] {
+  const rows = requireDb()
+    .prepare('SELECT id, username, created_at as createdAt FROM recent_signups ORDER BY created_at DESC LIMIT ?')
+    .all(Math.max(1, Math.min(20, limit))) as Array<{
+      id?: unknown;
+      username?: unknown;
+      createdAt?: unknown;
+    }>;
+  return rows.map((r) => ({
+    id: String(r.id ?? ''),
+    username: String(r.username ?? ''),
+    createdAt: Number(r.createdAt ?? 0),
+  }));
+}
+
+export function sqliteTryCreditStripeCoins(
+  sessionId: string,
+  userId: string,
+  packId: string,
+  coins: number
+): boolean {
+  const d = requireDb();
+  const existing = d
+    .prepare('SELECT session_id FROM stripe_payments WHERE session_id = ?')
+    .get(sessionId);
+  if (existing) return false;
+  const save = sqliteGetUserSave(userId);
+  const nextProfile: OnlineProfileState = {
+    ...save.onlineProfile,
+    coins: save.onlineProfile.coins + coins,
+  };
+  d.prepare(
+    'INSERT INTO stripe_payments (session_id, user_id, pack_id, coins, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(sessionId, userId, packId, coins, Date.now());
+  sqliteSaveUserOnlineProfile(userId, nextProfile);
+  return true;
 }
 
 export function sqliteListRankedBoardForUser(userId: string): RankedServerPlayer[] {

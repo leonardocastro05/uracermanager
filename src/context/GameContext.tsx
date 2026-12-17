@@ -40,6 +40,7 @@ import {
   CarLivery,
   CarPartId,
   CarSetup,
+  CommunityRaceRoom,
   DifficultyId,
   DisciplineId,
   DriverImportance,
@@ -49,14 +50,18 @@ import {
   InboxMessage,
   MarketDriver,
   MarketStaff,
+  OnlineChatMessage,
   OnlineHQModuleId,
   OnlineLeague,
   OnlineMarketDriver,
+  OnlinePodiumSummary,
+  OnlinePreRaceStrategy,
   OnlineProfileState,
   OnlineRankedTier,
   PracticeParamFeedback,
   PracticeSessionReport,
   RankedServerPlayer,
+  RecentSignupEvent,
   SessionTimesheetRow,
   SetupFeedbackLevel,
   SponsorContract,
@@ -797,7 +802,15 @@ interface GameContextValue {
   // Online Completo
   onlineProfile: OnlineProfileState;
   onlineLeagues: OnlineLeague[];
+  communityRooms: CommunityRaceRoom[];
   rankedServerPlayers: RankedServerPlayer[];
+  recentSignups: RecentSignupEvent[];
+  latestSignupBanner: RecentSignupEvent | null;
+  dismissSignupBanner: () => void;
+  lastOnlinePodium: OnlinePodiumSummary | null;
+  clearOnlinePodium: () => void;
+  serverClockOffsetMs: number;
+  startCoinCheckout: (packId: string) => Promise<{ ok: boolean; url?: string; error?: string }>;
   buyMoneyWithCoins: (packId: string) => Promise<boolean>;
   unlockTrackSkin: (skinId: TrackSkinId) => Promise<boolean>;
   equipTrackSkin: (skinId: TrackSkinId) => Promise<void>;
@@ -815,13 +828,70 @@ interface GameContextValue {
     logoUrl: string;
   }) => Promise<boolean>;
   joinOnlineLeague: (leagueId: string) => Promise<void>;
+  leaveOnlineLeague: (leagueId: string) => Promise<boolean>;
+  deleteOnlineLeague: (leagueId: string) => Promise<boolean>;
   selectActiveLeague: (leagueId: string | null) => Promise<void>;
+  sendLeagueChat: (leagueId: string, text: string) => Promise<boolean>;
+  saveLeagueStrategy: (leagueId: string, strategy: Partial<OnlinePreRaceStrategy>) => Promise<boolean>;
+  runLeaguePractice: (
+    leagueId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ) => Promise<{ ok: boolean; lapTimeSec?: number; bestLapSec?: number; runsUsed?: number; feedback?: string }>;
+  runLeagueQualy: (
+    leagueId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ) => Promise<{ ok: boolean; lapTimeSec?: number; gridPosition?: number }>;
   completeOnlineLeagueRace: (
     leagueId: string,
     p1Pos: number,
     p2Pos: number,
-    raceClassification?: { id: string; name: string; teamName: string; position: number; dnf?: boolean }[]
-  ) => Promise<{ xpEarned: number; newOnlineLevel: number; coinsEarned: number; prizeM: number }>;
+    raceClassification?: {
+      id: string;
+      name: string;
+      teamName: string;
+      teamColor?: string;
+      gapSec?: number;
+      position: number;
+      dnf?: boolean;
+    }[]
+  ) => Promise<{
+    xpEarned: number;
+    newOnlineLevel: number;
+    coinsEarned: number;
+    prizeM: number;
+    podiumSummary?: OnlinePodiumSummary;
+  }>;
+  refreshCommunityRooms: () => Promise<void>;
+  sendCommunityChat: (roomId: string, text: string) => Promise<boolean>;
+  saveCommunityStrategy: (roomId: string, strategy: Partial<OnlinePreRaceStrategy>) => Promise<boolean>;
+  runCommunityPractice: (
+    roomId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ) => Promise<{ ok: boolean; lapTimeSec?: number; bestLapSec?: number; runsUsed?: number; feedback?: string }>;
+  runCommunityQualy: (
+    roomId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ) => Promise<{ ok: boolean; lapTimeSec?: number; gridPosition?: number }>;
+  completeCommunityRace: (
+    roomId: string,
+    p1Pos: number,
+    p2Pos: number,
+    raceClassification?: {
+      id: string;
+      name: string;
+      teamName: string;
+      teamColor?: string;
+      gapSec?: number;
+      position: number;
+      dnf?: boolean;
+    }[]
+  ) => Promise<{
+    xpEarned: number;
+    newOnlineLevel: number;
+    prizeM: number;
+    podiumSummary?: OnlinePodiumSummary;
+  }>;
+  subscribeWsRoom: (roomKey: string) => () => void;
   closeOrClaimRankedCycle: () => Promise<{
     ok: boolean;
     error?: string;
@@ -886,7 +956,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     createFreshOnlineProfile()
   );
   const [onlineLeagues, setOnlineLeagues] = useState<OnlineLeague[]>(INITIAL_PUBLIC_LEAGUES);
+  const [communityRooms, setCommunityRooms] = useState<CommunityRaceRoom[]>([]);
   const [rankedServerPlayers, setRankedServerPlayers] = useState<RankedServerPlayer[]>([]);
+  const [recentSignups, setRecentSignups] = useState<RecentSignupEvent[]>([]);
+  const [latestSignupBanner, setLatestSignupBanner] = useState<RecentSignupEvent | null>(null);
+  const [lastOnlinePodium, setLastOnlinePodium] = useState<OnlinePodiumSummary | null>(null);
+  const [serverClockOffsetMs, setServerClockOffsetMs] = useState<number>(0);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const subscribedRoomsRef = useRef<Set<string>>(new Set(['global']));
 
   const [customizerReturnTarget, setCustomizerReturnTarget] = useState<
     'story_pc' | 'online_mode' | 'main_menu'
@@ -1035,6 +1113,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     onlineLivery: CarLivery;
     leagues: OnlineLeague[];
     rankedPlayers: RankedServerPlayer[];
+    communityRooms?: CommunityRaceRoom[];
+    recentSignups?: RecentSignupEvent[];
   }
 
   const hydrateAuthenticatedSession = (payload: AuthSuccessPayload) => {
@@ -1045,7 +1125,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setOnlineProfile(payload.onlineProfile);
     setOnlineLivery(payload.onlineLivery ?? { ...DEFAULT_ONLINE_LIVERY });
     setOnlineLeagues(payload.leagues?.length ? payload.leagues : INITIAL_PUBLIC_LEAGUES);
+    setCommunityRooms(payload.communityRooms ?? []);
     setRankedServerPlayers(payload.rankedPlayers ?? []);
+    setRecentSignups(payload.recentSignups ?? []);
     setIsAuthenticated(true);
     setView('main_menu');
   };
@@ -1107,12 +1189,18 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }).catch(() => {});
     }
     authTokenRef.current = null;
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
     setAccount(DEFAULT_ACCOUNT);
     setStory(null);
     setOnlineLivery({ ...DEFAULT_ONLINE_LIVERY });
     setOnlineProfile(createFreshOnlineProfile());
     setOnlineLeagues(INITIAL_PUBLIC_LEAGUES);
+    setCommunityRooms([]);
     setRankedServerPlayers([]);
+    setLastOnlinePodium(null);
     setSettingsOpen(false);
     setIsAuthenticated(false);
     setIntroReplayNonce((n) => n + 1);
@@ -3100,6 +3188,208 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
+  useEffect(() => {
+    // Sincronizar reloj del servidor para cuenta atrás exacta (L–V, cierre 5 min y fin de semana)
+    fetch('/api/online/server-clock')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { nowMs?: number } | null) => {
+        if (data && typeof data.nowMs === 'number') {
+          setServerClockOffsetMs(data.nowMs - Date.now());
+        }
+      })
+      .catch(() => {});
+
+    // Cargar últimas cuentas creadas (para mostrar aviso no intrusivo en Home)
+    fetch('/api/recent-signups')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { signups?: RecentSignupEvent[] } | null) => {
+        if (data?.signups?.length) {
+          setRecentSignups(data.signups);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!latestSignupBanner) return;
+    const t = window.setTimeout(() => setLatestSignupBanner(null), 6500);
+    return () => window.clearTimeout(t);
+  }, [latestSignupBanner]);
+
+  // WebSocket en tiempo real (chat, salas comunidad, ligas, monedas Stripe, altas nuevas)
+  useEffect(() => {
+    let closedByCleanup = false;
+    let reconnectTimer: number | null = null;
+
+    const connectWs = () => {
+      if (closedByCleanup) return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (authTokenRef.current) {
+          ws.send(JSON.stringify({ type: 'auth', token: authTokenRef.current }));
+        }
+        subscribedRoomsRef.current.forEach((room) => {
+          ws.send(JSON.stringify({ type: 'subscribe', room }));
+        });
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(String(evt.data)) as Record<string, unknown>;
+          if (msg.type === 'user:registered' && msg.event && typeof msg.event === 'object') {
+            const ev = msg.event as RecentSignupEvent;
+            setRecentSignups((prev) => [ev, ...prev.filter((x) => x.id !== ev.id)].slice(0, 8));
+            setLatestSignupBanner(ev);
+          } else if (msg.type === 'coins:credited' && msg.onlineProfile) {
+            setOnlineProfile(msg.onlineProfile as OnlineProfileState);
+            showToast(`¡Pago confirmado! +${Number(msg.coins ?? 0)} Coins añadidos a tu cuenta.`);
+          } else if (msg.type === 'chat:message' && msg.message) {
+            const chatMsg = msg.message as OnlineChatMessage;
+            if (typeof msg.leagueId === 'string') {
+              const targetId = msg.leagueId;
+              setOnlineLeagues((prev) =>
+                prev.map((lg) => {
+                  if (lg.id !== targetId) return lg;
+                  const prevChat = lg.chatMessages ?? [];
+                  if (prevChat.some((m) => m.id === chatMsg.id)) return lg;
+                  return { ...lg, chatMessages: [...prevChat.slice(-99), chatMsg] };
+                })
+              );
+            } else if (typeof msg.roomId === 'string') {
+              const targetRoom = msg.roomId;
+              setCommunityRooms((prev) =>
+                prev.map((rm) => {
+                  if (rm.id !== targetRoom) return rm;
+                  if (rm.chatMessages.some((m) => m.id === chatMsg.id)) return rm;
+                  return { ...rm, chatMessages: [...rm.chatMessages.slice(-79), chatMsg] };
+                })
+              );
+            }
+          } else if (
+            (msg.type === 'leagues:refresh' || msg.type === 'league:updated' || msg.type === 'league:deleted') &&
+            authTokenRef.current
+          ) {
+            void apiRequest<{ leagues: OnlineLeague[] }>('/api/online/leagues').then((r) => {
+              if (r.ok) setOnlineLeagues(r.data.leagues);
+            });
+            if (msg.type === 'league:deleted' && typeof msg.leagueId === 'string') {
+              const deletedId = msg.leagueId;
+              setOnlineProfile((prev) => {
+                if (!prev.joinedLeagueIds.includes(deletedId) && prev.activeLeagueId !== deletedId) {
+                  return prev;
+                }
+                const nextJoined = prev.joinedLeagueIds.filter((id) => id !== deletedId);
+                return {
+                  ...prev,
+                  joinedLeagueIds: nextJoined,
+                  activeLeagueId: prev.activeLeagueId === deletedId ? nextJoined[0] ?? null : prev.activeLeagueId,
+                };
+              });
+            }
+          } else if (msg.type === 'community:updated' && authTokenRef.current) {
+            void apiRequest<{ rooms: CommunityRaceRoom[] }>('/api/online/community').then((r) => {
+              if (r.ok) setCommunityRooms(r.data.rooms);
+            });
+          }
+        } catch {
+          // ignore malformed WS frames
+        }
+      };
+
+      ws.onclose = () => {
+        if (!closedByCleanup) {
+          reconnectTimer = window.setTimeout(connectWs, 3500);
+        }
+      };
+    };
+
+    connectWs();
+    return () => {
+      closedByCleanup = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [isAuthenticated]);
+
+  const subscribeWsRoom = (roomKey: string) => {
+    subscribedRoomsRef.current.add(roomKey);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'subscribe', room: roomKey }));
+    }
+    return () => {
+      subscribedRoomsRef.current.delete(roomKey);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'unsubscribe', room: roomKey }));
+      }
+    };
+  };
+
+  const pendingStripeSessionRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const status = params.get('checkout');
+      const sid = params.get('session_id');
+      if (status === 'success' && sid && /^cs_(test|live)_[a-zA-Z0-9_]+$/.test(sid)) {
+        pendingStripeSessionRef.current = sid;
+        showToast('Pago completado en Stripe. Inicia sesión para ver tus Coins acreditados.');
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (status === 'cancelled') {
+        showToast('Compra cancelada en Stripe. No se ha realizado ningún cargo.');
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || !pendingStripeSessionRef.current) return;
+    const sid = pendingStripeSessionRef.current;
+    pendingStripeSessionRef.current = null;
+    void apiRequest<{
+      credited: boolean;
+      coins: number;
+      onlineProfile: OnlineProfileState;
+    }>('/api/online/store/verify-session', {
+      method: 'POST',
+      body: { sessionId: sid },
+    }).then((res) => {
+      if (res.ok) {
+        setOnlineProfile(res.data.onlineProfile);
+        if (res.data.credited) {
+          showToast(`¡Pago confirmado! +${res.data.coins} Coins añadidos a tu cuenta.`);
+        } else {
+          showToast(`Compra verificada (+${res.data.coins} Coins ya acreditados en tu saldo).`);
+        }
+      }
+    });
+  }, [isAuthenticated]);
+
+  const startCoinCheckout = async (
+    packId: string
+  ): Promise<{ ok: boolean; url?: string; error?: string }> => {
+    const res = await apiRequest<{ configured?: boolean; url?: string; error?: string }>(
+      '/api/online/store/checkout',
+      {
+        method: 'POST',
+        body: { packId },
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return { ok: false, error: res.error };
+    }
+    return { ok: true, url: res.data.url };
+  };
+
   const joinOnlineLeague = async (leagueId: string) => {
     const res = await apiRequest<{
       onlineProfile: OnlineProfileState;
@@ -3119,6 +3409,41 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const leaveOnlineLeague = async (leagueId: string): Promise<boolean> => {
+    const res = await apiRequest<{
+      onlineProfile: OnlineProfileState;
+      leagues: OnlineLeague[];
+    }>(`/api/online/leagues/${encodeURIComponent(leagueId)}/leave`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return false;
+    }
+    setOnlineProfile(res.data.onlineProfile);
+    setOnlineLeagues(res.data.leagues);
+    showToast('Has salido de la liga correctamente.');
+    return true;
+  };
+
+  const deleteOnlineLeague = async (leagueId: string): Promise<boolean> => {
+    const res = await apiRequest<{
+      onlineProfile: OnlineProfileState;
+      leagues: OnlineLeague[];
+      deletedLeagueId: string;
+    }>(`/api/online/leagues/${encodeURIComponent(leagueId)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return false;
+    }
+    setOnlineProfile(res.data.onlineProfile);
+    setOnlineLeagues(res.data.leagues);
+    showToast('Liga eliminada de forma permanente de la base de datos.');
+    return true;
+  };
+
   const selectActiveLeague = async (leagueId: string | null) => {
     const res = await apiRequest<{ onlineProfile: OnlineProfileState }>(
       '/api/online/leagues/select',
@@ -3134,6 +3459,102 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setOnlineProfile(res.data.onlineProfile);
   };
 
+  const sendLeagueChat = async (leagueId: string, text: string): Promise<boolean> => {
+    const res = await apiRequest<{ message: OnlineChatMessage; league: OnlineLeague }>(
+      `/api/online/leagues/${encodeURIComponent(leagueId)}/chat`,
+      {
+        method: 'POST',
+        body: { text },
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return false;
+    }
+    setOnlineLeagues((prev) =>
+      prev.map((lg) => (lg.id === leagueId ? res.data.league : lg))
+    );
+    return true;
+  };
+
+  const saveLeagueStrategy = async (
+    leagueId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ): Promise<boolean> => {
+    const res = await apiRequest<{ strategy: OnlinePreRaceStrategy; leagues: OnlineLeague[] }>(
+      `/api/online/leagues/${encodeURIComponent(leagueId)}/strategy`,
+      {
+        method: 'POST',
+        body: strategy,
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return false;
+    }
+    setOnlineLeagues(res.data.leagues);
+    showToast('Setup y estrategia guardados para la carrera.');
+    return true;
+  };
+
+  const runLeaguePractice = async (
+    leagueId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ): Promise<{
+    ok: boolean;
+    lapTimeSec?: number;
+    bestLapSec?: number;
+    runsUsed?: number;
+    feedback?: string;
+  }> => {
+    const res = await apiRequest<{
+      lapTimeSec: number;
+      bestLapSec: number;
+      runsUsed: number;
+      feedback: string;
+      leagues: OnlineLeague[];
+    }>(`/api/online/leagues/${encodeURIComponent(leagueId)}/practice`, {
+      method: 'POST',
+      body: strategy,
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return { ok: false };
+    }
+    setOnlineLeagues(res.data.leagues);
+    showToast(
+      `Práctica ${res.data.runsUsed}/3 · Vuelta: ${res.data.lapTimeSec.toFixed(3)}s`
+    );
+    return { ok: true, ...res.data };
+  };
+
+  const runLeagueQualy = async (
+    leagueId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ): Promise<{ ok: boolean; lapTimeSec?: number; gridPosition?: number }> => {
+    const res = await apiRequest<{
+      lapTimeSec: number;
+      gridPosition: number;
+      leagues: OnlineLeague[];
+    }>(`/api/online/leagues/${encodeURIComponent(leagueId)}/qualy`, {
+      method: 'POST',
+      body: strategy,
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return { ok: false };
+    }
+    setOnlineLeagues(res.data.leagues);
+    showToast(
+      `Clasificación (1 vuelta): P${res.data.gridPosition} en parrilla (${res.data.lapTimeSec.toFixed(3)}s).`
+    );
+    return {
+      ok: true,
+      lapTimeSec: res.data.lapTimeSec,
+      gridPosition: res.data.gridPosition,
+    };
+  };
+
   const completeOnlineLeagueRace = async (
     leagueId: string,
     p1Pos: number,
@@ -3142,6 +3563,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       id: string;
       name: string;
       teamName: string;
+      teamColor?: string;
+      gapSec?: number;
       position: number;
       dnf?: boolean;
     }[]
@@ -3152,6 +3575,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       leagues: OnlineLeague[];
       rankedPlayers: RankedServerPlayer[];
       reward: { xpEarned: number; newOnlineLevel: number; coinsEarned: number; prizeM: number };
+      podiumSummary?: OnlinePodiumSummary;
     }>(`/api/online/leagues/${encodeURIComponent(leagueId)}/race`, {
       method: 'POST',
       body: { p1Pos, p2Pos, raceClassification },
@@ -3171,12 +3595,147 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setOnlineProfile(res.data.onlineProfile);
     setOnlineLeagues(res.data.leagues);
     setRankedServerPlayers(res.data.rankedPlayers);
+    if (res.data.podiumSummary) {
+      setLastOnlinePodium(res.data.podiumSummary);
+    }
 
     const { xpEarned, coinsEarned, prizeM } = res.data.reward;
     showToast(
       `Carrera de Liga cerrada (P${p1Pos} / P${p2Pos}): +${xpEarned} XP Online, +€${prizeM}M${coinsEarned > 0 ? ` y +${coinsEarned} Coins` : ''}.`
     );
-    return res.data.reward;
+    return { ...res.data.reward, podiumSummary: res.data.podiumSummary };
+  };
+
+  const refreshCommunityRooms = async () => {
+    const res = await apiRequest<{ rooms: CommunityRaceRoom[] }>('/api/online/community');
+    if (res.ok) setCommunityRooms(res.data.rooms);
+  };
+
+  const sendCommunityChat = async (roomId: string, text: string): Promise<boolean> => {
+    const res = await apiRequest<{ message: OnlineChatMessage; room: CommunityRaceRoom }>(
+      `/api/online/community/${encodeURIComponent(roomId)}/chat`,
+      {
+        method: 'POST',
+        body: { text },
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return false;
+    }
+    setCommunityRooms((prev) => prev.map((rm) => (rm.id === roomId ? res.data.room : rm)));
+    return true;
+  };
+
+  const saveCommunityStrategy = async (
+    roomId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ): Promise<boolean> => {
+    const res = await apiRequest<{ strategy: OnlinePreRaceStrategy; room: CommunityRaceRoom }>(
+      `/api/online/community/${encodeURIComponent(roomId)}/strategy`,
+      {
+        method: 'POST',
+        body: strategy,
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return false;
+    }
+    setCommunityRooms((prev) => prev.map((rm) => (rm.id === roomId ? res.data.room : rm)));
+    showToast('Estrategia guardada en la sala comunitaria.');
+    return true;
+  };
+
+  const runCommunityPractice = async (
+    roomId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ) => {
+    const res = await apiRequest<{
+      lapTimeSec: number;
+      bestLapSec: number;
+      runsUsed: number;
+      feedback: string;
+      room: CommunityRaceRoom;
+    }>(`/api/online/community/${encodeURIComponent(roomId)}/practice`, {
+      method: 'POST',
+      body: strategy,
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return { ok: false };
+    }
+    setCommunityRooms((prev) => prev.map((rm) => (rm.id === roomId ? res.data.room : rm)));
+    showToast(`Práctica ${res.data.runsUsed}/3 · Vuelta: ${res.data.lapTimeSec.toFixed(3)}s`);
+    return { ok: true, ...res.data };
+  };
+
+  const runCommunityQualy = async (
+    roomId: string,
+    strategy: Partial<OnlinePreRaceStrategy>
+  ) => {
+    const res = await apiRequest<{
+      lapTimeSec: number;
+      gridPosition: number;
+      room: CommunityRaceRoom;
+    }>(`/api/online/community/${encodeURIComponent(roomId)}/qualy`, {
+      method: 'POST',
+      body: strategy,
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return { ok: false };
+    }
+    setCommunityRooms((prev) => prev.map((rm) => (rm.id === roomId ? res.data.room : rm)));
+    showToast(
+      `Clasificación Comunidad (1 vuelta): P${res.data.gridPosition} (${res.data.lapTimeSec.toFixed(3)}s).`
+    );
+    return {
+      ok: true,
+      lapTimeSec: res.data.lapTimeSec,
+      gridPosition: res.data.gridPosition,
+    };
+  };
+
+  const completeCommunityRace = async (
+    roomId: string,
+    p1Pos: number,
+    p2Pos: number,
+    raceClassification?: {
+      id: string;
+      name: string;
+      teamName: string;
+      teamColor?: string;
+      gapSec?: number;
+      position: number;
+      dnf?: boolean;
+    }[]
+  ) => {
+    const res = await apiRequest<{
+      account: AccountState;
+      onlineProfile: OnlineProfileState;
+      rooms: CommunityRaceRoom[];
+      reward: { xpEarned: number; newOnlineLevel: number; prizeM: number };
+      podiumSummary?: OnlinePodiumSummary;
+    }>(`/api/online/community/${encodeURIComponent(roomId)}/race`, {
+      method: 'POST',
+      body: { p1Pos, p2Pos, raceClassification },
+    });
+    if (!res.ok) {
+      showToast(res.error);
+      return { xpEarned: 0, newOnlineLevel: onlineProfile.onlineLevel, prizeM: 0 };
+    }
+    skipNextSyncRef.current = true;
+    setAccount(res.data.account);
+    setOnlineProfile(res.data.onlineProfile);
+    setCommunityRooms(res.data.rooms);
+    if (res.data.podiumSummary) {
+      setLastOnlinePodium(res.data.podiumSummary);
+    }
+    showToast(
+      `Carrera Comunidad finalizada (P${Math.min(p1Pos, p2Pos)}): +${res.data.reward.xpEarned} XP Online y +€${res.data.reward.prizeM}M.`
+    );
+    return { ...res.data.reward, podiumSummary: res.data.podiumSummary };
   };
 
   const closeOrClaimRankedCycle = async () => {
@@ -3270,7 +3829,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         resolveSeasonEnd,
         onlineProfile,
         onlineLeagues,
+        communityRooms,
         rankedServerPlayers,
+        recentSignups,
+        latestSignupBanner,
+        dismissSignupBanner: () => setLatestSignupBanner(null),
+        lastOnlinePodium,
+        clearOnlinePodium: () => setLastOnlinePodium(null),
+        serverClockOffsetMs,
+        startCoinCheckout,
         buyMoneyWithCoins,
         unlockTrackSkin,
         equipTrackSkin,
@@ -3281,8 +3848,21 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         sellOnlineDriver,
         createOnlineLeague,
         joinOnlineLeague,
+        leaveOnlineLeague,
+        deleteOnlineLeague,
         selectActiveLeague,
+        sendLeagueChat,
+        saveLeagueStrategy,
+        runLeaguePractice,
+        runLeagueQualy,
         completeOnlineLeagueRace,
+        refreshCommunityRooms,
+        sendCommunityChat,
+        saveCommunityStrategy,
+        runCommunityPractice,
+        runCommunityQualy,
+        completeCommunityRace,
+        subscribeWsRoom,
         closeOrClaimRankedCycle,
       }}
     >

@@ -29,7 +29,9 @@ import {
   DifficultyId,
   DisciplineId,
   HiredDriver,
+  OnlineChatMessage,
   OnlineLeagueMember,
+  OnlinePreRaceStrategy,
   StoryState,
   TrackSkinId,
   TyreCompoundId,
@@ -70,6 +72,14 @@ export interface OnlineRaceOverride {
   };
   leagueMembers?: OnlineLeagueMember[];
   totalLapsOverride?: number;
+  gridPosition?: number;
+  preRaceStrategy?: OnlinePreRaceStrategy;
+  chat?: {
+    messages: OnlineChatMessage[];
+    onSend: (text: string) => Promise<boolean>;
+    title?: string;
+  };
+  isCommunity?: boolean;
 }
 
 interface GTCrewMember {
@@ -176,7 +186,9 @@ function buildInitialGrid(
   const classSize = isMulti ? 20 : isGT ? 19 : 20;
 
   const p1ClassGrid = onlineConfig
-    ? Math.max(2, Math.min(14, 10 - Math.floor(onlineConfig.hqStats.engineLvl / 3)))
+    ? onlineConfig.gridPosition
+      ? Math.max(1, Math.min(20, onlineConfig.gridPosition))
+      : Math.max(2, Math.min(14, 10 - Math.floor(onlineConfig.hqStats.engineLvl / 3)))
     : Math.max(1, Math.min(classSize, story?.weekend.gridPosition ?? 9));
   const p1Grid = isMulti && playerClass === 'GT' ? 20 + p1ClassGrid : p1ClassGrid;
   const rawP2Grid = onlineConfig
@@ -302,9 +314,15 @@ function buildInitialGrid(
     driverDriveTimeSec: { 1: 0, 2: 0, 3: 0 },
     driverSwapRequested: false,
     driverSwapTargetSlot: 2,
-    fuelLiters: isGT ? 75 : 100,
+    fuelLiters: onlineConfig?.preRaceStrategy
+      ? onlineConfig.preRaceStrategy.startFuelLiters
+      : isGT
+        ? 75
+        : onlineConfig
+          ? 75
+          : 100,
     maxFuelLiters: 100,
-    refuelTargetLiters: 100,
+    refuelTargetLiters: onlineConfig?.preRaceStrategy?.refuelTargetLiters ?? 100,
     fuelAddPct: 100,
     dnf: false,
     fullName: p1Name,
@@ -320,8 +338,20 @@ function buildInitialGrid(
     defense: story?.drivers[0]?.defense ?? 74,
     totalDist: 1.0 - (p1Grid - 1) * 0.0072,
     lateralOffset: p1Grid % 2 === 1 ? -1.4 : 1.4,
-    compound: isGTDiv1 ? 'H' : isEndurance ? 'M' : 'S',
-    nextCompound: isGTDiv1 ? 'H' : isEndurance ? 'H' : 'M',
+    compound: onlineConfig?.preRaceStrategy
+      ? onlineConfig.preRaceStrategy.startCompound
+      : isGTDiv1
+        ? 'H'
+        : isEndurance
+          ? 'M'
+          : 'S',
+    nextCompound: onlineConfig?.preRaceStrategy
+      ? onlineConfig.preRaceStrategy.nextCompound
+      : isGTDiv1
+        ? 'H'
+        : isEndurance
+          ? 'H'
+          : 'M',
     tyreWear: 100,
     condition: 98,
     fuelPct: 100,
@@ -358,9 +388,13 @@ function buildInitialGrid(
     vehicleDiscipline: discipline,
     vehicleTierIndex: effectiveTier,
     isSharedGTCar: false,
-    fuelLiters: 100,
+    fuelLiters: onlineConfig?.preRaceStrategy
+      ? onlineConfig.preRaceStrategy.startFuelLiters
+      : onlineConfig
+        ? 75
+        : 100,
     maxFuelLiters: 100,
-    refuelTargetLiters: 100,
+    refuelTargetLiters: onlineConfig?.preRaceStrategy?.refuelTargetLiters ?? 100,
     dnf: false,
     fullName: p2Name,
     shortName: getSurname(p2Name),
@@ -375,8 +409,8 @@ function buildInitialGrid(
     defense: story?.drivers[1]?.defense ?? 72,
     totalDist: 1.0 - (p2Grid - 1) * 0.0072,
     lateralOffset: p2Grid % 2 === 1 ? -1.4 : 1.4,
-    compound: 'M',
-    nextCompound: 'H',
+    compound: onlineConfig?.preRaceStrategy?.startCompound ?? 'M',
+    nextCompound: onlineConfig?.preRaceStrategy?.nextCompound ?? 'H',
     tyreWear: 100,
     condition: 98,
     fuelPct: 100,
@@ -712,9 +746,11 @@ export function LiveRaceView({
     };
   const activeTrackSkin: TrackSkinId = onlineRaceConfig?.trackSkin ?? 'default';
 
+  const isOnlineRace = Boolean(onlineRaceConfig);
   const isGT = activeDiscipline === 'gt';
   const isEndurance = activeDiscipline === 'resistencia';
   const isSharedCar = isSharedCarDiscipline(activeDiscipline);
+  const hasFuelLitersSystem = !isEndurance && (isGT || isOnlineRace);
   const gtTierIndex = onlineRaceConfig ? 2 : story?.seriesTierIndex ?? 0;
   const isGTDiv1 = isGT && gtTierIndex === 0;
   const isMulti = !onlineRaceConfig && isMulticlassRace(activeDiscipline, gtTierIndex);
@@ -753,19 +789,29 @@ export function LiveRaceView({
       gtTierIndex
     )
   );
-  const [startPhase, setStartPhase] = useState<'strategy' | 'lights' | 'go' | 'racing'>('strategy');
+  const [startPhase, setStartPhase] = useState<'strategy' | 'lights' | 'go' | 'racing'>(() =>
+    onlineRaceConfig?.preRaceStrategy ? 'lights' : 'strategy'
+  );
   const [preRaceTab, setPreRaceTab] = useState<'strategy' | 'grid'>('strategy');
   const [startComp1, setStartComp1] = useState<TyreCompoundId | null>(() =>
-    isGTDiv1 ? 'H' : null
+    onlineRaceConfig?.preRaceStrategy?.startCompound ?? (isGTDiv1 ? 'H' : null)
   );
-  const [startComp2, setStartComp2] = useState<TyreCompoundId | null>(null);
+  const [startComp2, setStartComp2] = useState<TyreCompoundId | null>(() =>
+    onlineRaceConfig?.preRaceStrategy?.startCompound ?? null
+  );
   const [nextTargetComp1, setNextTargetComp1] = useState<TyreCompoundId>(() =>
-    isGTDiv1 ? 'H' : 'M'
+    onlineRaceConfig?.preRaceStrategy?.nextCompound ?? (isGTDiv1 ? 'H' : 'M')
   );
-  const [nextTargetComp2, setNextTargetComp2] = useState<TyreCompoundId>('H');
+  const [nextTargetComp2, setNextTargetComp2] = useState<TyreCompoundId>(() =>
+    onlineRaceConfig?.preRaceStrategy?.nextCompound ?? 'H'
+  );
   const [gtStartDriverSlot, setGtStartDriverSlot] = useState<1 | 2 | 3>(1);
-  const [gtStartFuelLiters, setGtStartFuelLiters] = useState<number>(75);
-  const [gtRefuelLiters, setGtRefuelLiters] = useState<number>(100);
+  const [gtStartFuelLiters, setGtStartFuelLiters] = useState<number>(
+    onlineRaceConfig?.preRaceStrategy?.startFuelLiters ?? 75
+  );
+  const [gtRefuelLiters, setGtRefuelLiters] = useState<number>(
+    onlineRaceConfig?.preRaceStrategy?.refuelTargetLiters ?? 100
+  );
   const [enduranceStartFuelPct, setEnduranceStartFuelPct] = useState<20 | 40 | 60 | 80 | 100>(100);
   const [enduranceRefuelPct, setEnduranceRefuelPct] = useState<EnduranceFuelOption>(100);
   const [litLights, setLitLights] = useState<number>(0);
@@ -778,6 +824,9 @@ export function LiveRaceView({
   const [showMobileTower, setShowMobileTower] = useState(false);
   const [towerClassFilter, setTowerClassFilter] = useState<'all' | 'HYP' | 'GT'>('all');
   const [raceRemainingSec, setRaceRemainingSec] = useState<number>(enduranceDurationSec);
+  const [liveChatOpen, setLiveChatOpen] = useState<boolean>(true);
+  const [liveChatDraft, setLiveChatDraft] = useState<string>('');
+  const [liveChatSending, setLiveChatSending] = useState<boolean>(false);
 
   const rainStartLap = useMemo(() => {
     const rainProne = [
@@ -1185,7 +1234,7 @@ export function LiveRaceView({
               isEndurance &&
               car.fuelPct < 22 &&
               (timeLeftSec > 28 || car.fuelPct < 8);
-            const needGTFuel = !isEndurance && carIsGTType && car.fuelLiters < 19 && lapsLeft >= 1.5;
+            const needGTFuel = hasFuelLitersSystem && car.fuelLiters < 19 && lapsLeft >= 1.5;
             const needCrewHealthSwap =
               (carIsGTType || isEndurance) && aiActiveHealth < 28 && timeLeftSec > 38;
             const undercutUpper = car.compound === 'H' ? 56 : 43;
@@ -1231,7 +1280,7 @@ export function LiveRaceView({
                   car.driverSwapTargetSlot = healthiest?.slot;
                 }
               }
-              if (carIsGTType && !isEndurance) {
+              if (hasFuelLitersSystem) {
                 car.refuelTargetLiters = Math.min(
                   100,
                   Math.max(55, Math.ceil((lapsLeft + 1.5) * gtFuelBurnPerLapBase))
@@ -1358,7 +1407,7 @@ export function LiveRaceView({
             } else if (activeHealth < 60) {
               crewHealthPenalty = -0.018 * ((60 - activeHealth) / 30);
             }
-            if (carIsGTType && !isEndurance) {
+            if (hasFuelLitersSystem) {
               gtFuelWeightMod = (55 - car.fuelLiters) * 0.00018;
             }
           }
@@ -1551,7 +1600,7 @@ export function LiveRaceView({
                   car.fuelPct = 100;
                 }
 
-                if (isGT && !isEndurance) {
+                if (hasFuelLitersSystem && car.refuelTargetLiters > 0) {
                   car.fuelLiters = Math.min(
                     car.maxFuelLiters,
                     Math.max(car.fuelLiters, car.refuelTargetLiters)
@@ -1655,8 +1704,8 @@ export function LiveRaceView({
             }
           }
 
-          // GT: Consumo de combustible en litros y retiro si llega a 0.0 L
-          if (isGT) {
+          // GT y Online (Monoplazas/GT): Consumo de combustible en litros y retiro si llega a 0.0 L
+          if (hasFuelLitersSystem) {
             const fuelMult =
               car.paceMode === 'empujar' ? 1.16 : car.paceMode === 'conservar' ? 0.82 : 1.0;
             const minFuel = chequeredFlagRef.current ? 0.5 : 0;
@@ -1850,6 +1899,7 @@ export function LiveRaceView({
     isGTDiv1,
     isEndurance,
     isMulti,
+    hasFuelLitersSystem,
     enduranceDurationSec,
     gtFuelBurnPerLapBase,
     gtHealthLossPerLapBase,
@@ -2672,6 +2722,50 @@ export function LiveRaceView({
               />
             </div>
           </div>
+        ) : hasFuelLitersSystem ? (
+          <div className="bg-[#090d18] border border-outline-variant/35 p-2 space-y-1.5">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-label-caps text-on-surface-variant">COMBUSTIBLE</span>
+              <span
+                className={`font-data-mono font-bold tabular-nums ${
+                  car.fuelLiters < 18 ? 'text-red-400' : 'text-amber-300'
+                }`}
+              >
+                {car.fuelLiters.toFixed(1)} L / 100 L
+              </span>
+            </div>
+            <div className="h-1.5 bg-white/10">
+              <div
+                className={`h-full transition-all ${
+                  car.fuelLiters < 18 ? 'bg-red-500' : 'bg-amber-400'
+                }`}
+                style={{ width: `${Math.min(100, car.fuelLiters)}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-1 pt-0.5">
+              <span className="font-label-caps text-[8px] text-on-surface-variant">
+                REPOSTAR BOX
+              </span>
+              <div className="flex gap-1">
+                {[0, 50, 75, 100].map((liters) => (
+                  <button
+                    key={liters}
+                    type="button"
+                    onClick={() =>
+                      updatePlayerCar(slot, (c) => ({ ...c, refuelTargetLiters: liters }))
+                    }
+                    className={`px-1.5 py-0.5 min-h-[24px] font-data-mono text-[9px] font-bold border cursor-pointer ${
+                      car.refuelTargetLiters === liters
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-white/5 text-on-surface-variant border-outline-variant/40 hover:text-white'
+                    }`}
+                  >
+                    {liters === 0 ? 'NO' : `${liters}L`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         ) : (
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[10px]">
@@ -2909,7 +3003,11 @@ export function LiveRaceView({
                     ? 'SIN STOCK'
                     : isEndurance
                       ? 'BOX + REPOSTAR'
-                      : 'BOXES'}
+                      : hasFuelLitersSystem
+                        ? car.refuelTargetLiters > 0
+                          ? `BOX +${car.refuelTargetLiters}L`
+                          : 'BOX (SIN FUEL)'
+                        : 'BOXES'}
           </button>
         </div>
       </div>
@@ -3769,168 +3867,252 @@ export function LiveRaceView({
         )}
       </div>
 
-      {showTower && (
-        <aside
-          className={`absolute top-3 left-3 z-20 w-[244px] sm:w-[260px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col max-h-[calc(100%-82px)] transition-opacity duration-700 ${
-            raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
-          }`}
-        >
-          <div className="grid grid-cols-2 border-b border-outline-variant/40 text-center bg-[#141b2d]">
-            <div className="py-2 px-2 border-r border-outline-variant/30">
-              <span className="font-headline-md text-[11px] text-white block">
-                {isEndurance ? 'RESISTENCIA' : isGT ? 'GT · BoP' : 'CARRERA'}
-              </span>
-              <span className="font-data-mono text-[10px] text-primary-fixed-dim tabular-nums">
-                {isEndurance
-                  ? `${formatCountdownSec(raceRemainingSec)} · V${leaderLap}`
-                  : `Vuelta ${leaderLap}/${totalSimLaps}`}
-              </span>
+      {/* Columna Superior Izquierda: Chat En Vivo Online + Torre de Tiempos */}
+      <div
+        className={`md:absolute md:top-3 md:left-3 z-20 flex flex-col gap-2 md:max-h-[calc(100%-82px)] transition-opacity duration-700 ${
+          raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
+        {onlineRaceConfig?.chat && (
+          <section className="w-full md:w-[274px] bg-[#0b101d]/94 border border-primary-fixed-dim/55 shadow-2xl flex flex-col shrink-0">
+            <div className="px-2.5 py-1.5 bg-[#12192b] border-b border-white/10 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="material-symbols-outlined text-sm text-primary-fixed-dim">forum</span>
+                <span className="font-label-caps text-[9px] text-primary-fixed-dim truncate">
+                  {onlineRaceConfig.chat.title ?? 'CHAT EN VIVO'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLiveChatOpen((v) => !v)}
+                className="font-data-mono text-[9px] text-on-surface-variant hover:text-white cursor-pointer px-1"
+              >
+                {liveChatOpen ? 'MINIMIZAR' : 'ABRIR'}
+              </button>
             </div>
-            <div className="py-2 px-2">
-              <span className="font-headline-md text-[11px] text-white block">
-                {onlineRaceConfig ? 'LIGA ONLINE' : isMulti ? 'MULTICLASE' : 'PUNTOS'}
-              </span>
-              <span className="font-data-mono text-[10px] text-on-surface-variant">
-                {isEndurance ? enduranceTimeLabel : isMulti ? 'HYP + GT (40)' : 'Top 10'}
-              </span>
-            </div>
-          </div>
-
-          {isMulti && (
-            <div className="grid grid-cols-3 border-b border-outline-variant/35 bg-[#0a0f1d]">
-              {(
-                [
-                  { id: 'all', label: `TODOS (${cars.length})` },
-                  { id: 'HYP', label: 'HYP (20)' },
-                  { id: 'GT', label: 'GT (20)' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setTowerClassFilter(tab.id)}
-                  className={`py-1.5 font-label-caps text-[9px] cursor-pointer transition-colors ${
-                    towerClassFilter === tab.id
-                      ? 'bg-primary-fixed-dim/20 text-primary-fixed-dim border-b-2 border-primary-fixed-dim'
-                      : 'text-on-surface-variant hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="overflow-y-auto custom-scrollbar divide-y divide-white/[0.05]">
-            {visibleTowerCars.map((c, idx) => {
-              const displayPos =
-                isMulti && towerClassFilter !== 'all' ? idx + 1 : c.position;
-              const delta = c.startGrid - c.position;
-              const isPlayer = Boolean(c.driverIndex);
-              const comp = TYRE_COMPOUND_META[c.compound];
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    if (c.driverIndex) {
-                      setFocusDriver(c.driverIndex);
-                      setCamMode('satelite');
+            {liveChatOpen && (
+              <>
+                <div className="h-28 overflow-y-auto custom-scrollbar p-2 space-y-1.5 text-[11px]">
+                  {onlineRaceConfig.chat.messages.length === 0 ? (
+                    <p className="text-[10px] text-on-surface-variant">
+                      Sin mensajes todavía. Saluda al resto de escuderías.
+                    </p>
+                  ) : (
+                    onlineRaceConfig.chat.messages.slice(-25).map((m) => (
+                      <div key={m.id} className="leading-snug">
+                        <span
+                          className={`font-bold mr-1 ${
+                            m.isSystem ? 'text-amber-300' : 'text-primary-fixed-dim'
+                          }`}
+                        >
+                          {m.isSystem ? 'FIA' : m.username}:
+                        </span>
+                        <span className="text-white/90 break-words">{m.text}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const clean = liveChatDraft.trim();
+                    if (!clean || liveChatSending || !onlineRaceConfig.chat) return;
+                    setLiveChatSending(true);
+                    try {
+                      const ok = await onlineRaceConfig.chat.onSend(clean);
+                      if (ok) setLiveChatDraft('');
+                    } finally {
+                      setLiveChatSending(false);
                     }
                   }}
-                  className={`w-full px-2 py-1 flex items-center gap-1.5 text-left text-[11px] tabular-nums transition-colors ${
-                    isPlayer
-                      ? 'bg-white/[0.15] hover:bg-white/[0.22] cursor-pointer'
-                      : 'hover:bg-white/[0.04]'
-                  } ${displayPos === 10 ? 'border-b border-emerald-400/50' : ''}`}
+                  className="flex border-t border-white/10 bg-[#080c17]"
                 >
-                  <span className="w-4 text-right font-data-mono text-[10px] text-on-surface-variant shrink-0">
-                    {displayPos}
-                  </span>
-                  <span
-                    className="w-1 h-3.5 shrink-0"
-                    style={{
-                      backgroundColor:
-                        c.driverIndex === 1
-                          ? '#00f7ff'
-                          : c.driverIndex === 2
-                            ? '#facc15'
-                            : c.teamColor,
-                    }}
+                  <input
+                    type="text"
+                    value={liveChatDraft}
+                    onChange={(e) => setLiveChatDraft(e.target.value)}
+                    maxLength={240}
+                    placeholder="Habla en carrera..."
+                    className="flex-1 bg-transparent px-2.5 py-1.5 text-[11px] text-white outline-none placeholder:text-white/35"
                   />
-                  {isMulti && c.carClass && (
+                  <button
+                    type="submit"
+                    disabled={liveChatSending || !liveChatDraft.trim()}
+                    className="px-2.5 py-1.5 bg-primary-fixed-dim text-on-primary font-label-caps text-[9px] disabled:opacity-40 cursor-pointer"
+                  >
+                    ENV
+                  </button>
+                </form>
+              </>
+            )}
+          </section>
+        )}
+
+        {showTower && (
+          <aside className="w-[244px] sm:w-[260px] bg-[#0e1320]/92 border border-outline-variant/45 shadow-2xl hidden md:flex flex-col min-h-0 flex-1 overflow-hidden">
+            <div className="grid grid-cols-2 border-b border-outline-variant/40 text-center bg-[#141b2d]">
+              <div className="py-2 px-2 border-r border-outline-variant/30">
+                <span className="font-headline-md text-[11px] text-white block">
+                  {isEndurance ? 'RESISTENCIA' : isGT ? 'GT · BoP' : 'CARRERA'}
+                </span>
+                <span className="font-data-mono text-[10px] text-primary-fixed-dim tabular-nums">
+                  {isEndurance
+                    ? `${formatCountdownSec(raceRemainingSec)} · V${leaderLap}`
+                    : `Vuelta ${leaderLap}/${totalSimLaps}`}
+                </span>
+              </div>
+              <div className="py-2 px-2">
+                <span className="font-headline-md text-[11px] text-white block">
+                  {onlineRaceConfig
+                    ? onlineRaceConfig.isCommunity
+                      ? 'COMUNIDAD'
+                      : 'LIGA ONLINE'
+                    : isMulti
+                      ? 'MULTICLASE'
+                      : 'PUNTOS'}
+                </span>
+                <span className="font-data-mono text-[10px] text-on-surface-variant">
+                  {isEndurance ? enduranceTimeLabel : isMulti ? 'HYP + GT (40)' : 'Top 10'}
+                </span>
+              </div>
+            </div>
+
+            {isMulti && (
+              <div className="grid grid-cols-3 border-b border-outline-variant/35 bg-[#0a0f1d]">
+                {(
+                  [
+                    { id: 'all', label: `TODOS (${cars.length})` },
+                    { id: 'HYP', label: 'HYP (20)' },
+                    { id: 'GT', label: 'GT (20)' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTowerClassFilter(tab.id)}
+                    className={`py-1.5 font-label-caps text-[9px] cursor-pointer transition-colors ${
+                      towerClassFilter === tab.id
+                        ? 'bg-primary-fixed-dim/20 text-primary-fixed-dim border-b-2 border-primary-fixed-dim'
+                        : 'text-on-surface-variant hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="overflow-y-auto custom-scrollbar divide-y divide-white/[0.05]">
+              {visibleTowerCars.map((c, idx) => {
+                const displayPos =
+                  isMulti && towerClassFilter !== 'all' ? idx + 1 : c.position;
+                const delta = c.startGrid - c.position;
+                const isPlayer = Boolean(c.driverIndex);
+                const comp = TYRE_COMPOUND_META[c.compound];
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      if (c.driverIndex) {
+                        setFocusDriver(c.driverIndex);
+                        setCamMode('satelite');
+                      }
+                    }}
+                    className={`w-full px-2 py-1 flex items-center gap-1.5 text-left text-[11px] tabular-nums transition-colors ${
+                      isPlayer
+                        ? 'bg-white/[0.15] hover:bg-white/[0.22] cursor-pointer'
+                        : 'hover:bg-white/[0.04]'
+                    } ${displayPos === 10 ? 'border-b border-emerald-400/50' : ''}`}
+                  >
+                    <span className="w-4 text-right font-data-mono text-[10px] text-on-surface-variant shrink-0">
+                      {displayPos}
+                    </span>
                     <span
-                      className={`px-1 py-0.5 text-[7px] font-data-mono font-bold shrink-0 ${
-                        c.carClass === 'HYP'
-                          ? 'bg-cyan-500/20 text-cyan-200'
-                          : 'bg-amber-500/20 text-amber-200'
+                      className="w-1 h-3.5 shrink-0"
+                      style={{
+                        backgroundColor:
+                          c.driverIndex === 1
+                            ? '#00f7ff'
+                            : c.driverIndex === 2
+                              ? '#facc15'
+                              : c.teamColor,
+                      }}
+                    />
+                    {isMulti && c.carClass && (
+                      <span
+                        className={`px-1 py-0.5 text-[7px] font-data-mono font-bold shrink-0 ${
+                          c.carClass === 'HYP'
+                            ? 'bg-cyan-500/20 text-cyan-200'
+                            : 'bg-amber-500/20 text-amber-200'
+                        }`}
+                      >
+                        {c.carClass}
+                      </span>
+                    )}
+                    <span
+                      className={`flex-1 truncate font-medium ${
+                        isPlayer ? 'text-white font-bold' : 'text-on-surface'
                       }`}
                     >
-                      {c.carClass}
+                      {c.shortName}
                     </span>
-                  )}
-                  <span
-                    className={`flex-1 truncate font-medium ${
-                      isPlayer ? 'text-white font-bold' : 'text-on-surface'
-                    }`}
-                  >
-                    {c.shortName}
-                  </span>
-                  <span
-                    className="w-3.5 h-3.5 rounded-full text-[8px] font-bold flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: comp.color, color: comp.textColor }}
-                  >
-                    {c.compound}
-                  </span>
-                  <span className="w-7 text-right font-data-mono text-[10px] text-on-surface-variant shrink-0">
-                    {Math.round(c.tyreWear)}%
-                  </span>
-                  <span
-                    className={`w-12 text-right font-data-mono text-[10px] shrink-0 ${
-                      c.dnf
-                        ? 'text-red-400 font-bold'
+                    <span
+                      className="w-3.5 h-3.5 rounded-full text-[8px] font-bold flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: comp.color, color: comp.textColor }}
+                    >
+                      {c.compound}
+                    </span>
+                    <span className="w-7 text-right font-data-mono text-[10px] text-on-surface-variant shrink-0">
+                      {Math.round(c.tyreWear)}%
+                    </span>
+                    <span
+                      className={`w-12 text-right font-data-mono text-[10px] shrink-0 ${
+                        c.dnf
+                          ? 'text-red-400 font-bold'
+                          : c.finished
+                            ? 'text-emerald-300 font-bold'
+                            : c.inPit
+                              ? 'text-amber-400 font-bold'
+                              : c.position === 1
+                                ? 'text-primary-fixed-dim'
+                                : 'text-white/90'
+                      }`}
+                    >
+                      {c.dnf
+                        ? c.dsqReason
+                          ? 'DSQ'
+                          : 'DNF'
                         : c.finished
-                          ? 'text-emerald-300 font-bold'
+                          ? c.position === 1
+                            ? 'META'
+                            : `+${c.gapToLeaderSec.toFixed(2)}`
                           : c.inPit
-                            ? 'text-amber-400 font-bold'
+                            ? c.pitPhase === 'stopped'
+                              ? `BOX ${c.pitTimerSec.toFixed(1)}s`
+                              : 'PIT'
                             : c.position === 1
-                              ? 'text-primary-fixed-dim'
-                              : 'text-white/90'
-                    }`}
-                  >
-                    {c.dnf
-                      ? c.dsqReason
-                        ? 'DSQ'
-                        : 'DNF'
-                      : c.finished
-                        ? c.position === 1
-                          ? 'META'
-                          : `+${c.gapToLeaderSec.toFixed(2)}`
-                        : c.inPit
-                          ? c.pitPhase === 'stopped'
-                            ? `BOX ${c.pitTimerSec.toFixed(1)}s`
-                            : 'PIT'
-                          : c.position === 1
-                            ? 'Líder'
-                            : `+${c.gapToLeaderSec.toFixed(2)}`}
-                  </span>
-                  <span
-                    className={`w-5 text-right font-data-mono text-[9px] shrink-0 ${
-                      delta > 0
-                        ? 'text-emerald-400'
-                        : delta < 0
-                          ? 'text-secondary'
-                          : 'text-transparent'
-                    }`}
-                  >
-                    {delta > 0 ? `▲${delta}` : delta < 0 ? `▼${Math.abs(delta)}` : '·'}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-      )}
+                              ? 'Líder'
+                              : `+${c.gapToLeaderSec.toFixed(2)}`}
+                    </span>
+                    <span
+                      className={`w-5 text-right font-data-mono text-[9px] shrink-0 ${
+                        delta > 0
+                          ? 'text-emerald-400'
+                          : delta < 0
+                            ? 'text-secondary'
+                            : 'text-transparent'
+                      }`}
+                    >
+                      {delta > 0 ? `▲${delta}` : delta < 0 ? `▼${Math.abs(delta)}` : '·'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+        )}
+      </div>
 
       {/* Barra de control unificada */}
       <div
@@ -4025,16 +4207,18 @@ export function LiveRaceView({
         </div>
 
         <div className="flex items-center gap-1 border border-outline-variant/40 bg-[#151c2f] px-1.5 py-0.5">
-          <button
-            type="button"
-            disabled={startPhase === 'strategy' || startPhase === 'lights'}
-            onClick={() => setRunning((r) => !r)}
-            className="w-8 h-8 flex items-center justify-center bg-primary-fixed-dim/20 text-primary-fixed-dim hover:bg-primary-fixed-dim/30 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <span className="material-symbols-outlined text-base">
-              {running ? 'pause' : 'play_arrow'}
-            </span>
-          </button>
+          {!isOnlineRace && (
+            <button
+              type="button"
+              disabled={startPhase === 'strategy' || startPhase === 'lights'}
+              onClick={() => setRunning((r) => !r)}
+              className="w-8 h-8 flex items-center justify-center bg-primary-fixed-dim/20 text-primary-fixed-dim hover:bg-primary-fixed-dim/30 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <span className="material-symbols-outlined text-base">
+                {running ? 'pause' : 'play_arrow'}
+              </span>
+            </button>
+          )}
 
           <span className="font-headline-md text-[11px] text-white px-1.5 whitespace-nowrap tabular-nums">
             {isEndurance
@@ -4042,20 +4226,26 @@ export function LiveRaceView({
               : `V${leaderLap}/${totalSimLaps}`}
           </span>
 
-          {(isEndurance ? ([1, 2, 4] as const) : ([1, 3] as const)).map((spd) => (
-            <button
-              key={spd}
-              type="button"
-              onClick={() => setSpeedMult(spd)}
-              className={`px-2 h-8 sm:h-7 font-data-mono text-[10px] font-bold cursor-pointer ${
-                speedMult === spd
-                  ? 'bg-secondary-container text-white'
-                  : 'text-on-surface-variant hover:text-white'
-              }`}
-            >
-              {spd}X
-            </button>
-          ))}
+          {isOnlineRace ? (
+            <span className="px-2 h-7 flex items-center bg-emerald-500/20 border border-emerald-400/50 font-data-mono text-[10px] font-bold text-emerald-300">
+              EN VIVO · 1X
+            </span>
+          ) : (
+            (isEndurance ? ([1, 2, 4] as const) : ([1, 3] as const)).map((spd) => (
+              <button
+                key={spd}
+                type="button"
+                onClick={() => setSpeedMult(spd)}
+                className={`px-2 h-8 sm:h-7 font-data-mono text-[10px] font-bold cursor-pointer ${
+                  speedMult === spd
+                    ? 'bg-secondary-container text-white'
+                    : 'text-on-surface-variant hover:text-white'
+                }`}
+              >
+                {spd}X
+              </button>
+            ))
+          )}
         </div>
       </div>
 

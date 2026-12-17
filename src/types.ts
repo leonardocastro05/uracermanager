@@ -406,6 +406,68 @@ export interface OnlineLeagueMember {
   teamColor: string;
 }
 
+export interface OnlineChatMessage {
+  id: string;
+  userId: string;
+  username: string;
+  teamName: string;
+  text: string;
+  createdAt: number;
+  isSystem?: boolean;
+}
+
+export interface OnlinePracticeEntry {
+  userId: string;
+  managerName: string;
+  teamName: string;
+  teamColor: string;
+  bestLapSec: number;
+  runsUsed: number;
+  updatedAt: number;
+}
+
+export interface OnlineQualyGridEntry {
+  userId: string;
+  managerName: string;
+  teamName: string;
+  teamColor: string;
+  lapTimeSec: number;
+  position: number;
+  isPlayer?: boolean;
+}
+
+export interface OnlinePreRaceStrategy {
+  setup: CarSetup;
+  startCompound: TyreCompoundId;
+  nextCompound: TyreCompoundId;
+  startFuelLiters: number;
+  refuelTargetLiters: number;
+  locked?: boolean;
+  updatedAt: number;
+}
+
+export interface OnlinePodiumEntry {
+  position: number;
+  name: string;
+  teamName: string;
+  teamColor: string;
+  gapSec?: number;
+  isPlayer?: boolean;
+}
+
+export interface OnlinePodiumSummary {
+  eventTitle: string;
+  circuitName: string;
+  podium: OnlinePodiumEntry[];
+  playerP1Pos: number;
+  playerP2Pos: number;
+  xpEarned: number;
+  prizeM: number;
+  coinsEarned: number;
+  isCommunity?: boolean;
+  championAnnouncement?: string | null;
+}
+
 export interface OnlineLeague {
   id: string;
   name: string;
@@ -415,13 +477,39 @@ export interface OnlineLeague {
   discipline: DisciplineId;
   logoUrl: string; // 300x300 dataUrl o SVG local
   creatorName: string;
+  creatorUserId?: string | null;
   inviteCode: string;
   isPublic: boolean;
+  seasonNumber?: number;
   roundNumber: number;
   totalRounds: number;
   nextCircuitId: string;
   members: OnlineLeagueMember[];
   lastRaceDayStamp?: string;
+  chatMessages?: OnlineChatMessage[];
+  practiceEntries?: OnlinePracticeEntry[];
+  qualyGrid?: OnlineQualyGridEntry[];
+  strategiesByUser?: Record<string, OnlinePreRaceStrategy>;
+  lastChampionBanner?: string;
+}
+
+export interface CommunityRaceRoom {
+  id: string;
+  circuitId: string;
+  circuitName: string;
+  discipline: DisciplineId;
+  raceNumber: number;
+  practiceEntries: OnlinePracticeEntry[];
+  qualyGrid: OnlineQualyGridEntry[];
+  chatMessages: OnlineChatMessage[];
+  strategiesByUser: Record<string, OnlinePreRaceStrategy>;
+  lastUpdatedAt: number;
+}
+
+export interface RecentSignupEvent {
+  id: string;
+  username: string;
+  createdAt: number;
 }
 
 export interface OnlineSponsorOffer {
@@ -471,4 +559,3 @@ export interface OnlineProfileState {
   cycleDurationDays: number;
   rankedCycleEndsAt: number;
 }
-

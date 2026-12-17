@@ -854,6 +854,37 @@ export const CIRCUITS_CALENDAR: CircuitSpec[] = [
       ],
     },
   },
+  {
+    id: 'nurburgring_sprint',
+    name: 'Nürburgring Sprint',
+    country: 'Alemania',
+    laps: 38,
+    baseLapSec: 69.5,
+    disciplines: ['monoplazas', 'gt', 'resistencia'],
+    characteristics:
+      'Versión corta del circuito del Eifel: frenada intensa en C1, enlazada rápida de bajada y chicane técnica directa a meta.',
+    idealSetup: { aero: 64, tyrePressure: 21.7, suspension: 62, gearRatio: 58 },
+    svg: {
+      trackPath:
+        'M 442 216 L 166 216 C 138 216 126 196 146 180 L 188 156 C 210 144 166 112 146 92 C 128 74 152 56 188 58 L 326 68 C 372 72 426 66 474 84 C 508 98 512 138 478 156 L 434 168 L 468 188 C 488 202 474 216 442 216 Z',
+      pitPath: 'M 424 216 L 400 201 L 198 201 L 178 216',
+      drsPaths: ['M 414 216 L 186 216'],
+      startLine: { x1: 304, y1: 202, x2: 304, y2: 230 },
+      direction: 'CW',
+      directionArrow: { x: 272, y: 216, angle: 180 },
+      sectorMarkers: [
+        { label: 'S1', x: 146, y: 74 },
+        { label: 'S2', x: 406, y: 54 },
+        { label: 'S3', x: 504, y: 176 },
+      ],
+      keyCorners: [
+        { name: 'Horquilla C1', x: 102, y: 210 },
+        { name: 'Bajada Rápida', x: 224, y: 46 },
+        { name: 'Curva Este', x: 518, y: 118 },
+        { name: 'Chicane Sprint', x: 486, y: 216 },
+      ],
+    },
+  },
 ];
 
 export function getDisciplineCircuits(discipline: DisciplineId): CircuitSpec[] {

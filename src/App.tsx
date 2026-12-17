@@ -23,7 +23,13 @@ const CarCustomizer3D = lazy(() =>
 );
 
 function AppRouter() {
-  const { view, toast, clearToast } = useGame();
+  const { view, toast, clearToast, latestSignupBanner, dismissSignupBanner } = useGame();
+  const showSignupNotice =
+    Boolean(latestSignupBanner) &&
+    (view === 'main_menu' ||
+      view === 'online_mode' ||
+      view === 'category_select' ||
+      view === 'story_pc');
 
   return (
     <>
@@ -56,6 +62,31 @@ function AppRouter() {
       >
         BETA · URACERMANAGER
       </div>
+
+      {showSignupNotice && latestSignupBanner && (
+        <div
+          role="status"
+          className={`fixed right-4 z-40 px-3 py-1.5 bg-[#0b101d]/90 border border-emerald-400/35 text-xs text-slate-200 flex items-center gap-2 shadow-[0_4px_16px_rgba(0,0,0,0.5)] max-w-xs ${
+            toast ? 'bottom-20' : 'bottom-3'
+          }`}
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+          <span className="truncate">
+            <strong className="text-emerald-300 font-body-bold">
+              {latestSignupBanner.username}
+            </strong>{' '}
+            se ha unido a la experiencia
+          </span>
+          <button
+            type="button"
+            onClick={dismissSignupBanner}
+            className="text-white/50 hover:text-white cursor-pointer ml-1"
+            aria-label="Ocultar aviso de nuevo jugador"
+          >
+            <span className="material-symbols-outlined text-sm leading-none">close</span>
+          </button>
+        </div>
+      )}
 
       {toast && (
         <div

@@ -20,29 +20,39 @@ import {
 import type {
   AccountState,
   CarLivery,
+  CommunityRaceRoom,
   OnlineLeague,
   OnlineProfileState,
   RankedServerPlayer,
+  RecentSignupEvent,
   StoryState,
 } from '../src/types';
 import {
   initSqliteFallback,
   sqliteCreateUserWithSave,
+  sqliteDeletePublicLeagueAndClean,
   sqliteDeleteSessionByHash,
   sqliteFindUserBySessionHash,
+  sqliteGetCommunityRoom,
   sqliteGetPublicLeagueById,
+  sqliteGetPublicLeagueRecord,
   sqliteGetUserById,
   sqliteGetUserByUsernameKey,
   sqliteGetUserSave,
   sqliteHasAnyAdmin,
   sqliteInsertSession,
+  sqliteListCommunityRooms,
   sqliteListPublicLeaguesForUser,
   sqliteListRankedBoardForUser,
+  sqliteListRecentSignups,
   sqlitePromoteUserToAdmin,
+  sqliteRecordRecentSignup,
   sqliteResetRankedBots,
+  sqliteSaveCommunityRoom,
   sqliteSavePublicLeague,
   sqliteSaveUserGameState,
   sqliteSaveUserOnlineProfile,
+  sqliteTryCreditStripeCoins,
   sqliteUpdateUserOnlineStats,
   sqliteUpsertEnvAdminUser,
   sqliteWithTransaction,
@@ -102,6 +112,26 @@ interface SessionDocument extends Document {
   created_at: number;
 }
 
+interface CommunityRoomDocument extends Document {
+  id: string;
+  payload: CommunityRaceRoom;
+  updated_at: number;
+}
+
+interface RecentSignupDocument extends Document {
+  id: string;
+  username: string;
+  created_at: number;
+}
+
+interface StripePaymentDocument extends Document {
+  session_id: string;
+  user_id: string;
+  pack_id: string;
+  coins: number;
+  created_at: number;
+}
+
 function isWritableExternalDir(dir: string): boolean {
   const root = process.cwd();
   const publicDir = path.resolve(root, 'public');
@@ -157,6 +187,9 @@ let gameSaves: Collection<GameSaveDocument>;
 let publicLeagues: Collection<LeagueDocument>;
 let rankedBots: Collection<RankedBotDocument>;
 let sessions: Collection<SessionDocument>;
+let communityRooms: Collection<CommunityRoomDocument>;
+let recentSignups: Collection<RecentSignupDocument>;
+let stripePayments: Collection<StripePaymentDocument>;
 let useSqliteFallback = false;
 
 export function createInitialOnlineProfile(now = Date.now()): OnlineProfileState {
@@ -343,8 +376,8 @@ export async function connectDatabase(): Promise<void> {
     if (allowLocalFallback) {
       useSqliteFallback = true;
       initSqliteFallback(DATA_DIR);
-      console.warn(
-        '[DB] MONGODB_URI not set in this environment; using local SQLite fallback. Render production will connect to MongoDB Atlas via MONGODB_URI.'
+      console.log(
+        '[DB] MONGODB_URI not set in this environment; using local SQLite storage.'
       );
       return;
     }
@@ -359,6 +392,7 @@ export async function connectDatabase(): Promise<void> {
     const mongoClient = new MongoClient(uri, {
       serverSelectionTimeoutMS: timeoutMs,
       connectTimeoutMS: timeoutMs,
+      autoSelectFamily: false,
     });
     activeClient = mongoClient;
     mongoClient.on('error', () => {
@@ -379,6 +413,9 @@ export async function connectDatabase(): Promise<void> {
     publicLeagues = db.collection<LeagueDocument>('public_leagues');
     rankedBots = db.collection<RankedBotDocument>('ranked_bots');
     sessions = db.collection<SessionDocument>('sessions');
+    communityRooms = db.collection<CommunityRoomDocument>('community_rooms');
+    recentSignups = db.collection<RecentSignupDocument>('recent_signups');
+    stripePayments = db.collection<StripePaymentDocument>('stripe_payments');
 
     await Promise.all([
       users.createIndex({ id: 1 }, { unique: true }),
@@ -388,6 +425,9 @@ export async function connectDatabase(): Promise<void> {
       rankedBots.createIndex({ id: 1 }, { unique: true }),
       sessions.createIndex({ token_hash: 1 }, { unique: true }),
       sessions.createIndex({ expires_at_date: 1 }, { expireAfterSeconds: 0 }),
+      communityRooms.createIndex({ id: 1 }, { unique: true }),
+      recentSignups.createIndex({ created_at: -1 }),
+      stripePayments.createIndex({ session_id: 1 }, { unique: true }),
       users.createIndex(
         { is_admin: 1 },
         { unique: true, partialFilterExpression: { is_admin: 1 } }
@@ -426,16 +466,19 @@ export async function connectDatabase(): Promise<void> {
     }
     client = null;
     const msg = err instanceof Error ? err.message : String(err);
-    if (/alert number 80|tlsv1 alert|SSL routines/i.test(msg)) {
-      console.warn(
-        '[DB] MongoDB Atlas rejected the TLS handshake (SSL alert 80). Verify that 0.0.0.0/0 is whitelisted in MongoDB Atlas Network Access and that MONGODB_URI is valid.'
-      );
-    }
     if (allowLocalFallback) {
       useSqliteFallback = true;
       initSqliteFallback(DATA_DIR);
-      console.warn(`[DB] MongoDB unavailable; using local SQLite fallback (${msg}).`);
+      const reason = /alert number 80|tlsv1 alert|SSL routines/i.test(msg)
+        ? 'TLS handshake rejected by Atlas (check 0.0.0.0/0 in Atlas Network Access)'
+        : 'connection unavailable in preview';
+      console.log(`[DB] Using local SQLite fallback (${reason}).`);
       return;
+    }
+    if (/alert number 80|tlsv1 alert|SSL routines/i.test(msg)) {
+      console.error(
+        '[DB] MongoDB Atlas rejected the TLS handshake (SSL alert 80). Verify that 0.0.0.0/0 is whitelisted in MongoDB Atlas Network Access and that MONGODB_URI is valid.'
+      );
     }
     throw err;
   }
@@ -775,9 +818,13 @@ export async function updateUserOnlineStats(
 
 export async function listPublicLeaguesForUser(userId: string | null): Promise<OnlineLeague[]> {
   if (useSqliteFallback) return sqliteListPublicLeaguesForUser(userId);
-  const rows = await publicLeagues.find({}, { projection: { payload: 1, _id: 0 } }).toArray();
+  const rows = await publicLeagues
+    .find({}, { projection: { creator_user_id: 1, payload: 1, _id: 0 } })
+    .sort({ updated_at: -1 })
+    .toArray();
   return rows.map((row) => ({
     ...row.payload,
+    creatorUserId: row.creator_user_id ?? row.payload.creatorUserId ?? null,
     members: row.payload.members.map((member) => ({
       ...member,
       isPlayer: userId !== null && member.id === userId,
@@ -787,8 +834,31 @@ export async function listPublicLeaguesForUser(userId: string | null): Promise<O
 
 export async function getPublicLeagueById(leagueId: string): Promise<OnlineLeague | null> {
   if (useSqliteFallback) return sqliteGetPublicLeagueById(leagueId);
-  const row = await publicLeagues.findOne({ id: leagueId }, { projection: { payload: 1, _id: 0 } });
-  return row?.payload ?? null;
+  const row = await publicLeagues.findOne(
+    { id: leagueId },
+    { projection: { creator_user_id: 1, payload: 1, _id: 0 } }
+  );
+  if (!row?.payload) return null;
+  return {
+    ...row.payload,
+    creatorUserId: row.creator_user_id ?? row.payload.creatorUserId ?? null,
+  };
+}
+
+export async function getPublicLeagueRecord(
+  leagueId: string
+): Promise<{ league: OnlineLeague; creatorUserId: string | null } | null> {
+  if (useSqliteFallback) return sqliteGetPublicLeagueRecord(leagueId);
+  const row = await publicLeagues.findOne(
+    { id: leagueId },
+    { projection: { creator_user_id: 1, payload: 1, _id: 0 } }
+  );
+  if (!row?.payload) return null;
+  const creatorUserId = row.creator_user_id ?? row.payload.creatorUserId ?? null;
+  return {
+    league: { ...row.payload, creatorUserId },
+    creatorUserId,
+  };
 }
 
 export async function savePublicLeague(
@@ -805,6 +875,9 @@ export async function savePublicLeague(
     ...league,
     members: league.members.map((member) => ({ ...member, isPlayer: false })),
   };
+  if (creatorUserId) {
+    cleanPayload.creatorUserId = creatorUserId;
+  }
   await publicLeagues.updateOne(
     { id: cleanPayload.id },
     {
@@ -824,6 +897,151 @@ export async function savePublicLeague(
     },
     { upsert: true, session }
   );
+}
+
+export async function deletePublicLeagueAndClean(
+  leagueId: string,
+  session?: ClientSession
+): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteDeletePublicLeagueAndClean(leagueId);
+    return;
+  }
+  await publicLeagues.deleteOne({ id: leagueId }, { session });
+  const affectedSaves = await gameSaves
+    .find(
+      {
+        $or: [
+          { 'online_profile.joinedLeagueIds': leagueId },
+          { 'online_profile.activeLeagueId': leagueId },
+        ],
+      },
+      { session }
+    )
+    .toArray();
+  const now = Date.now();
+  for (const s of affectedSaves) {
+    const nextJoined = (s.online_profile.joinedLeagueIds ?? []).filter((id) => id !== leagueId);
+    const nextActive =
+      s.online_profile.activeLeagueId === leagueId
+        ? nextJoined[0] ?? null
+        : s.online_profile.activeLeagueId;
+    await gameSaves.updateOne(
+      { user_id: s.user_id },
+      {
+        $set: {
+          'online_profile.joinedLeagueIds': nextJoined,
+          'online_profile.activeLeagueId': nextActive,
+          updated_at: now,
+        },
+      },
+      { session }
+    );
+  }
+}
+
+export async function listCommunityRooms(): Promise<CommunityRaceRoom[]> {
+  if (useSqliteFallback) return sqliteListCommunityRooms();
+  const rows = await communityRooms
+    .find({}, { projection: { payload: 1, _id: 0 } })
+    .sort({ id: 1 })
+    .toArray();
+  return rows.map((r) => r.payload);
+}
+
+export async function getCommunityRoom(roomId: string): Promise<CommunityRaceRoom | null> {
+  if (useSqliteFallback) return sqliteGetCommunityRoom(roomId);
+  const row = await communityRooms.findOne({ id: roomId }, { projection: { payload: 1, _id: 0 } });
+  return row?.payload ?? null;
+}
+
+export async function saveCommunityRoom(
+  room: CommunityRaceRoom,
+  session?: ClientSession
+): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteSaveCommunityRoom(room);
+    return;
+  }
+  await communityRooms.updateOne(
+    { id: room.id },
+    {
+      $set: {
+        id: room.id,
+        payload: room,
+        updated_at: Date.now(),
+      },
+    },
+    { upsert: true, session }
+  );
+}
+
+export async function recordRecentSignup(username: string): Promise<RecentSignupEvent> {
+  if (useSqliteFallback) return sqliteRecordRecentSignup(username);
+  const evt: RecentSignupEvent = {
+    id: `reg_${crypto.randomUUID()}`,
+    username,
+    createdAt: Date.now(),
+  };
+  await recentSignups.insertOne({
+    id: evt.id,
+    username: evt.username,
+    created_at: evt.createdAt,
+  });
+  const count = await recentSignups.countDocuments();
+  if (count > 20) {
+    const oldRows = await recentSignups
+      .find({}, { projection: { id: 1, _id: 0 } })
+      .sort({ created_at: -1 })
+      .skip(12)
+      .toArray();
+    if (oldRows.length > 0) {
+      await recentSignups.deleteMany({ id: { $in: oldRows.map((r) => r.id) } });
+    }
+  }
+  return evt;
+}
+
+export async function listRecentSignups(limit = 8): Promise<RecentSignupEvent[]> {
+  if (useSqliteFallback) return sqliteListRecentSignups(limit);
+  const rows = await recentSignups
+    .find({}, { projection: { id: 1, username: 1, created_at: 1, _id: 0 } })
+    .sort({ created_at: -1 })
+    .limit(Math.max(1, Math.min(20, limit)))
+    .toArray();
+  return rows.map((r) => ({ id: r.id, username: r.username, createdAt: r.created_at }));
+}
+
+export async function tryCreditStripeCoins(
+  sessionId: string,
+  userId: string,
+  packId: string,
+  coins: number
+): Promise<boolean> {
+  if (useSqliteFallback) return sqliteTryCreditStripeCoins(sessionId, userId, packId, coins);
+  return withTransaction(async (session) => {
+    const existing = await stripePayments.findOne({ session_id: sessionId }, { session });
+    if (existing) return false;
+    await stripePayments.insertOne(
+      {
+        session_id: sessionId,
+        user_id: userId,
+        pack_id: packId,
+        coins,
+        created_at: Date.now(),
+      },
+      { session }
+    );
+    await gameSaves.updateOne(
+      { user_id: userId },
+      {
+        $inc: { 'online_profile.coins': coins },
+        $set: { updated_at: Date.now() },
+      },
+      { session }
+    );
+    return true;
+  });
 }
 
 export async function listRankedBoardForUser(userId: string): Promise<RankedServerPlayer[]> {

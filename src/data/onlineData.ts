@@ -144,10 +144,25 @@ export const ONLINE_SPONSORS: OnlineSponsorOffer[] = [
   },
 ];
 
-// Curva exponencial de XP Online para Niveles 1..50
+export const ONLINE_CIRCUITS: { id: string; label: string; badge: string }[] = [
+  { id: 'barein', label: 'Baréin', badge: 'NOCTURNO DESIERTO' },
+  { id: 'italia', label: 'Monza', badge: 'TEMPLO VELOCIDAD' },
+  { id: 'portugal_sur', label: 'Portimão', badge: 'MONTAÑA RUSA' },
+  { id: 'espana', label: 'Montmeló', badge: 'TÉCNICO AERO' },
+  { id: 'nurburgring_sprint', label: 'Nürburgring (Pequeño)', badge: 'SPRINT EIFEL' },
+];
+
+export function computeOnlinePlacementXp(bestPos: number): number {
+  if (bestPos === 1) return 200;
+  if (bestPos >= 2 && bestPos <= 5) return 150;
+  return 50;
+}
+
+// Curva progresiva de XP Online (Nvl 1-5 ágil; Nvl 20 y 50 exigentes)
 export function onlineXpForNextLevel(level: number): number {
   if (level >= 50) return 0;
-  return Math.round(90 * Math.pow(1.125, Math.max(0, level - 1)));
+  const n = Math.max(0, level - 1);
+  return Math.round(95 + n * 45 + Math.pow(n, 1.72) * 14);
 }
 
 export function computeOnlineLevelProgress(totalXp: number): {
@@ -347,17 +362,30 @@ export const INITIAL_PUBLIC_LEAGUES: OnlineLeague[] = [
     id: 'lg-iberian-gp',
     name: 'Liga Ibérica Nocturna',
     description:
-      'Campeonato público de habla hispana y portuguesa. Ideal para competir cada noche con estrategia limpia y ambiente cercano.',
+      'Campeonato público de habla hispana y portuguesa (1 carrera al día L–V, descanso S–D). Ideal para competir cada noche con estrategia limpia.',
     country: 'España',
     scheduleTime: '21:00',
     discipline: 'monoplazas' as DisciplineId,
     logoUrl: PRESET_LEAGUE_LOGOS[0].url,
     creatorName: 'CarlosM_F1',
+    creatorUserId: null,
     inviteCode: 'IBERIA-2100',
     isPublic: true,
+    seasonNumber: 1,
     roundNumber: 3,
-    totalRounds: 14,
+    totalRounds: 15,
     nextCircuitId: 'espana',
+    chatMessages: [
+      {
+        id: 'msg-ib-1',
+        userId: 'system',
+        username: 'Comisariado FIA Online',
+        teamName: 'Dirección de Liga',
+        text: 'Bienvenidos al foro oficial de Liga Ibérica Nocturna. Temporada de 15 carreras (L–V, fin de semana descanso).',
+        createdAt: 1700000000000,
+        isSystem: true,
+      },
+    ],
     members: [
       { id: 'm1', managerName: 'CarlosM_F1', teamName: 'Iberia Racing', country: 'España', isPlayer: false, points: 48, wins: 1, podiums: 2, fastestLaps: 1, racesCompleted: 2, teamColor: '#00dce3' },
       { id: 'm2', managerName: 'Marta_GT', teamName: 'Madrid GP', country: 'España', isPlayer: false, points: 41, wins: 1, podiums: 1, fastestLaps: 0, racesCompleted: 2, teamColor: '#e00600' },
@@ -370,17 +398,30 @@ export const INITIAL_PUBLIC_LEAGUES: OnlineLeague[] = [
     id: 'lg-gt-eurocup',
     name: 'Euro GT3 Challenge',
     description:
-      'Carreras de turismos y GT3 con equilibrio BoP e impulsos Push-to-Pass. Comunidad abierta para nuevos mánagers.',
+      'Carreras de turismos y GT3 con equilibrio BoP e impulsos Push-to-Pass. 15 rondas diarias de lunes a viernes.',
     country: 'Italia',
     scheduleTime: '19:30',
     discipline: 'gt' as DisciplineId,
     logoUrl: PRESET_LEAGUE_LOGOS[1].url,
     creatorName: 'LorenzoV8',
+    creatorUserId: null,
     inviteCode: 'GT3-EURO',
     isPublic: true,
+    seasonNumber: 1,
     roundNumber: 2,
-    totalRounds: 12,
+    totalRounds: 15,
     nextCircuitId: 'italia',
+    chatMessages: [
+      {
+        id: 'msg-gt-1',
+        userId: 'system',
+        username: 'Comisariado FIA Online',
+        teamName: 'Dirección de Liga',
+        text: 'Foro abierto de Euro GT3 Challenge. Recuerda completar tus 3 prácticas y la vuelta de qualy antes del cierre de 5 minutos.',
+        createdAt: 1700000000000,
+        isSystem: true,
+      },
+    ],
     members: [
       { id: 'g1', managerName: 'LorenzoV8', teamName: 'Milano Squadra', country: 'Italia', isPlayer: false, points: 25, wins: 1, podiums: 1, fastestLaps: 0, racesCompleted: 1, teamColor: '#e00600' },
       { id: 'g2', managerName: 'Maxime_FR', teamName: 'Azur GT', country: 'Francia', isPlayer: false, points: 18, wins: 0, podiums: 1, fastestLaps: 1, racesCompleted: 1, teamColor: '#3b82f6' },
@@ -392,17 +433,30 @@ export const INITIAL_PUBLIC_LEAGUES: OnlineLeague[] = [
     id: 'lg-24h-world',
     name: 'World Endurance 24H',
     description:
-      'Prototipos de resistencia con repostaje, relevos de piloto y ciclo completo Día -> Noche. Se puntúa eficiencia de combustible.',
+      'Prototipos de resistencia con repostaje, relevos de piloto y ciclo completo Día -> Noche. Campeonato de 15 rondas.',
     country: 'Francia',
     scheduleTime: '22:15',
     discipline: 'resistencia' as DisciplineId,
     logoUrl: PRESET_LEAGUE_LOGOS[3].url,
     creatorName: 'PierreLeMans',
+    creatorUserId: null,
     inviteCode: 'WEC-2215',
     isPublic: true,
+    seasonNumber: 1,
     roundNumber: 4,
-    totalRounds: 10,
-    nextCircuitId: 'belgica',
+    totalRounds: 15,
+    nextCircuitId: 'nurburgring_sprint',
+    chatMessages: [
+      {
+        id: 'msg-wec-1',
+        userId: 'system',
+        username: 'Comisariado FIA Online',
+        teamName: 'Dirección de Liga',
+        text: 'Bienvenidos a World Endurance 24H. Coordinad aquí estrategias de stints y horarios.',
+        createdAt: 1700000000000,
+        isSystem: true,
+      },
+    ],
     members: [
       { id: 'e1', managerName: 'PierreLeMans', teamName: 'Sarthe Proto', country: 'Francia', isPlayer: false, points: 62, wins: 2, podiums: 3, fastestLaps: 1, racesCompleted: 3, teamColor: '#3b82f6' },
       { id: 'e2', managerName: 'Kenji_WEC', teamName: 'Fuji Hypercar', country: 'Japón', isPlayer: false, points: 54, wins: 1, podiums: 2, fastestLaps: 1, racesCompleted: 3, teamColor: '#ef4444' },
@@ -413,17 +467,30 @@ export const INITIAL_PUBLIC_LEAGUES: OnlineLeague[] = [
     id: 'lg-latam-pro',
     name: 'América Latina Open GP',
     description:
-      'Liga abierta multijugador en horario americano. Rivalidades limpias y premios semanales enfocados al Ranked Internacional.',
+      'Liga abierta multijugador de 15 carreras en horario americano. Rivalidades limpias y premios semanales Ranked.',
     country: 'México',
     scheduleTime: '20:00',
     discipline: 'monoplazas' as DisciplineId,
     logoUrl: PRESET_LEAGUE_LOGOS[2].url,
     creatorName: 'ChecoManager',
+    creatorUserId: null,
     inviteCode: 'LATAM-20',
     isPublic: true,
+    seasonNumber: 1,
     roundNumber: 1,
-    totalRounds: 16,
-    nextCircuitId: 'mexico',
+    totalRounds: 15,
+    nextCircuitId: 'barein',
+    chatMessages: [
+      {
+        id: 'msg-lat-1',
+        userId: 'system',
+        username: 'Comisariado FIA Online',
+        teamName: 'Dirección de Liga',
+        text: 'Arranca la Temporada 1 de América Latina Open GP (15 carreras · Lunes a Viernes 20:00).',
+        createdAt: 1700000000000,
+        isSystem: true,
+      },
+    ],
     members: [
       { id: 'l1', managerName: 'ChecoManager', teamName: 'Azteca F1', country: 'México', isPlayer: false, points: 0, wins: 0, podiums: 0, fastestLaps: 0, racesCompleted: 0, teamColor: '#10b981' },
       { id: 'l2', managerName: 'BetoBrasil', teamName: 'Paulista GP', country: 'Brasil', isPlayer: false, points: 0, wins: 0, podiums: 0, fastestLaps: 0, racesCompleted: 0, teamColor: '#f59e0b' },

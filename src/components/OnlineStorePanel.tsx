@@ -5,11 +5,14 @@ import { COIN_PACKS, MONEY_PACKS, TRACK_SKINS } from '../data/onlineData';
 export function OnlineStorePanel() {
   const {
     onlineProfile,
+    startCoinCheckout,
     buyMoneyWithCoins,
     unlockTrackSkin,
     equipTrackSkin,
   } = useGame();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -56,42 +59,109 @@ export function OnlineStorePanel() {
         </div>
       </div>
 
-      {/* 1. PAQUETES DE COINS (PASARELA EN PREPARACIÓN) */}
+      {/* 1. PAQUETES DE COINS CON PAGO REAL POR TARJETA (STRIPE CHECKOUT) */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-label-caps text-xs text-amber-300">
-            CATÁLOGO DE COINS (MONEDA EXCLUSIVA ONLINE)
+            CATÁLOGO DE COINS · PAGO SEGURO CON TARJETA (STRIPE)
           </span>
           <span className="font-data-mono text-[11px] text-on-surface-variant">
-            Gana Coins gratis en Patrocinadores Online · Pasarela de pago en lanzamiento próximo
+            Gana Coins gratis en Patrocinadores Online o compra directa con tarjeta Visa/Mastercard
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {COIN_PACKS.map((pack) => (
-            <div
-              key={pack.id}
-              className="glass-panel border border-amber-400/25 p-4 flex flex-col justify-between gap-3 relative"
-            >
-              {pack.tag && (
-                <span className="self-start px-2 py-0.5 bg-amber-400/20 border border-amber-400/50 font-label-caps text-[8px] text-amber-300">
-                  {pack.tag}
-                </span>
-              )}
-              <div>
-                <div className="flex items-center gap-1.5 text-amber-300">
-                  <span className="material-symbols-outlined text-xl">toll</span>
-                  <span className="font-stat-xl text-2xl text-white">{pack.coins}</span>
-                </div>
-                <span className="font-label-caps text-[9px] text-on-surface-variant block mt-0.5">
-                  COINS ONLINE · {pack.priceEur.toFixed(2).replace('.', ',')} €
-                </span>
-              </div>
-              <div className="w-full py-2 text-center bg-white/5 border border-outline-variant/35 font-label-caps text-[9px] text-on-surface-variant">
-                PASARELA PRÓXIMAMENTE
-              </div>
+        {checkoutUrl && (
+          <div className="glass-panel border border-emerald-400/60 bg-emerald-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <span className="font-label-caps text-[10px] text-emerald-300 block">
+                SESIÓN DE PAGO STRIPE LISTA
+              </span>
+              <p className="text-xs text-white">
+                Haz clic para completar el pago seguro con tarjeta y acreditar tus Coins al instante.
+              </p>
             </div>
-          ))}
+            <div className="flex items-center gap-2">
+              <a
+                href={checkoutUrl}
+                target="_top"
+                rel="noopener noreferrer"
+                className="px-5 py-2.5 bg-emerald-500 text-black font-headline-md text-xs tracking-wider hover:brightness-110"
+              >
+                IR A PAGAR CON TARJETA →
+              </a>
+              <button
+                type="button"
+                onClick={() => setCheckoutUrl(null)}
+                className="px-3 py-2.5 border border-outline-variant/50 text-xs text-on-surface-variant hover:text-white cursor-pointer"
+              >
+                CANCELAR
+              </button>
+            </div>
+          </div>
+        )}
+
+        {checkoutNotice && (
+          <div className="glass-panel border border-amber-400/50 bg-amber-950/25 p-3.5 text-xs text-amber-200 flex items-center justify-between gap-2">
+            <span>{checkoutNotice}</span>
+            <button
+              type="button"
+              onClick={() => setCheckoutNotice(null)}
+              className="text-amber-300 hover:text-white font-label-caps text-[10px] cursor-pointer"
+            >
+              CERRAR
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {COIN_PACKS.map((pack) => {
+            const busy = busyId === `coin-${pack.id}`;
+            return (
+              <div
+                key={pack.id}
+                className="glass-panel border border-amber-400/35 p-4 flex flex-col justify-between gap-3 relative hover:border-amber-400/70 transition-colors"
+              >
+                {pack.tag && (
+                  <span className="self-start px-2 py-0.5 bg-amber-400/20 border border-amber-400/50 font-label-caps text-[8px] text-amber-300">
+                    {pack.tag}
+                  </span>
+                )}
+                <div>
+                  <div className="flex items-center gap-1.5 text-amber-300">
+                    <span className="material-symbols-outlined text-xl">toll</span>
+                    <span className="font-stat-xl text-2xl text-white">{pack.coins}</span>
+                  </div>
+                  <span className="font-label-caps text-[9px] text-on-surface-variant block mt-0.5">
+                    COINS ONLINE · {pack.priceEur.toFixed(2).replace('.', ',')} €
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (busyId) return;
+                    setBusyId(`coin-${pack.id}`);
+                    setCheckoutNotice(null);
+                    setCheckoutUrl(null);
+                    try {
+                      const res = await startCoinCheckout(pack.id);
+                      if (res.ok && res.url) {
+                        setCheckoutUrl(res.url);
+                      } else if (res.error) {
+                        setCheckoutNotice(res.error);
+                      }
+                    } finally {
+                      setBusyId(null);
+                    }
+                  }}
+                  className="w-full py-2.5 bg-amber-400 text-black font-headline-md text-[11px] tracking-wider hover:brightness-110 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-sm">credit_card</span>
+                  {busy ? 'ABRIENDO...' : `COMPRAR ${pack.priceEur.toFixed(2).replace('.', ',')}€`}
+                </button>
+              </div>
+            );
+          })}
         </div>
       </section>
 

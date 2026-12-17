@@ -49,6 +49,7 @@ const CONIFER_BIOME_IDS = new Set([
   'austria',
   'belgica',
   'alemania_eifel',
+  'nurburgring_sprint',
   'canada',
   'rusia',
   'eeuu_este',
