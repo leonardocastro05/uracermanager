@@ -50,14 +50,19 @@ export function OnlineCarPanel() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [webglError, setWebglError] = useState(false);
 
+  const effectiveLivery: CarLivery = {
+    ...onlineLivery,
+    helmetSkin: onlineProfile.equippedHelmet,
+  };
+
   const mountRef = useRef<HTMLDivElement | null>(null);
   const latestCarRef = useRef<{ discipline: DisciplineId; livery: CarLivery }>({
     discipline: onlineProfile.carClass,
-    livery: onlineLivery,
+    livery: effectiveLivery,
   });
   latestCarRef.current = {
     discipline: onlineProfile.carClass,
-    livery: onlineLivery,
+    livery: effectiveLivery,
   };
 
   const sceneApiRef = useRef<{
@@ -189,6 +194,7 @@ export function OnlineCarPanel() {
       discipline: latestCarRef.current.discipline,
       livery: latestCarRef.current.livery,
       maxAnisotropy: maxAniso,
+      showHelmetStand: true,
     });
     scene.add(garage.root);
 
@@ -297,11 +303,15 @@ export function OnlineCarPanel() {
     };
   }, []);
 
-  // Sincronizar modelo de coche / pintura sin reconstruir el canvas WebGL
+  // Sincronizar modelo de coche / pintura / casco 3D sin reconstruir el canvas WebGL
   useEffect(() => {
-    sceneApiRef.current?.syncVehicle(onlineProfile.carClass, onlineLivery);
+    sceneApiRef.current?.syncVehicle(onlineProfile.carClass, {
+      ...onlineLivery,
+      helmetSkin: onlineProfile.equippedHelmet,
+    });
   }, [
     onlineProfile.carClass,
+    onlineProfile.equippedHelmet,
     onlineLivery.primaryColor,
     onlineLivery.secondaryColor,
     onlineLivery.accentColor,

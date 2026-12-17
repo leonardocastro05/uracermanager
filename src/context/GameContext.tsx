@@ -28,6 +28,7 @@ import {
   makeCategoryKey,
 } from '../data/progressionTree';
 import {
+  HELMET_SKINS,
   hydrateOnlineProfile,
   INITIAL_PUBLIC_LEAGUES,
   INTELLIGENCE_PACKS,
@@ -47,6 +48,7 @@ import {
   DisciplineId,
   DriverImportance,
   GameSettings,
+  HelmetSkinId,
   HiredDriver,
   HQModuleId,
   InboxMessage,
@@ -800,6 +802,8 @@ interface GameContextValue {
   buyRepairWithCoins: (packId: string) => Promise<boolean>;
   unlockTrackSkin: (skinId: TrackSkinId) => Promise<boolean>;
   equipTrackSkin: (skinId: TrackSkinId) => Promise<void>;
+  unlockHelmetSkin: (helmetId: HelmetSkinId) => Promise<boolean>;
+  equipHelmetSkin: (helmetId: HelmetSkinId) => Promise<void>;
   selectOnlineSponsor: (sponsorId: string) => Promise<void>;
   upgradeOnlineHQ: (moduleId: OnlineHQModuleId) => Promise<void>;
   upgradeOnlineHQBuilding: (buildingId: OnlineHQBuildingId) => Promise<boolean>;
@@ -3132,6 +3136,42 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     showToast(`Aspecto visual "${meta?.name ?? skinId}" equipado en tus pistas 3D.`);
   };
 
+  const unlockHelmetSkin = async (helmetId: HelmetSkinId): Promise<boolean> => {
+    const res = await apiRequest<{ onlineProfile: OnlineProfileState; alreadyOwned: boolean }>(
+      '/api/online/store/unlock-helmet',
+      { method: 'POST', body: { helmetId } }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return false;
+    }
+    setOnlineProfile(hydrateOnlineProfile(res.data.onlineProfile));
+    const meta = HELMET_SKINS.find((h) => h.id === helmetId);
+    showToast(
+      res.data.alreadyOwned
+        ? `Casco 3D "${meta?.name ?? helmetId}" equipado en tu piloto.`
+        : `Casco "${meta?.name ?? helmetId}" desbloqueado y equipado (+${meta?.famaBonus ?? 0} Fama).`
+    );
+    return true;
+  };
+
+  const equipHelmetSkin = async (helmetId: HelmetSkinId) => {
+    const res = await apiRequest<{ onlineProfile: OnlineProfileState }>(
+      '/api/online/store/equip-helmet',
+      {
+        method: 'POST',
+        body: { helmetId },
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error);
+      return;
+    }
+    setOnlineProfile(hydrateOnlineProfile(res.data.onlineProfile));
+    const meta = HELMET_SKINS.find((h) => h.id === helmetId);
+    showToast(`Casco 3D "${meta?.name ?? helmetId}" equipado en tu piloto.`);
+  };
+
   const selectOnlineSponsor = async (sponsorId: string) => {
     const res = await apiRequest<{ onlineProfile: OnlineProfileState }>('/api/online/sponsor', {
       method: 'POST',
@@ -4097,6 +4137,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         buyRepairWithCoins,
         unlockTrackSkin,
         equipTrackSkin,
+        unlockHelmetSkin,
+        equipHelmetSkin,
         selectOnlineSponsor,
         upgradeOnlineHQ,
         upgradeOnlineHQBuilding,

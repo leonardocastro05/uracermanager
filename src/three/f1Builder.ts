@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CarLivery, TyreCompoundId } from '../types';
+import { CarLivery, HelmetSkinId, TyreCompoundId } from '../types';
+import { buildProceduralHelmet } from './helmetBuilder';
 
 let cachedSoftwareGl: boolean | null = null;
 
@@ -250,12 +251,6 @@ export function buildProceduralF1Car(livery: CarLivery): ProceduralF1Handle {
     emissiveIntensity: 0.16,
     roughness: 0.38,
     metalness: 0.25,
-  });
-  const visorMat = new THREE.MeshPhysicalMaterial({
-    color: 0x032030,
-    roughness: 0.05,
-    metalness: 0.92,
-    clearcoat: 1.0,
   });
   const decalMat = new THREE.MeshStandardMaterial({
     map: decalTex,
@@ -513,20 +508,25 @@ export function buildProceduralF1Car(livery: CarLivery): ProceduralF1Handle {
   haloPillar.rotation.x = 0.28;
   group.add(haloPillar);
 
-  // Casco detallado del piloto + visera curva iridiscente + aleta dorsal de casco
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.145, 20, 18), accentMat);
-  helmet.position.set(0, 0.64, 0.13);
-  helmet.castShadow = true;
-  group.add(helmet);
-
-  const helmetTopFin = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.16), primaryMat);
-  helmetTopFin.position.set(0, 0.76, 0.11);
-  group.add(helmetTopFin);
-
-  const visorGeo = new THREE.CylinderGeometry(0.147, 0.147, 0.072, 16, 1, false, -0.75, 1.5);
-  const visor = new THREE.Mesh(visorGeo, visorMat);
-  visor.position.set(0, 0.645, 0.13);
-  group.add(visor);
+  // Casco 3D del piloto (estándar FIA o cascos temáticos de tienda)
+  const helmetAnchor = new THREE.Group();
+  helmetAnchor.position.set(0, 0.64, 0.13);
+  let activeHelmetSkin: HelmetSkinId = livery.helmetSkin ?? 'default';
+  const mountHelmet = (skin: HelmetSkinId, pal: CarLivery) => {
+    while (helmetAnchor.children.length > 0) {
+      const child = helmetAnchor.children[0];
+      helmetAnchor.remove(child);
+      disposeObject3D(child);
+    }
+    helmetAnchor.add(
+      buildProceduralHelmet(skin, {
+        primaryColor: pal.primaryColor,
+        accentColor: pal.accentColor,
+      })
+    );
+  };
+  mountHelmet(activeHelmetSkin, livery);
+  group.add(helmetAnchor);
 
   // 6. Alerón delantero multi-plano de 4 elementos con endplates esculpidos y diveplanes
   const fwMain = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.036, 0.26), carbonMat);
@@ -702,6 +702,12 @@ export function buildProceduralF1Car(livery: CarLivery): ProceduralF1Handle {
 
     paintNoseDecalCanvas(decalCanvas, next.number, next.accentColor);
     decalTex.needsUpdate = true;
+
+    const nextHelmetSkin: HelmetSkinId = next.helmetSkin ?? 'default';
+    if (nextHelmetSkin !== activeHelmetSkin || nextHelmetSkin === 'default') {
+      activeHelmetSkin = nextHelmetSkin;
+      mountHelmet(nextHelmetSkin, next);
+    }
   };
 
   const updateTyreCompound = (compound: TyreCompoundId) => {

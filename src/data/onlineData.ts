@@ -1,5 +1,6 @@
 import {
   DisciplineId,
+  HelmetSkinId,
   OnlineAuctionLot,
   OnlineAuctionState,
   OnlineCarPart,
@@ -84,6 +85,8 @@ export interface TrackSkinOffer {
   famaBonus: number;
   previewGradient: string;
   accentHex: string;
+  /** Si es false, se mantiene implementada en código pero oculta/reservada para futuras novedades */
+  forSale?: boolean;
 }
 
 export const TRACK_SKINS: TrackSkinOffer[] = [
@@ -96,6 +99,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 0,
     previewGradient: 'linear-gradient(135deg, #1f2937 0%, #374151 60%, #e00600 100%)',
     accentHex: '#00dce3',
+    forSale: true,
   },
   {
     id: 'galactic',
@@ -107,6 +111,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 18,
     previewGradient: 'linear-gradient(135deg, #070316 0%, #3b0764 52%, #00f7ff 100%)',
     accentHex: '#a855f7',
+    forSale: true,
   },
   {
     id: 'neon_cyber',
@@ -118,6 +123,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 15,
     previewGradient: 'linear-gradient(135deg, #060919 0%, #0e7490 55%, #ec4899 100%)',
     accentHex: '#ec4899',
+    forSale: true,
   },
   {
     id: 'solar_desert',
@@ -129,6 +135,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 14,
     previewGradient: 'linear-gradient(135deg, #2b1810 0%, #92400e 55%, #f59e0b 100%)',
     accentHex: '#f59e0b',
+    forSale: false,
   },
   {
     id: 'tropical_beach',
@@ -140,6 +147,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 14,
     previewGradient: 'linear-gradient(135deg, #0284c7 0%, #06b6d4 52%, #fbbf24 100%)',
     accentHex: '#06b6d4',
+    forSale: true,
   },
   {
     id: 'underwater_abyss',
@@ -151,6 +159,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 20,
     previewGradient: 'linear-gradient(135deg, #062c43 0%, #0891b2 55%, #2dd4bf 100%)',
     accentHex: '#2dd4bf',
+    forSale: true,
   },
   {
     id: 'lunar_base',
@@ -162,6 +171,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 19,
     previewGradient: 'linear-gradient(135deg, #090d16 0%, #475569 55%, #38bdf8 100%)',
     accentHex: '#38bdf8',
+    forSale: true,
   },
   {
     id: 'volcanic_caldera',
@@ -173,6 +183,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 18,
     previewGradient: 'linear-gradient(135deg, #1c0a06 0%, #9a3412 52%, #f97316 100%)',
     accentHex: '#ea580c',
+    forSale: true,
   },
   {
     id: 'sakura_spring',
@@ -184,6 +195,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 16,
     previewGradient: 'linear-gradient(135deg, #0284c7 0%, #f472b6 55%, #fbcfe8 100%)',
     accentHex: '#f472b6',
+    forSale: false,
   },
   {
     id: 'sahara_dunes',
@@ -195,6 +207,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 15,
     previewGradient: 'linear-gradient(135deg, #0369a1 0%, #d97706 58%, #fde047 100%)',
     accentHex: '#eab308',
+    forSale: false,
   },
   {
     id: 'arctic_glacier',
@@ -206,6 +219,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 17,
     previewGradient: 'linear-gradient(135deg, #0f172a 0%, #0d9488 48%, #bae6fd 100%)',
     accentHex: '#7dd3fc',
+    forSale: false,
   },
   {
     id: 'orbital_station',
@@ -217,6 +231,7 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 22,
     previewGradient: 'linear-gradient(135deg, #030712 0%, #312e81 55%, #22d3ee 100%)',
     accentHex: '#6366f1',
+    forSale: false,
   },
   {
     id: 'autumn_redwood',
@@ -228,8 +243,108 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 13,
     previewGradient: 'linear-gradient(135deg, #451a03 0%, #b45309 55%, #ef4444 100%)',
     accentHex: '#d97706',
+    forSale: false,
   },
 ];
+
+export const SALE_TRACK_SKINS: TrackSkinOffer[] = TRACK_SKINS.filter(
+  (skin) => skin.id !== 'default' && skin.forSale !== false
+);
+
+export interface HelmetSkinOffer {
+  id: HelmetSkinId;
+  name: string;
+  subtitle: string;
+  description: string;
+  coinsCost: number;
+  famaBonus: number;
+  previewGradient: string;
+  accentHex: string;
+}
+
+export const HELMET_SKINS: HelmetSkinOffer[] = [
+  {
+    id: 'default',
+    name: 'Casco Oficial FIA',
+    subtitle: 'ESTÁNDAR DE COMPETICIÓN',
+    description:
+      'Casco integral de fibra de carbono con visera iridiscente y aleta aerodinámica sincronizada con tu coche.',
+    coinsCost: 0,
+    famaBonus: 0,
+    previewGradient: 'linear-gradient(135deg, #1e293b 0%, #0284c7 65%, #38bdf8 100%)',
+    accentHex: '#0284c7',
+  },
+  {
+    id: 'panda',
+    name: 'Casco Panda',
+    subtitle: 'EDICIÓN ANIMAL · SOLO COSMÉTICO',
+    description:
+      'Carcasa blanco nieve con orejitas redondas en 3D, antifaz negro característico y hocico simpático.',
+    coinsCost: 8,
+    famaBonus: 12,
+    previewGradient: 'linear-gradient(135deg, #f8fafc 0%, #e2e8f0 52%, #1e293b 100%)',
+    accentHex: '#1e293b',
+  },
+  {
+    id: 'frog',
+    name: 'Casco Sapo',
+    subtitle: 'EDICIÓN ANFIBIA · SOLO COSMÉTICO',
+    description:
+      'Cúpula verde esmeralda brillante coronada con dos grandes ojos saltones en 3D y sonrisa ancha.',
+    coinsCost: 9,
+    famaBonus: 14,
+    previewGradient: 'linear-gradient(135deg, #16a34a 0%, #4ade80 60%, #fde047 100%)',
+    accentHex: '#16a34a',
+  },
+  {
+    id: 'hotdog',
+    name: 'Casco Perrito Salchicha',
+    subtitle: 'EDICIÓN DELI · SOLO COSMÉTICO',
+    description:
+      'Dos panecillos dorados abrazando una salchicha brillante en relieve con zigzag de mostaza en la cresta.',
+    coinsCost: 11,
+    famaBonus: 16,
+    previewGradient: 'linear-gradient(135deg, #d97706 0%, #f59e0b 48%, #b91c1c 100%)',
+    accentHex: '#b91c1c',
+  },
+  {
+    id: 'unicorn',
+    name: 'Casco Unicornio',
+    subtitle: 'EDICIÓN FANTASÍA · SOLO COSMÉTICO',
+    description:
+      'Blanco nacarado con orejitas pastel, crin multicolor en cascada y un cuerno dorado en espiral 3D.',
+    coinsCost: 14,
+    famaBonus: 18,
+    previewGradient: 'linear-gradient(135deg, #fdf4ff 0%, #f472b6 55%, #facc15 100%)',
+    accentHex: '#ec4899',
+  },
+  {
+    id: 'koala',
+    name: 'Casco Koala',
+    subtitle: 'EDICIÓN AUSTRALIA · SOLO COSMÉTICO',
+    description:
+      'Gris eucalipto con grandes orejas peludas bicolores a los lados y su inconfundible nariz ovalada.',
+    coinsCost: 10,
+    famaBonus: 15,
+    previewGradient: 'linear-gradient(135deg, #64748b 0%, #cbd5e1 62%, #10b981 100%)',
+    accentHex: '#64748b',
+  },
+  {
+    id: 'moon',
+    name: 'Casco Luna Llena',
+    subtitle: 'EDICIÓN ESPACIAL · SOLO COSMÉTICO',
+    description:
+      'Esfera lunar plateada con cráteres en relieve, visera dorada y un halo orbital girando alrededor.',
+    coinsCost: 12,
+    famaBonus: 17,
+    previewGradient: 'linear-gradient(135deg, #0f172a 0%, #475569 52%, #fde047 100%)',
+    accentHex: '#eab308',
+  },
+];
+
+export const SALE_HELMET_SKINS: HelmetSkinOffer[] = HELMET_SKINS.filter(
+  (helmet) => helmet.id !== 'default'
+);
 
 export const ONLINE_SPONSORS: OnlineSponsorOffer[] = [
   {
@@ -1190,6 +1305,11 @@ export function hydrateOnlineProfile(
         ? src.ownedTrackSkins
         : ['default'],
     equippedTrackSkin: src.equippedTrackSkin ?? 'default',
+    ownedHelmets:
+      Array.isArray(src.ownedHelmets) && src.ownedHelmets.length > 0
+        ? src.ownedHelmets
+        : ['default'],
+    equippedHelmet: src.equippedHelmet ?? 'default',
     carClass:
       src.carClass === 'gt' || src.carClass === 'resistencia' ? src.carClass : 'monoplazas',
     carStats,

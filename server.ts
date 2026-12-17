@@ -24,6 +24,7 @@ import {
   getOnlineHqBuildingUpgradeCostM,
   getOnlineHqUpgradeCostM,
   getWeeklyRankedPrizeM,
+  HELMET_SKINS,
   INTELLIGENCE_PACKS,
   levelToStars,
   MONEY_PACKS,
@@ -1195,6 +1196,11 @@ async function startServer() {
       return;
     }
 
+    if (skin.forSale === false) {
+      res.status(400).json({ error: 'Este aspecto de pista está reservado para próximas temporadas.' });
+      return;
+    }
+
     if (save.onlineProfile.coins < skin.coinsCost) {
       res.status(400).json({
         error: `Necesitas ${skin.coinsCost} Coins para desbloquear ${skin.name}.`,
@@ -1228,6 +1234,66 @@ async function startServer() {
     const nextProfile = { ...save.onlineProfile, equippedTrackSkin: skin.id };
     await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile, skin });
+  }));
+
+  app.post('/api/online/store/unlock-helmet', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const helmetId = typeof req.body?.helmetId === 'string' ? req.body.helmetId : '';
+    const helmet = HELMET_SKINS.find((h) => h.id === helmetId);
+    if (!helmet) {
+      res.status(400).json({ error: 'Casco 3D no encontrado.' });
+      return;
+    }
+
+    const save = await getUserSave(user.id);
+    if (helmet.id === 'default' || save.onlineProfile.ownedHelmets.includes(helmet.id)) {
+      const equippedProfile = {
+        ...save.onlineProfile,
+        ownedHelmets: save.onlineProfile.ownedHelmets.includes(helmet.id)
+          ? save.onlineProfile.ownedHelmets
+          : [...save.onlineProfile.ownedHelmets, helmet.id],
+        equippedHelmet: helmet.id,
+      };
+      await saveUserOnlineProfile(user.id, equippedProfile);
+      res.json({ onlineProfile: equippedProfile, helmet, alreadyOwned: true });
+      return;
+    }
+
+    if (save.onlineProfile.coins < helmet.coinsCost) {
+      res.status(400).json({
+        error: `Necesitas ${helmet.coinsCost} Coins para desbloquear ${helmet.name}.`,
+      });
+      return;
+    }
+
+    const nextProfile = {
+      ...save.onlineProfile,
+      coins: save.onlineProfile.coins - helmet.coinsCost,
+      ownedHelmets: [...save.onlineProfile.ownedHelmets, helmet.id],
+      equippedHelmet: helmet.id,
+      onlineFama: Math.min(200, save.onlineProfile.onlineFama + helmet.famaBonus),
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile, helmet, alreadyOwned: false });
+  }));
+
+  app.post('/api/online/store/equip-helmet', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const helmetId = typeof req.body?.helmetId === 'string' ? req.body.helmetId : '';
+    const helmet = HELMET_SKINS.find((h) => h.id === helmetId);
+    const save = await getUserSave(user.id);
+    if (!helmet || (helmet.id !== 'default' && !save.onlineProfile.ownedHelmets.includes(helmet.id))) {
+      res.status(403).json({ error: 'Debes desbloquear este casco antes de equiparlo.' });
+      return;
+    }
+
+    const nextProfile = { ...save.onlineProfile, equippedHelmet: helmet.id };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile, helmet });
   }));
 
   app.post('/api/online/store/redeem-intelligence', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {

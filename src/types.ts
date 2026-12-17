@@ -255,12 +255,22 @@ export interface WeekendState {
   tyreStock?: Record<TyreCompoundId, number>;
 }
 
+export type HelmetSkinId =
+  | 'default'
+  | 'panda'
+  | 'frog'
+  | 'hotdog'
+  | 'unicorn'
+  | 'koala'
+  | 'moon';
+
 export interface CarLivery {
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
   number: string;
   finish: 'mate' | 'brillo' | 'carbono';
+  helmetSkin?: HelmetSkinId;
 }
 
 export interface AccountState {
@@ -698,6 +708,8 @@ export interface OnlineProfileState {
   joinedLeagueIds: string[];
   ownedTrackSkins: TrackSkinId[];
   equippedTrackSkin: TrackSkinId;
+  ownedHelmets: HelmetSkinId[];
+  equippedHelmet: HelmetSkinId;
   carClass: DisciplineId;
   carStats: OnlineCarStats;
   carParts: OnlineCarPart[];

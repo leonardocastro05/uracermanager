@@ -248,6 +248,8 @@ export function RaceTrack3D({
     playerLivery.secondaryColor,
     playerLivery.accentColor,
     playerLivery.finish,
+    playerLivery.number,
+    playerLivery.helmetSkin,
   ]);
 
   useEffect(() => {

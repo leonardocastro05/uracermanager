@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { CarLivery, DisciplineId } from '../types';
+import { CarLivery, DisciplineId, HelmetSkinId } from '../types';
 import { disposeObject3D, ProceduralF1Handle } from './f1Builder';
+import { buildProceduralHelmet } from './helmetBuilder';
 import { buildVehicleByDiscipline } from './vehicleBuilders';
 
 export interface OnlineGarage3DBuild {
@@ -88,6 +89,7 @@ export function buildOnlineGarage3D(options: {
   maxAnisotropy: number;
   seriesTierIndex?: number;
   bannerTitle?: string;
+  showHelmetStand?: boolean;
 }): OnlineGarage3DBuild {
   const root = new THREE.Group();
   const maxAniso = options.maxAnisotropy;
@@ -249,6 +251,65 @@ export function buildOnlineGarage3D(options: {
   );
   carPivot.add(carHandle.group);
 
+  // 4b. Pedestal expositor para el casco 3D del piloto (visible en todas las disciplinas Online)
+  let helmetStandPivot: THREE.Group | null = null;
+  let activeStandHelmet: HelmetSkinId = options.livery.helmetSkin ?? 'default';
+
+  const mountStandHelmet = (skin: HelmetSkinId, liv: CarLivery) => {
+    if (!helmetStandPivot) return;
+    while (helmetStandPivot.children.length > 0) {
+      const child = helmetStandPivot.children[0];
+      helmetStandPivot.remove(child);
+      disposeObject3D(child);
+    }
+    const mesh = buildProceduralHelmet(skin, {
+      primaryColor: liv.primaryColor,
+      accentColor: liv.accentColor,
+    });
+    mesh.scale.setScalar(1.42);
+    helmetStandPivot.add(mesh);
+  };
+
+  if (options.showHelmetStand) {
+    const standGroup = new THREE.Group();
+    standGroup.position.set(-1.95, 0.02, 1.5);
+
+    const baseDisc = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.34, 0.06, 28),
+      cabinetBodyMat
+    );
+    baseDisc.position.y = 0.03;
+    baseDisc.castShadow = true;
+    standGroup.add(baseDisc);
+
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.036, 0.052, 0.72, 16),
+      ribMat
+    );
+    pillar.position.y = 0.39;
+    pillar.castShadow = true;
+    standGroup.add(pillar);
+
+    const trayDisc = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.14, 0.04, 24),
+      cabinetBodyMat
+    );
+    trayDisc.position.y = 0.76;
+    standGroup.add(trayDisc);
+
+    const trayRing = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.012, 8, 28), ringMat);
+    trayRing.rotation.x = Math.PI / 2;
+    trayRing.position.y = 0.78;
+    standGroup.add(trayRing);
+
+    helmetStandPivot = new THREE.Group();
+    helmetStandPivot.position.y = 0.99;
+    mountStandHelmet(activeStandHelmet, options.livery);
+    standGroup.add(helmetStandPivot);
+
+    root.add(standGroup);
+  }
+
   // 5. Anillo escáner 3D para feedback al invertir Puntos de Inteligencia o Reparar
   const pulseMat = new THREE.MeshBasicMaterial({
     color: 0x0ea5e9,
@@ -282,6 +343,14 @@ export function buildOnlineGarage3D(options: {
       currentLivery = livery;
       carHandle.updateLivery(livery);
     }
+
+    if (helmetStandPivot) {
+      const nextHelmet: HelmetSkinId = livery.helmetSkin ?? 'default';
+      if (nextHelmet !== activeStandHelmet || nextHelmet === 'default') {
+        activeStandHelmet = nextHelmet;
+        mountStandHelmet(nextHelmet, livery);
+      }
+    }
   };
 
   const triggerStatPulse = (accentHex = '#0ea5e9') => {
@@ -295,6 +364,11 @@ export function buildOnlineGarage3D(options: {
     if (autoSpin) {
       carPivot.rotation.y += dt * 0.42;
       turntable.rotation.y += dt * 0.42;
+    }
+
+    if (helmetStandPivot) {
+      helmetStandPivot.rotation.y += dt * 0.72;
+      helmetStandPivot.position.y = 0.99 + Math.sin(elapsed * 2.4) * 0.02;
     }
 
     if (pulseTimer > 0) {

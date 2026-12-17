@@ -5,10 +5,118 @@ import {
   INTELLIGENCE_PACKS,
   MONEY_PACKS,
   REPAIR_PACKS,
+  SALE_HELMET_SKINS,
+  SALE_TRACK_SKINS,
   TRACK_SKINS,
 } from '../data/onlineData';
+import { HelmetSkinId } from '../types';
 
-type StoreSectionFilter = 'all' | 'coins' | 'money' | 'points' | 'parts' | 'skins';
+type StoreSectionFilter = 'all' | 'coins' | 'money' | 'points' | 'parts' | 'helmets' | 'skins';
+
+function HelmetCardIllustration({ id }: { id: HelmetSkinId }) {
+  switch (id) {
+    case 'panda':
+      return (
+        <svg viewBox="0 0 88 88" className="w-16 h-16 drop-shadow-md" aria-hidden="true">
+          <circle cx="24" cy="24" r="11" fill="#1e293b" />
+          <circle cx="64" cy="24" r="11" fill="#1e293b" />
+          <circle cx="44" cy="48" r="27" fill="#f8fafc" stroke="#1e293b" strokeWidth="2.5" />
+          <ellipse cx="33" cy="44" rx="7.5" ry="9.5" transform="rotate(-14 33 44)" fill="#1e293b" />
+          <ellipse cx="55" cy="44" rx="7.5" ry="9.5" transform="rotate(14 55 44)" fill="#1e293b" />
+          <circle cx="34" cy="43" r="2.5" fill="#ffffff" />
+          <circle cx="54" cy="43" r="2.5" fill="#ffffff" />
+          <circle cx="26" cy="54" r="3.5" fill="#fda4af" opacity="0.85" />
+          <circle cx="62" cy="54" r="3.5" fill="#fda4af" opacity="0.85" />
+          <ellipse cx="44" cy="54" rx="5" ry="3.5" fill="#1e293b" />
+          <path d="M 38 61 Q 44 65 50 61" fill="none" stroke="#1e293b" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'frog':
+      return (
+        <svg viewBox="0 0 88 88" className="w-16 h-16 drop-shadow-md" aria-hidden="true">
+          <circle cx="28" cy="25" r="11" fill="#22c55e" stroke="#14532d" strokeWidth="2" />
+          <circle cx="60" cy="25" r="11" fill="#22c55e" stroke="#14532d" strokeWidth="2" />
+          <circle cx="28" cy="25" r="6.5" fill="#fef08a" />
+          <circle cx="60" cy="25" r="6.5" fill="#fef08a" />
+          <rect x="23" y="23.5" width="10" height="3" rx="1.5" fill="#0f172a" />
+          <rect x="55" y="23.5" width="10" height="3" rx="1.5" fill="#0f172a" />
+          <ellipse cx="44" cy="51" rx="28" ry="24" fill="#22c55e" stroke="#14532d" strokeWidth="2.5" />
+          <ellipse cx="44" cy="59" rx="22" ry="13" fill="#bef264" />
+          <path d="M 27 54 Q 44 66 61 54" fill="none" stroke="#14532d" strokeWidth="2.6" strokeLinecap="round" />
+          <circle cx="38" cy="46" r="1.8" fill="#14532d" />
+          <circle cx="50" cy="46" r="1.8" fill="#14532d" />
+        </svg>
+      );
+    case 'hotdog':
+      return (
+        <svg viewBox="0 0 88 88" className="w-16 h-16 drop-shadow-md" aria-hidden="true">
+          <rect x="14" y="34" width="60" height="32" rx="16" fill="#eab308" stroke="#78350f" strokeWidth="2.2" />
+          <rect x="10" y="24" width="68" height="22" rx="11" fill="#b91c1c" stroke="#7f1d1d" strokeWidth="2.2" />
+          <path
+            d="M 18 35 Q 25 27 31 35 T 44 35 T 57 35 T 70 35"
+            fill="none"
+            stroke="#fde047"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+          />
+          <rect x="26" y="51" width="36" height="8" rx="4" fill="#0f172a" />
+          <circle cx="24" cy="56" r="1.6" fill="#fef9c3" />
+          <circle cx="64" cy="57" r="1.6" fill="#fef9c3" />
+        </svg>
+      );
+    case 'unicorn':
+      return (
+        <svg viewBox="0 0 88 88" className="w-16 h-16 drop-shadow-md" aria-hidden="true">
+          <polygon points="44,6 36,30 52,30" fill="#facc15" stroke="#a16207" strokeWidth="2" />
+          <line x1="39" y1="18" x2="49" y2="16" stroke="#a16207" strokeWidth="1.6" />
+          <line x1="37" y1="24" x2="51" y2="22" stroke="#a16207" strokeWidth="1.6" />
+          <polygon points="24,25 18,41 31,37" fill="#ffffff" stroke="#ec4899" strokeWidth="1.8" />
+          <polygon points="64,25 70,41 57,37" fill="#ffffff" stroke="#ec4899" strokeWidth="1.8" />
+          <circle cx="44" cy="52" r="24" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2.2" />
+          <path d="M 27 50 Q 44 43 61 50 L 58 60 Q 44 55 30 60 Z" fill="#4c1d95" />
+          <circle cx="64" cy="36" r="5" fill="#f43f5e" />
+          <circle cx="67" cy="44" r="5" fill="#f59e0b" />
+          <circle cx="67" cy="52" r="5" fill="#38bdf8" />
+        </svg>
+      );
+    case 'koala':
+      return (
+        <svg viewBox="0 0 88 88" className="w-16 h-16 drop-shadow-md" aria-hidden="true">
+          <circle cx="20" cy="40" r="15" fill="#94a3b8" stroke="#475569" strokeWidth="2" />
+          <circle cx="68" cy="40" r="15" fill="#94a3b8" stroke="#475569" strokeWidth="2" />
+          <circle cx="20" cy="41" r="9" fill="#f1f5f9" />
+          <circle cx="68" cy="41" r="9" fill="#f1f5f9" />
+          <circle cx="44" cy="49" r="24" fill="#94a3b8" stroke="#475569" strokeWidth="2.2" />
+          <circle cx="34" cy="45" r="3" fill="#0f172a" />
+          <circle cx="54" cy="45" r="3" fill="#0f172a" />
+          <ellipse cx="44" cy="54" rx="6.5" ry="9" fill="#1e293b" />
+        </svg>
+      );
+    case 'moon':
+      return (
+        <svg viewBox="0 0 88 88" className="w-16 h-16 drop-shadow-md" aria-hidden="true">
+          <ellipse
+            cx="44"
+            cy="46"
+            rx="37"
+            ry="13"
+            transform="rotate(-18 44 46)"
+            fill="none"
+            stroke="#facc15"
+            strokeWidth="3"
+          />
+          <circle cx="44" cy="46" r="24" fill="#e2e8f0" stroke="#64748b" strokeWidth="2.2" />
+          <circle cx="35" cy="36" r="5" fill="#94a3b8" />
+          <circle cx="55" cy="38" r="4" fill="#94a3b8" />
+          <circle cx="49" cy="59" r="5.5" fill="#94a3b8" />
+          <path d="M 27 47 Q 44 42 61 47 L 58 54 Q 44 50 30 54 Z" fill="#f59e0b" />
+          <circle cx="77" cy="34" r="4.5" fill="#facc15" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
 
 export function OnlineStorePanel() {
   const {
@@ -19,6 +127,8 @@ export function OnlineStorePanel() {
     buyRepairWithCoins,
     unlockTrackSkin,
     equipTrackSkin,
+    unlockHelmetSkin,
+    equipHelmetSkin,
   } = useGame();
 
   const [sectionFilter, setSectionFilter] = useState<StoreSectionFilter>('all');
@@ -56,10 +166,22 @@ export function OnlineStorePanel() {
     setCheckoutLoading(false);
   };
 
+  // Mantener exactamente 6 pistas a la venta (+ cualquier skin reservada solo si el usuario ya la tuviera desbloqueada)
+  const visibleTrackSkins = [
+    ...SALE_TRACK_SKINS,
+    ...TRACK_SKINS.filter(
+      (s) =>
+        s.id !== 'default' &&
+        s.forSale === false &&
+        onlineProfile.ownedTrackSkins.includes(s.id)
+    ),
+  ];
+
   const showCoins = sectionFilter === 'all' || sectionFilter === 'coins';
   const showMoney = sectionFilter === 'all' || sectionFilter === 'money';
   const showPoints = sectionFilter === 'all' || sectionFilter === 'points';
   const showParts = sectionFilter === 'all' || sectionFilter === 'parts';
+  const showHelmets = sectionFilter === 'all' || sectionFilter === 'helmets';
   const showSkins = sectionFilter === 'all' || sectionFilter === 'skins';
 
   return (
@@ -186,7 +308,8 @@ export function OnlineStorePanel() {
               { id: 'money', label: 'Liquidez' },
               { id: 'points', label: 'P. Inteligencia' },
               { id: 'parts', label: 'Piezas' },
-              { id: 'skins', label: 'Aspectos 3D' },
+              { id: 'helmets', label: 'Cascos 3D' },
+              { id: 'skins', label: 'Pistas 3D' },
             ] as const
           ).map((tab) => (
             <button
@@ -438,23 +561,173 @@ export function OnlineStorePanel() {
         </section>
       )}
 
-      {/* 5. ASPECTOS VISUALES 3D */}
+      {/* 5. CASCOS 3D DE PILOTO (6 MODELOS EN TIENDA) */}
+      {showHelmets && (
+        <section className="bg-white/55 backdrop-blur-md border border-white/80 shadow-[0_8px_28px_rgba(15,23,42,0.08)] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-3">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 tracking-tight">
+                Cascos 3D de Piloto
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Visibles en tu piloto dentro del garaje 3D y en carrera · 6 modelos exclusivos de temporada.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {onlineProfile.equippedHelmet === 'default' ? (
+                <span className="px-3 py-1.5 bg-sky-100 border border-sky-300 text-xs font-bold text-sky-800">
+                  Casco FIA equipado
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busyId === 'helmet-default'}
+                  onClick={async () => {
+                    if (busyId) return;
+                    setBusyId('helmet-default');
+                    try {
+                      await equipHelmetSkin('default');
+                    } finally {
+                      setBusyId(null);
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer transition-colors"
+                >
+                  Usar Casco FIA (Gratis)
+                </button>
+              )}
+              <span className="text-xs font-semibold text-amber-700">6 cascos · +Fama</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {SALE_HELMET_SKINS.map((helmet) => {
+              const owned = onlineProfile.ownedHelmets.includes(helmet.id);
+              const equipped = onlineProfile.equippedHelmet === helmet.id;
+              const enough = onlineProfile.coins >= helmet.coinsCost;
+              const busy = busyId === `helmet-${helmet.id}`;
+              return (
+                <div
+                  key={helmet.id}
+                  className={`bg-white/75 hover:bg-white/92 border overflow-hidden flex flex-col justify-between transition-all shadow-sm ${
+                    equipped ? 'border-amber-500 ring-2 ring-amber-400/35' : 'border-white/90'
+                  }`}
+                >
+                  <div>
+                    <div
+                      className="h-28 p-4 flex items-center justify-between gap-3"
+                      style={{ background: helmet.previewGradient }}
+                    >
+                      <HelmetCardIllustration id={helmet.id} />
+                      <div className="flex flex-col items-end justify-between h-full text-right">
+                        <span className="text-[10px] font-bold text-slate-900 bg-white/85 px-2 py-0.5 border border-white">
+                          {helmet.subtitle}
+                        </span>
+                        <span className="text-xs font-extrabold text-white bg-slate-900/75 px-2.5 py-0.5 tabular-nums">
+                          +{helmet.famaBonus} Fama
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-4 space-y-1.5">
+                      <h4 className="text-base font-bold text-slate-900">{helmet.name}</h4>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {helmet.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-4 pt-0">
+                    {equipped ? (
+                      <div className="w-full py-2.5 min-h-[40px] flex items-center justify-center bg-amber-100 border border-amber-300 text-xs font-bold text-amber-900">
+                        Equipado en piloto
+                      </div>
+                    ) : owned ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (busyId) return;
+                          setBusyId(`helmet-${helmet.id}`);
+                          try {
+                            await equipHelmetSkin(helmet.id);
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className="w-full py-2.5 min-h-[40px] bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 transition-colors"
+                      >
+                        Equipar casco
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!enough || busy}
+                        onClick={async () => {
+                          if (busyId) return;
+                          setBusyId(`helmet-${helmet.id}`);
+                          try {
+                            await unlockHelmetSkin(helmet.id);
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className="w-full py-2.5 min-h-[40px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 transition-colors"
+                      >
+                        {busy ? 'Desbloqueando...' : `Desbloquear · ${helmet.coinsCost} Coins`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 6. ASPECTOS VISUALES DE PISTA 3D (6 MODELOS EN TIENDA) */}
       {showSkins && (
         <section className="bg-white/55 backdrop-blur-md border border-white/80 shadow-[0_8px_28px_rgba(15,23,42,0.08)] p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-900/10 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900 tracking-tight">
                 Aspectos Visuales de Pista 3D
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
-                Estética ambiental del circuito sin ventajas mecánicas en carrera.
+                Estética ambiental del circuito sin ventajas mecánicas · 6 temáticas activas en rotación.
               </p>
             </div>
-            <span className="text-xs font-semibold text-violet-700">Cosméticos + Fama</span>
+
+            <div className="flex items-center gap-2.5">
+              {onlineProfile.equippedTrackSkin === 'default' ? (
+                <span className="px-3 py-1.5 bg-violet-100 border border-violet-300 text-xs font-bold text-violet-800">
+                  Asfalto FIA equipado
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busyId === 'default'}
+                  onClick={async () => {
+                    if (busyId) return;
+                    setBusyId('default');
+                    try {
+                      await equipTrackSkin('default');
+                    } finally {
+                      setBusyId(null);
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer transition-colors"
+                >
+                  Usar Asfalto FIA (Gratis)
+                </button>
+              )}
+              <span className="text-xs font-semibold text-violet-700">6 pistas · +Fama</span>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            {TRACK_SKINS.map((skin) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {visibleTrackSkins.map((skin) => {
               const owned = onlineProfile.ownedTrackSkins.includes(skin.id);
               const equipped = onlineProfile.equippedTrackSkin === skin.id;
               const enough = onlineProfile.coins >= skin.coinsCost;

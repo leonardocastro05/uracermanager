@@ -151,7 +151,10 @@ export function OnlineModeScreen() {
 
     const override: OnlineRaceOverride = {
       teamName: account.teamName || 'uRacer Racing Team',
-      livery: onlineLivery,
+      livery: {
+        ...onlineLivery,
+        helmetSkin: onlineProfile.equippedHelmet,
+      },
       discipline: disc,
       trackSkin: onlineProfile.equippedTrackSkin,
       drivers: [
