@@ -45,7 +45,7 @@
   --color-on-tertiary-container: #452604;
   --color-on-primary-container: #2e1802;
   --color-tertiary-fixed: #fde68a;
-  --color-background: #0f1016;
+  --color-background: #edeae436;
   --color-error: #ffb4ab;
   --color-inverse-on-surface: #252834;
   --color-on-secondary-fixed-variant: #7f1d1d;
@@ -63,13 +63,13 @@
 @layer base {
   html {
     background-color: #090a0f;
-    color: #edeae4;
+    color: #edeae436;
     font-family: "Rajdhani", sans-serif;
   }
 
   body {
     background-color: #0f1016;
-    color: #edeae4;
+    color: #edeae436;
     overflow-x: hidden;
     font-family: "Rajdhani", sans-serif;
   }
@@ -126,6 +126,11 @@
   font-family: "Rajdhani", sans-serif;
   font-weight: 700;
   letter-spacing: 0.02em;
+}
+
+.font-store {
+  font-family: "Plus Jakarta Sans", "Rajdhani", sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 .glass-panel {

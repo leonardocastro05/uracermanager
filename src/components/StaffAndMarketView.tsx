@@ -19,30 +19,37 @@ import { PersonPortrait } from './PersonPortrait';
 
 function StarRating({ stars }: { stars: number }) {
   const items = [1, 2, 3, 4, 5];
+  const full = Math.floor(stars);
+  const half = stars - full >= 0.5;
+  const starPath =
+    'M12 2.2l2.92 6.08 6.7.93-4.88 4.7 1.18 6.69L12 17.42 6.08 20.6l1.18-6.69L2.38 9.21l6.7-.93L12 2.2z';
+  const leftHalfPath =
+    'M12 2.2v15.22l-5.92 3.18 1.18-6.69-4.88-4.7 6.7-.93L12 2.2z';
+
   return (
     <div className="flex items-center gap-0.5" aria-label={`${stars} de 5 estrellas`}>
       {items.map((n) => {
-        if (stars >= n) {
-          return (
-            <span
-              key={n}
-              className="material-symbols-outlined material-symbols-filled text-tertiary-fixed-dim text-base"
-            >
-              star
-            </span>
-          );
-        }
-        if (stars >= n - 0.5) {
-          return (
-            <span key={n} className="material-symbols-outlined text-tertiary-fixed-dim text-base">
-              star_half
-            </span>
-          );
-        }
+        const isFull = n <= full;
+        const isHalf = !isFull && half && n === full + 1;
         return (
-          <span key={n} className="material-symbols-outlined text-on-surface-variant/40 text-base">
-            star_outline
-          </span>
+          <svg key={n} viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+            <path
+              d={starPath}
+              fill={isFull ? '#facc15' : '#334155'}
+              stroke={isFull ? '#d97706' : '#64748b'}
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            {isHalf && (
+              <path
+                d={leftHalfPath}
+                fill="#facc15"
+                stroke="#d97706"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+            )}
+          </svg>
         );
       })}
       <span className="font-data-mono text-xs text-tertiary-fixed-dim ml-1.5 tabular-nums">

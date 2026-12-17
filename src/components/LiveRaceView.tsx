@@ -23,6 +23,7 @@ import {
   isMulticlassRace,
   isSharedCarDiscipline,
 } from '../data/tyrePhysics';
+import { computeOnlineHealthLossPerRace } from '../data/onlineData';
 import {
   CarLivery,
   CircuitSpec,
@@ -70,6 +71,10 @@ export interface OnlineRaceOverride {
     drsLvl: number;
     chassisLvl: number;
   };
+  tecnologiaLvl?: number;
+  driverPhysical?: number;
+  driverHealth?: number;
+  carPerformanceBonus?: number;
   leagueMembers?: OnlineLeagueMember[];
   totalLapsOverride?: number;
   gridPosition?: number;
@@ -176,9 +181,10 @@ function buildInitialGrid(
   onlineConfig?: OnlineRaceOverride,
   seriesTierIndex?: number
 ): SimCarState[] {
-  const isGT = discipline === 'gt';
-  const isEndurance = discipline === 'resistencia';
-  const isSharedCar = isSharedCarDiscipline(discipline);
+  const isGT = !onlineConfig && discipline === 'gt';
+  const isEndurance = !onlineConfig && discipline === 'resistencia';
+  const isSharedCar = !onlineConfig && isSharedCarDiscipline(discipline);
+  const isSingleCar = Boolean(onlineConfig) || isSharedCar;
   const effectiveTier = seriesTierIndex ?? story?.seriesTierIndex ?? (onlineConfig ? 2 : 0);
   const isGTDiv1 = isGT && effectiveTier === 0;
   const isMulti = !onlineConfig && isMulticlassRace(discipline, effectiveTier);
@@ -223,7 +229,8 @@ function buildInitialGrid(
     const hqBoost =
       (onlineConfig.hqStats.engineLvl - 1) * 0.45 +
       (onlineConfig.hqStats.aeroLvl - 1) * 0.38 +
-      (onlineConfig.hqStats.chassisLvl - 1) * 0.25;
+      (onlineConfig.hqStats.chassisLvl - 1) * 0.25 +
+      (onlineConfig.carPerformanceBonus ?? 0);
     p1BaseSkill = 58 + (d1?.pace ?? 55) * 0.36 + hqBoost;
     p2BaseSkill = 56 + (d2?.pace ?? 50) * 0.36 + hqBoost;
     p3BaseSkill = 55 + (d3?.pace ?? 50) * 0.36 + hqBoost;
@@ -284,13 +291,11 @@ function buildInitialGrid(
       defense: story?.drivers[1]?.defense ?? 72,
     },
   ];
-  const hasThirdDriver =
-    isEndurance &&
-    ((onlineConfig && onlineConfig.drivers.length >= 3) || (!onlineConfig && Boolean(story?.drivers[2])));
-  if (hasThirdDriver || (isEndurance && !onlineConfig)) {
+  const hasThirdDriver = isEndurance && Boolean(story?.drivers[2]);
+  if (hasThirdDriver || isEndurance) {
     gtCrew.push({
       slot: 3,
-      id: onlineConfig?.drivers[2]?.id ?? story?.drivers[2]?.id ?? 'p3',
+      id: story?.drivers[2]?.id ?? 'p3',
       fullName: p3Name,
       shortName: getSurname(p3Name),
       baseSkill: p3BaseSkill,
@@ -310,7 +315,7 @@ function buildInitialGrid(
     isSharedGTCar: isSharedCar,
     activeDriverSlot: 1,
     crewDrivers: isSharedCar ? gtCrew : undefined,
-    driverHealth: { 1: 100, 2: 100, 3: 100 },
+    driverHealth: { 1: onlineConfig?.driverHealth ?? 100, 2: 100, 3: 100 },
     driverDriveTimeSec: { 1: 0, 2: 0, 3: 0 },
     driverSwapRequested: false,
     driverSwapTargetSlot: 2,
@@ -446,7 +451,7 @@ function buildInitialGrid(
   const freeClassSlots: number[] = [];
   for (let s = 1; s <= classSize; s++) {
     const absSlot = classGridOffset + s;
-    if (absSlot !== p1Grid && (isSharedCar || absSlot !== p2Grid)) {
+    if (absSlot !== p1Grid && (isSingleCar || absSlot !== p2Grid)) {
       freeClassSlots.push(absSlot);
     }
   }
@@ -691,7 +696,7 @@ function buildInitialGrid(
     });
   }
 
-  if (isSharedCar) {
+  if (isSingleCar) {
     cars.push(p1Car);
   } else {
     cars.push(p1Car, p2Car);
@@ -747,10 +752,11 @@ export function LiveRaceView({
   const activeTrackSkin: TrackSkinId = onlineRaceConfig?.trackSkin ?? 'default';
 
   const isOnlineRace = Boolean(onlineRaceConfig);
-  const isGT = activeDiscipline === 'gt';
-  const isEndurance = activeDiscipline === 'resistencia';
-  const isSharedCar = isSharedCarDiscipline(activeDiscipline);
-  const hasFuelLitersSystem = !isEndurance && (isGT || isOnlineRace);
+  const isGT = !isOnlineRace && activeDiscipline === 'gt';
+  const isEndurance = !isOnlineRace && activeDiscipline === 'resistencia';
+  const isSharedCar = !isOnlineRace && isSharedCarDiscipline(activeDiscipline);
+  const isSingleCarRace = isSharedCar || isOnlineRace;
+  const hasFuelLitersSystem = isOnlineRace || (!isEndurance && isGT);
   const gtTierIndex = onlineRaceConfig ? 2 : story?.seriesTierIndex ?? 0;
   const isGTDiv1 = isGT && gtTierIndex === 0;
   const isMulti = !onlineRaceConfig && isMulticlassRace(activeDiscipline, gtTierIndex);
@@ -819,7 +825,7 @@ export function LiveRaceView({
   const [speedMult, setSpeedMult] = useState<1 | 2 | 3 | 4>(1);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [camMode, setCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
-  const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>(isSharedCar ? 1 : 'ambos');
+  const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>(isSingleCarRace ? 1 : 'ambos');
   const [showTower, setShowTower] = useState(true);
   const [showMobileTower, setShowMobileTower] = useState(false);
   const [towerClassFilter, setTowerClassFilter] = useState<'all' | 'HYP' | 'GT'>('all');
@@ -867,10 +873,10 @@ export function LiveRaceView({
     : onlineRaceConfig?.hqStats.chassisLvl ?? 1;
   const batteryLvl = story
     ? story.hqModules.find((m) => m.id === 'battery')?.level ?? 1
-    : onlineRaceConfig?.hqStats.engineLvl ?? 1;
+    : onlineRaceConfig?.tecnologiaLvl ?? onlineRaceConfig?.hqStats.engineLvl ?? 1;
   const drsLvl = story
     ? story.hqModules.find((m) => m.id === 'drs')?.level ?? 1
-    : onlineRaceConfig?.hqStats.drsLvl ?? 1;
+    : onlineRaceConfig?.tecnologiaLvl ?? onlineRaceConfig?.hqStats.drsLvl ?? 1;
   const tyresLvl = story ? story.hqModules.find((m) => m.id === 'tyres')?.level ?? 0 : 0;
   const raceDifficulty = story?.difficulty ?? 'desafiante';
 
@@ -946,14 +952,14 @@ export function LiveRaceView({
     if (startPhase !== 'strategy' || emergencyCheckedRef.current) return;
     if (!weekendTyreStock) return;
     emergencyCheckedRef.current = true;
-    const neededSets = isSharedCar ? 1 : 2;
+    const neededSets = isSingleCarRace ? 1 : 2;
     const totalDry =
       (weekendTyreStock.S ?? 0) + (weekendTyreStock.M ?? 0) + (weekendTyreStock.H ?? 0);
     if (totalDry < neededSets) {
       ensureEmergencyRaceTyresRef.current(neededSets);
       showToast('FIA asignó juegos Duros (H) de emergencia para poder disputar la carrera.');
     }
-  }, [startPhase, weekendTyreStock, isSharedCar, showToast]);
+  }, [startPhase, weekendTyreStock, isSingleCarRace, showToast]);
 
   useEffect(() => {
     if (!weekendTyreStock) return;
@@ -1071,7 +1077,7 @@ export function LiveRaceView({
     });
     const p1CarObj = sorted.find((c) => c.driverIndex === 1);
     const p1Final = (isMulti && p1CarObj ? classPosById.get(p1CarObj.id) : undefined) ?? p1CarObj?.position ?? 10;
-    const p2Final = isSharedCar
+    const p2Final = isSingleCarRace
       ? p1Final
       : sorted.find((c) => c.driverIndex === 2)?.position ?? 14;
     const classification = sorted.map((c) => ({
@@ -1730,6 +1736,17 @@ export function LiveRaceView({
               ? dtSim * 0.42 * healthMult
               : lapInc * gtHealthLossPerLapBase * healthMult;
             car.driverHealth[activeSlot] = Math.max(20, car.driverHealth[activeSlot] - drain);
+          } else if (isOnlineRace && car.driverIndex === 1 && car.driverHealth) {
+            // En Online hay 1 solo piloto sin relevos: su salud cae muy lentamente según su Físico (1-50)
+            const healthMult =
+              car.paceMode === 'empujar' ? 1.25 : car.paceMode === 'conservar' ? 0.78 : 1.0;
+            const onlineLossPerLap =
+              computeOnlineHealthLossPerRace(onlineRaceConfig?.driverPhysical ?? 20) /
+              Math.max(10, totalSimLaps);
+            car.driverHealth[1] = Math.max(
+              20,
+              car.driverHealth[1] - lapInc * onlineLossPerLap * healthMult
+            );
           }
 
           const staminaLoss =
@@ -1913,7 +1930,7 @@ export function LiveRaceView({
   const leaderDist = cars[0]?.totalDist ?? 1;
   const leaderLap = Math.max(1, Math.floor(leaderDist));
   const p1Car = cars.find((c) => c.driverIndex === 1) ?? cars[0];
-  const p2Car = isSharedCar ? null : cars.find((c) => c.driverIndex === 2) ?? cars[1];
+  const p2Car = isSingleCarRace ? null : cars.find((c) => c.driverIndex === 2) ?? cars[1];
 
   // Sincronización limpia del clima (sin mutar estado dentro de setCars)
   useEffect(() => {
@@ -2702,6 +2719,27 @@ export function LiveRaceView({
             </p>
           </div>
         </button>
+
+        {isOnlineRace && car.driverHealth && (
+          <div className="bg-[#090d18] border border-outline-variant/35 p-2 space-y-1">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-label-caps text-on-surface-variant">
+                SALUD PILOTO (FÍS. {onlineRaceConfig?.driverPhysical ?? 20})
+              </span>
+              <span className="font-data-mono font-bold text-emerald-400 tabular-nums">
+                {Math.round(car.driverHealth[1])}%
+              </span>
+            </div>
+            <div className="h-1.5 bg-white/10">
+              <div
+                className={`h-full transition-all ${
+                  car.driverHealth[1] < 40 ? 'bg-amber-400' : 'bg-emerald-400'
+                }`}
+                style={{ width: `${Math.min(100, car.driverHealth[1])}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {isEndurance ? (
           <div className="space-y-1">
@@ -3662,9 +3700,9 @@ export function LiveRaceView({
 
               <button
                 type="button"
-                disabled={isSharedCar ? !startComp1 : !startComp1 || !startComp2}
+                disabled={isSingleCarRace ? !startComp1 : !startComp1 || !startComp2}
                 onClick={() => {
-                  if (isSharedCar) {
+                  if (isSingleCarRace) {
                     if (!startComp1) return;
                   } else if (!startComp1 || !startComp2) {
                     return;
@@ -3673,7 +3711,7 @@ export function LiveRaceView({
                   const startCounts: Partial<Record<TyreCompoundId, number>> = {
                     [startComp1!]: 1,
                   };
-                  if (!isSharedCar && startComp2) {
+                  if (!isSingleCarRace && startComp2) {
                     startCounts[startComp2] = (startCounts[startComp2] ?? 0) + 1;
                   }
 
@@ -3746,9 +3784,9 @@ export function LiveRaceView({
                 }}
                 className="flex-1 sm:flex-none px-6 py-3 min-h-[44px] bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                {(isSharedCar ? Boolean(startComp1) : Boolean(startComp1 && startComp2))
+                {(isSingleCarRace ? Boolean(startComp1) : Boolean(startComp1 && startComp2))
                   ? 'CONFIRMAR E IR AL SEMÁFORO'
-                  : isSharedCar
+                  : isSingleCarRace
                     ? 'ELIGE NEUMÁTICO DE SALIDA'
                     : 'ELIGE NEUMÁTICOS PARA AMBOS PILOTOS'}
               </button>
@@ -4172,8 +4210,8 @@ export function LiveRaceView({
             {(
               [
                 { id: 'satelite', label: 'SAT' },
-                { id: 'seguir', label: isSharedCar ? 'COCHE' : 'P1' },
-                ...(!isSharedCar ? ([{ id: 'seguir2', label: 'P2' }] as const) : []),
+                { id: 'seguir', label: isSingleCarRace ? 'COCHE' : 'P1' },
+                ...(!isSingleCarRace ? ([{ id: 'seguir2', label: 'P2' }] as const) : []),
                 { id: 'helicoptero', label: 'HELI' },
                 { id: 'libre', label: 'LIBRE' },
               ] as const
@@ -4183,7 +4221,7 @@ export function LiveRaceView({
                 type="button"
                 onClick={() => {
                   setCamMode(m.id);
-                  if (m.id === 'satelite') setFocusDriver(isSharedCar ? 1 : 'ambos');
+                  if (m.id === 'satelite') setFocusDriver(isSingleCarRace ? 1 : 'ambos');
                 }}
                 className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
                   camMode === m.id

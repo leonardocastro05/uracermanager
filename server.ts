@@ -13,23 +13,38 @@ import { createServer as createViteServer } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
 import { CIRCUITS_CALENDAR } from './src/data/gameData';
 import {
+  COIN_PACKS,
   computeFairnessScore,
+  computeOnlineHealthLossPerRace,
   computeOnlineLevelProgress,
   computeOnlinePlacementXp,
+  generateOnlineAuctionRound,
   generateOnlineMarketPool,
+  getIntelligencePointsPerRace,
+  getOnlineHqBuildingUpgradeCostM,
   getOnlineHqUpgradeCostM,
   getWeeklyRankedPrizeM,
+  INTELLIGENCE_PACKS,
+  levelToStars,
   MONEY_PACKS,
-  COIN_PACKS,
+  ONLINE_CAR_STAT_META,
   ONLINE_CIRCUITS,
+  ONLINE_FUEL_SUPPLIERS,
   ONLINE_SPONSORS,
+  ONLINE_TYRE_SUPPLIERS,
+  REPAIR_PACKS,
   TRACK_SKINS,
 } from './src/data/onlineData';
 import type {
   CarSetup,
   CommunityRaceRoom,
   DisciplineId,
+  OnlineAuctionState,
+  OnlineCarPartId,
+  OnlineCarStatId,
   OnlineChatMessage,
+  OnlineDriverTrainingArea,
+  OnlineHQBuildingId,
   OnlineHQModuleId,
   OnlineLeague,
   OnlinePodiumSummary,
@@ -46,6 +61,7 @@ import {
   deleteSessionByHash,
   findUserBySessionHash,
   getCommunityRoom,
+  getOnlineAuctionState,
   getPublicLeagueById,
   getPublicLeagueRecord,
   getUserById,
@@ -61,6 +77,7 @@ import {
   recordRecentSignup,
   resetRankedBots,
   saveCommunityRoom,
+  saveOnlineAuctionState,
   savePublicLeague,
   saveUserGameState,
   saveUserOnlineProfile,
@@ -369,13 +386,62 @@ async function ensureCommunityRooms(): Promise<CommunityRaceRoom[]> {
   return rooms;
 }
 
+async function getSettledAuctionsRaw(): Promise<{
+  auctions: OnlineAuctionState;
+  settled: boolean;
+}> {
+  return withTransaction(async (session) => {
+    const state = await getOnlineAuctionState(session);
+    const now = Date.now();
+    if (now < state.endsAt) {
+      return { auctions: state, settled: false };
+    }
+
+    // Adjudicar lotes ganados al mejor postor
+    for (const lot of state.lots) {
+      if (!lot.highestBidderUserId) continue;
+      try {
+        const winnerSave = await getUserSave(lot.highestBidderUserId);
+        let nextProf = { ...winnerSave.onlineProfile };
+        if (lot.kind === 'driver' && lot.driver) {
+          nextProf = {
+            ...nextProf,
+            titularDriver: { ...lot.driver, health: 100, trainingProgressPct: 0 },
+          };
+        } else if (lot.kind === 'staff' && lot.staff) {
+          const prevActive = nextProf.staffActive[lot.staff.role];
+          const nextReserve = prevActive
+            ? [prevActive, ...nextProf.staffReserve.filter((s) => s.id !== prevActive.id)].slice(0, 18)
+            : nextProf.staffReserve;
+          nextProf = {
+            ...nextProf,
+            staffActive: {
+              ...nextProf.staffActive,
+              [lot.staff.role]: lot.staff,
+            },
+            staffReserve: nextReserve,
+          };
+        }
+        await saveUserOnlineProfile(lot.highestBidderUserId, nextProf, session);
+      } catch {
+        // Skip unreachable/deleted user without breaking auction rotation
+      }
+    }
+
+    const nextRound = generateOnlineAuctionRound(state.roundNumber + 1, now);
+    await saveOnlineAuctionState(nextRound, session);
+    return { auctions: nextRound, settled: true };
+  });
+}
+
 async function buildAuthPayload(user: DbUserRow) {
-  const save = await getUserSave(user.id);
-  const [leagues, rankedPlayers, communityRooms, recentSignups] = await Promise.all([
+  const [save, leagues, rankedPlayers, communityRooms, recentSignups, auctionRes] = await Promise.all([
+    getUserSave(user.id),
     listPublicLeaguesForUser(user.id),
     listRankedBoardForUser(user.id),
     ensureCommunityRooms(),
     listRecentSignups(6),
+    getSettledAuctionsRaw(),
   ]);
   return {
     account: toPublicAccount(user),
@@ -386,6 +452,8 @@ async function buildAuthPayload(user: DbUserRow) {
     rankedPlayers,
     communityRooms,
     recentSignups,
+    auctions: auctionRes.auctions,
+    serverNow: Date.now(),
   };
 }
 
@@ -1162,19 +1230,124 @@ async function startServer() {
     res.json({ onlineProfile: nextProfile, skin });
   }));
 
+  app.post('/api/online/store/redeem-intelligence', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const packId = typeof req.body?.packId === 'string' ? req.body.packId : '';
+    const pack = INTELLIGENCE_PACKS.find((p) => p.id === packId);
+    if (!pack) {
+      res.status(400).json({ error: 'Pack de Puntos de Inteligencia no válido.' });
+      return;
+    }
+
+    const save = await getUserSave(user.id);
+    if (save.onlineProfile.coins < pack.coinsCost) {
+      res.status(400).json({ error: `Necesitas ${pack.coinsCost} Coins para este pack.` });
+      return;
+    }
+
+    const nextProfile = {
+      ...save.onlineProfile,
+      coins: save.onlineProfile.coins - pack.coinsCost,
+      intelligencePoints: save.onlineProfile.intelligencePoints + pack.points,
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile, pack });
+  }));
+
+  app.post('/api/online/store/redeem-repair', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const packId = typeof req.body?.packId === 'string' ? req.body.packId : '';
+    const pack = REPAIR_PACKS.find((p) => p.id === packId);
+    if (!pack) {
+      res.status(400).json({ error: 'Kit de reparación no válido.' });
+      return;
+    }
+
+    const save = await getUserSave(user.id);
+    if (save.onlineProfile.coins < pack.coinsCost) {
+      res.status(400).json({ error: `Necesitas ${pack.coinsCost} Coins para este kit.` });
+      return;
+    }
+
+    const nextProfile = {
+      ...save.onlineProfile,
+      coins: save.onlineProfile.coins - pack.coinsCost,
+      carParts: save.onlineProfile.carParts.map((part) => ({
+        ...part,
+        health: Math.min(100, Number((part.health + pack.restorePct).toFixed(1))),
+      })),
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile, pack });
+  }));
+
   app.post('/api/online/hq/upgrade', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
     const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
 
-    const moduleId = req.body?.moduleId as OnlineHQModuleId;
+    const buildingId = req.body?.buildingId as OnlineHQBuildingId | undefined;
+    const moduleId = req.body?.moduleId as OnlineHQModuleId | undefined;
     const save = await getUserSave(user.id);
-    const mod = save.onlineProfile.hqModules.find((m) => m.id === moduleId);
-    if (!mod) {
-      res.status(400).json({ error: 'Módulo de HQ Online no válido.' });
+    const onlineLevel = computeOnlineLevelProgress(save.onlineProfile.onlineXp).level;
+
+    if (buildingId) {
+      const building = save.onlineProfile.hqBuildings.find((b) => b.id === buildingId);
+      if (!building) {
+        res.status(400).json({ error: 'Edificio de Sede Central no válido.' });
+        return;
+      }
+      if (building.level >= building.maxLevel) {
+        res.status(400).json({ error: `${building.name} ya alcanzó el nivel máximo (50).` });
+        return;
+      }
+      if (building.level >= onlineLevel) {
+        res.status(400).json({
+          error: `Nivel insuficiente: necesitas Nivel Online ${building.level + 1} para mejorar ${building.name}.`,
+        });
+        return;
+      }
+      const costM = getOnlineHqBuildingUpgradeCostM(building.level, buildingId);
+      if (save.onlineProfile.onlineBudgetM < costM) {
+        res.status(400).json({
+          error: `Presupuesto insuficiente (€${costM.toFixed(2)}M requeridos).`,
+        });
+        return;
+      }
+      const nextLvl = building.level + 1;
+      const nextProfile = {
+        ...save.onlineProfile,
+        onlineLevel,
+        onlineBudgetM: Number((save.onlineProfile.onlineBudgetM - costM).toFixed(2)),
+        hqBuildings: save.onlineProfile.hqBuildings.map((b) =>
+          b.id === buildingId
+            ? {
+                ...b,
+                level: nextLvl,
+                upgradeCostM: getOnlineHqBuildingUpgradeCostM(nextLvl, buildingId),
+              }
+            : b
+        ),
+      };
+      await saveUserOnlineProfile(user.id, nextProfile);
+      res.json({
+        onlineProfile: nextProfile,
+        upgradedModule: building.name,
+        upgradedBuildingId: buildingId,
+        nextLevel: nextLvl,
+      });
       return;
     }
 
-    const onlineLevel = computeOnlineLevelProgress(save.onlineProfile.onlineXp).level;
+    const mod = save.onlineProfile.hqModules.find((m) => m.id === moduleId);
+    if (!mod || !moduleId) {
+      res.status(400).json({ error: 'Edificio de Sede Central Online no válido.' });
+      return;
+    }
+
     if (mod.level >= mod.maxLevel) {
       res.status(400).json({ error: `${mod.name} ya alcanzó el nivel máximo (50).` });
       return;
@@ -1211,6 +1384,490 @@ async function startServer() {
     };
     await saveUserOnlineProfile(user.id, nextProfile);
     res.json({ onlineProfile: nextProfile, upgradedModule: mod.name, nextLevel: nextLvl });
+  }));
+
+  app.post('/api/online/car/upgrade-stat', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const statId = req.body?.statId as OnlineCarStatId;
+    if (!ONLINE_CAR_STAT_META.some((m) => m.id === statId)) {
+      res.status(400).json({ error: 'Estadística del vehículo no válida.' });
+      return;
+    }
+
+    const save = await getUserSave(user.id);
+    if (save.onlineProfile.intelligencePoints < 1) {
+      res.status(400).json({
+        error: 'No tienes Puntos de Inteligencia. Completa carreras o visita la Tienda.',
+      });
+      return;
+    }
+    const curVal = save.onlineProfile.carStats[statId];
+    if (curVal >= 100) {
+      res.status(400).json({ error: 'Esta estadística ya alcanzó el máximo de 100.' });
+      return;
+    }
+
+    const newVal = Math.min(100, curVal + 2);
+    const nextProfile = {
+      ...save.onlineProfile,
+      intelligencePoints: save.onlineProfile.intelligencePoints - 1,
+      carStats: {
+        ...save.onlineProfile.carStats,
+        [statId]: newVal,
+      },
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile, statId, newValue: newVal });
+  }));
+
+  app.post('/api/online/car/repair', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const partId = req.body?.partId as OnlineCarPartId | 'all';
+    if (partId !== 'all' && partId !== 'chassis' && partId !== 'engine' && partId !== 'wings') {
+      res.status(400).json({ error: 'Pieza de vehículo Online no válida.' });
+      return;
+    }
+
+    const save = await getUserSave(user.id);
+    const fiabilidadLvl =
+      save.onlineProfile.hqBuildings.find((b) => b.id === 'fiabilidad')?.level ?? 1;
+    const discount = Math.min(0.45, (fiabilidadLvl - 1) * 0.015);
+
+    const targets = save.onlineProfile.carParts.filter(
+      (p) => (partId === 'all' || p.id === partId) && p.health < 99.5
+    );
+    if (targets.length === 0) {
+      res.status(400).json({ error: 'La pieza seleccionada ya está al 100%.' });
+      return;
+    }
+
+    const totalCostM = Number(
+      targets
+        .reduce((sum, p) => {
+          const missingPct = Math.max(0.05, (100 - p.health) / 100);
+          return sum + p.repairCostM * missingPct * (1 - discount);
+        }, 0)
+        .toFixed(2)
+    );
+
+    if (save.onlineProfile.onlineBudgetM < totalCostM) {
+      res.status(400).json({
+        error: `Presupuesto insuficiente (€${totalCostM.toFixed(2)}M requeridos).`,
+      });
+      return;
+    }
+
+    const nextProfile = {
+      ...save.onlineProfile,
+      onlineBudgetM: Number((save.onlineProfile.onlineBudgetM - totalCostM).toFixed(2)),
+      carParts: save.onlineProfile.carParts.map((p) =>
+        partId === 'all' || p.id === partId ? { ...p, health: 100 } : p
+      ),
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile, totalCostM });
+  }));
+
+  app.post('/api/online/car/config', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const save = await getUserSave(user.id);
+    const carClass = req.body?.carClass;
+    const tyreSupplier = req.body?.tyreSupplier;
+    const fuelSupplier = req.body?.fuelSupplier;
+
+    const nextClass: DisciplineId = VALID_DISCIPLINES.has(carClass)
+      ? carClass
+      : save.onlineProfile.carClass;
+    const nextTyre =
+      typeof tyreSupplier === 'string' && ONLINE_TYRE_SUPPLIERS.includes(tyreSupplier)
+        ? tyreSupplier
+        : save.onlineProfile.suppliers.tyreSupplier;
+    const nextFuel =
+      typeof fuelSupplier === 'string' && ONLINE_FUEL_SUPPLIERS.includes(fuelSupplier)
+        ? fuelSupplier
+        : save.onlineProfile.suppliers.fuelSupplier;
+
+    const nextProfile = {
+      ...save.onlineProfile,
+      carClass: nextClass,
+      suppliers: {
+        tyreSupplier: nextTyre,
+        fuelSupplier: nextFuel,
+      },
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile });
+  }));
+
+  app.post('/api/online/driver/train', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const areaRaw = req.body?.area as OnlineDriverTrainingArea | undefined;
+    const validAreas: OnlineDriverTrainingArea[] = [
+      'conduccion',
+      'defensa',
+      'ataque',
+      'mental',
+      'fisico',
+      'todo',
+    ];
+    const save = await getUserSave(user.id);
+    const area: OnlineDriverTrainingArea =
+      areaRaw && validAreas.includes(areaRaw)
+        ? areaRaw
+        : save.onlineProfile.titularDriver.activeTrainingArea;
+
+    const sessionCostM = 0.35;
+    if (save.onlineProfile.onlineBudgetM < sessionCostM) {
+      res.status(400).json({ error: 'Necesitas €0.35M para iniciar una sesión de entrenamiento.' });
+      return;
+    }
+
+    const entrenamientoLvl =
+      save.onlineProfile.hqBuildings.find((b) => b.id === 'entrenamiento')?.level ?? 1;
+    const gainPct = Math.min(95, Number((28 + (entrenamientoLvl - 1) * 2.5).toFixed(1)));
+
+    const drv = {
+      ...save.onlineProfile.titularDriver,
+      skills: { ...save.onlineProfile.titularDriver.skills },
+      mental: { ...save.onlineProfile.titularDriver.mental },
+      activeTrainingArea: area,
+      trainingProgressPct: save.onlineProfile.titularDriver.trainingProgressPct + gainPct,
+    };
+
+    const leveledUpStats: string[] = [];
+    const boostLowest = (
+      entries: Array<{ key: string; get: () => number; set: (v: number) => void }>,
+      picks: number
+    ) => {
+      for (let i = 0; i < picks; i++) {
+        const candidates = entries.filter((e) => e.get() < 50).sort((a, b) => a.get() - b.get());
+        if (candidates.length === 0) break;
+        const chosen = candidates[0];
+        chosen.set(Math.min(50, chosen.get() + 1));
+        leveledUpStats.push(chosen.key);
+      }
+    };
+
+    while (drv.trainingProgressPct >= 100) {
+      drv.trainingProgressPct = Number((drv.trainingProgressPct - 100).toFixed(1));
+      if (area === 'conduccion') {
+        boostLowest(
+          [
+            { key: 'Talento', get: () => drv.skills.talent, set: (v) => (drv.skills.talent = v) },
+            { key: 'Curvas rápidas', get: () => drv.skills.fastCorners, set: (v) => (drv.skills.fastCorners = v) },
+            { key: 'Curvas lentas', get: () => drv.skills.slowCorners, set: (v) => (drv.skills.slowCorners = v) },
+          ],
+          2
+        );
+      } else if (area === 'defensa') {
+        boostLowest(
+          [
+            { key: 'Defensa', get: () => drv.skills.defense, set: (v) => (drv.skills.defense = v) },
+            { key: 'Concentración', get: () => drv.mental.focus, set: (v) => (drv.mental.focus = v) },
+          ],
+          2
+        );
+      } else if (area === 'ataque') {
+        boostLowest(
+          [
+            { key: 'Ataque', get: () => drv.skills.attack, set: (v) => (drv.skills.attack = v) },
+            { key: 'Talento', get: () => drv.skills.talent, set: (v) => (drv.skills.talent = v) },
+          ],
+          2
+        );
+      } else if (area === 'mental') {
+        boostLowest(
+          [
+            { key: 'Tranquilidad', get: () => drv.mental.composure, set: (v) => (drv.mental.composure = v) },
+            { key: 'Experiencia', get: () => drv.mental.experience, set: (v) => (drv.mental.experience = v) },
+            { key: 'Concentración', get: () => drv.mental.focus, set: (v) => (drv.mental.focus = v) },
+            { key: 'Moral', get: () => drv.mental.morale, set: (v) => (drv.mental.morale = v) },
+            { key: 'Conocimiento', get: () => drv.mental.knowledge, set: (v) => (drv.mental.knowledge = v) },
+          ],
+          2
+        );
+      } else if (area === 'fisico') {
+        if (drv.physical < 50) {
+          drv.physical = Math.min(50, drv.physical + 1);
+          leveledUpStats.push('Físico');
+        }
+        drv.health = Math.min(100, Number((drv.health + 4).toFixed(1)));
+      } else {
+        boostLowest(
+          [
+            { key: 'Talento', get: () => drv.skills.talent, set: (v) => (drv.skills.talent = v) },
+            { key: 'Curvas rápidas', get: () => drv.skills.fastCorners, set: (v) => (drv.skills.fastCorners = v) },
+            { key: 'Curvas lentas', get: () => drv.skills.slowCorners, set: (v) => (drv.skills.slowCorners = v) },
+            { key: 'Defensa', get: () => drv.skills.defense, set: (v) => (drv.skills.defense = v) },
+            { key: 'Ataque', get: () => drv.skills.attack, set: (v) => (drv.skills.attack = v) },
+            { key: 'Físico', get: () => drv.physical, set: (v) => (drv.physical = v) },
+          ],
+          2
+        );
+      }
+    }
+
+    const avg =
+      (drv.skills.talent +
+        drv.skills.fastCorners +
+        drv.skills.slowCorners +
+        drv.skills.defense +
+        drv.skills.attack +
+        drv.physical) /
+      6;
+    drv.level = Math.max(1, Math.min(50, Math.round(avg)));
+    drv.stars = levelToStars(drv.level);
+
+    const nextProfile = {
+      ...save.onlineProfile,
+      onlineBudgetM: Number((save.onlineProfile.onlineBudgetM - sessionCostM).toFixed(2)),
+      titularDriver: drv,
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile, gainPct, leveledUpStats });
+  }));
+
+  app.post('/api/online/driver/heal', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const useCoins = Boolean(req.body?.useCoins);
+    const save = await getUserSave(user.id);
+    if (save.onlineProfile.titularDriver.health >= 99.5) {
+      res.status(400).json({ error: 'Tu piloto ya tiene el 100% de salud.' });
+      return;
+    }
+
+    if (useCoins) {
+      if (save.onlineProfile.coins < 1) {
+        res.status(400).json({ error: 'Necesitas 1 Coin para recuperación instantánea.' });
+        return;
+      }
+    } else if (save.onlineProfile.onlineBudgetM < 0.5) {
+      res.status(400).json({ error: 'Necesitas €0.50M para fisioterapia y descanso.' });
+      return;
+    }
+
+    const nextProfile = {
+      ...save.onlineProfile,
+      coins: useCoins ? save.onlineProfile.coins - 1 : save.onlineProfile.coins,
+      onlineBudgetM: useCoins
+        ? save.onlineProfile.onlineBudgetM
+        : Number((save.onlineProfile.onlineBudgetM - 0.5).toFixed(2)),
+      titularDriver: {
+        ...save.onlineProfile.titularDriver,
+        health: 100,
+      },
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile });
+  }));
+
+  app.post('/api/online/staff/activate', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const staffId = typeof req.body?.staffId === 'string' ? req.body.staffId : '';
+    const save = await getUserSave(user.id);
+    const target = save.onlineProfile.staffReserve.find((s) => s.id === staffId);
+    if (!target) {
+      res.status(404).json({ error: 'Personal de reserva no encontrado.' });
+      return;
+    }
+
+    const prevActive = save.onlineProfile.staffActive[target.role];
+    const nextReserve = [
+      ...save.onlineProfile.staffReserve.filter((s) => s.id !== staffId),
+      ...(prevActive ? [prevActive] : []),
+    ];
+    const nextProfile = {
+      ...save.onlineProfile,
+      staffActive: {
+        ...save.onlineProfile.staffActive,
+        [target.role]: target,
+      },
+      staffReserve: nextReserve,
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile });
+  }));
+
+  app.post('/api/online/staff/release', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const staffId = typeof req.body?.staffId === 'string' ? req.body.staffId : '';
+    const save = await getUserSave(user.id);
+    const target = save.onlineProfile.staffReserve.find((s) => s.id === staffId);
+    if (!target) {
+      res.status(404).json({ error: 'Miembro de reserva no encontrado.' });
+      return;
+    }
+
+    const activeInRole = save.onlineProfile.staffActive[target.role];
+    const activeCount = [
+      save.onlineProfile.staffActive.team_principal,
+      save.onlineProfile.staffActive.engineer,
+      save.onlineProfile.staffActive.strategist,
+    ].filter(Boolean).length;
+    if (!activeInRole || activeCount + save.onlineProfile.staffReserve.length <= 1) {
+      res.status(400).json({
+        error: 'No puedes quedarte con 0 empleados. Activa a un sustituto antes de liberar este puesto.',
+      });
+      return;
+    }
+
+    const refund = 0.2;
+    const nextProfile = {
+      ...save.onlineProfile,
+      onlineBudgetM: Number((save.onlineProfile.onlineBudgetM + refund).toFixed(2)),
+      staffReserve: save.onlineProfile.staffReserve.filter((s) => s.id !== staffId),
+    };
+    await saveUserOnlineProfile(user.id, nextProfile);
+    res.json({ onlineProfile: nextProfile, refund });
+  }));
+
+  app.get('/api/online/market/auctions', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const { auctions, settled } = await getSettledAuctionsRaw();
+    if (settled) {
+      broadcastGlobal({ type: 'auction:updated', auctions });
+    }
+    const freshSave = await getUserSave(user.id);
+    res.json({
+      auctions,
+      onlineProfile: freshSave.onlineProfile,
+      serverNow: Date.now(),
+    });
+  }));
+
+  app.post('/api/online/market/bid', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (!requireOnlineUnlocked(user, res)) return;
+
+    const preSettle = await getSettledAuctionsRaw();
+    if (preSettle.settled) {
+      broadcastGlobal({ type: 'auction:updated', auctions: preSettle.auctions });
+    }
+
+    const lotId = typeof req.body?.lotId === 'string' ? req.body.lotId : '';
+    const requestedBidRaw = req.body?.bidAmountM;
+
+    const result = await withTransaction(async (session) => {
+      const auctionState = await getOnlineAuctionState(session);
+      const now = Date.now();
+      if (now >= auctionState.endsAt) {
+        return { errorStatus: 409, error: 'La ronda de subastas acaba de cerrar. Actualizando nueva ronda.' };
+      }
+
+      const lotIdx = auctionState.lots.findIndex((l) => l.id === lotId);
+      if (lotIdx === -1) {
+        return { errorStatus: 404, error: 'Lote de subasta no encontrado en esta ronda.' };
+      }
+      const lot = auctionState.lots[lotIdx];
+      if (lot.highestBidderUserId === user.id) {
+        return { errorStatus: 400, error: 'Ya lideras la puja actual por este candidato.' };
+      }
+
+      const bidAmountM =
+        requestedBidRaw !== undefined && requestedBidRaw !== null
+          ? Number(Number(requestedBidRaw).toFixed(2))
+          : lot.minNextBidM;
+      if (!Number.isFinite(bidAmountM) || bidAmountM < lot.minNextBidM || bidAmountM > 500) {
+        return {
+          errorStatus: 400,
+          error: `La puja mínima actual es €${lot.minNextBidM.toFixed(2)}M.`,
+        };
+      }
+
+      const bidderSave = await getUserSave(user.id);
+      if (bidderSave.onlineProfile.onlineBudgetM < bidAmountM) {
+        return {
+          errorStatus: 400,
+          error: `Presupuesto insuficiente (€${bidAmountM.toFixed(2)}M requeridos).`,
+        };
+      }
+
+      // Devolver depósito retenido al anterior postor si existía
+      if (lot.highestBidderUserId) {
+        try {
+          const prevSave = await getUserSave(lot.highestBidderUserId);
+          await saveUserOnlineProfile(
+            lot.highestBidderUserId,
+            {
+              ...prevSave.onlineProfile,
+              onlineBudgetM: Number(
+                (prevSave.onlineProfile.onlineBudgetM + lot.currentBidM).toFixed(2)
+              ),
+            },
+            session
+          );
+        } catch {
+          // ignore if previous user removed
+        }
+      }
+
+      const nextBidderProfile = {
+        ...bidderSave.onlineProfile,
+        onlineBudgetM: Number((bidderSave.onlineProfile.onlineBudgetM - bidAmountM).toFixed(2)),
+      };
+      await saveUserOnlineProfile(user.id, nextBidderProfile, session);
+
+      const stepInc = lot.kind === 'driver' ? 0.15 : 0.1;
+      const updatedLot = {
+        ...lot,
+        currentBidM: bidAmountM,
+        minNextBidM: Number((bidAmountM + stepInc).toFixed(2)),
+        highestBidderUserId: user.id,
+        highestBidderName: user.username,
+        highestBidderTeam: user.team_name || 'uRacer Racing Team',
+        bidCount: lot.bidCount + 1,
+        bidsHistory: [
+          {
+            userId: user.id,
+            username: user.username,
+            teamName: user.team_name || 'uRacer Racing Team',
+            amountM: bidAmountM,
+            createdAt: now,
+          },
+          ...lot.bidsHistory,
+        ].slice(0, 12),
+      };
+
+      const nextAuctionState: OnlineAuctionState = {
+        ...auctionState,
+        lots: auctionState.lots.map((item, idx) => (idx === lotIdx ? updatedLot : item)),
+      };
+      await saveOnlineAuctionState(nextAuctionState, session);
+
+      return {
+        errorStatus: 0,
+        onlineProfile: nextBidderProfile,
+        auctions: nextAuctionState,
+      };
+    });
+
+    if (result.errorStatus && 'error' in result) {
+      res.status(result.errorStatus).json({ error: result.error });
+      return;
+    }
+
+    broadcastGlobal({ type: 'auction:updated', auctions: result.auctions });
+    res.json({
+      onlineProfile: result.onlineProfile,
+      auctions: result.auctions,
+      serverNow: Date.now(),
+    });
   }));
 
   app.post('/api/online/market/refresh', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
@@ -1317,6 +1974,13 @@ async function startServer() {
     const safeLogo = validateSafeLogoUrl(req.body?.logoUrl);
 
     const save = await getUserSave(user.id);
+    if (save.onlineProfile.joinedLeagueIds.length > 0) {
+      res.status(400).json({
+        error: 'Solo puedes pertenecer a 1 liga a la vez. Sal primero de tu liga actual antes de crear otra.',
+      });
+      return;
+    }
+
     const feeM = save.onlineProfile.leaguesCreatedCount === 0 ? 5 : 15;
     if (save.onlineProfile.onlineBudgetM < feeM) {
       res.status(400).json({
@@ -1384,7 +2048,7 @@ async function startServer() {
       onlineBudgetM: Number((save.onlineProfile.onlineBudgetM - feeM).toFixed(2)),
       leaguesCreatedCount: save.onlineProfile.leaguesCreatedCount + 1,
       activeLeagueId: newId,
-      joinedLeagueIds: Array.from(new Set([...save.onlineProfile.joinedLeagueIds, newId])),
+      joinedLeagueIds: [newId],
     };
 
     await withTransaction(async (session) => {
@@ -1415,6 +2079,14 @@ async function startServer() {
 
     const save = await getUserSave(user.id);
     const alreadyIn = league.members.some((m) => m.id === user.id);
+    const otherJoined = save.onlineProfile.joinedLeagueIds.filter((id) => id !== league.id);
+    if (!alreadyIn && otherJoined.length > 0) {
+      res.status(400).json({
+        error: 'Solo puedes estar en 1 liga a la vez. Sal primero de tu liga actual antes de cambiar.',
+      });
+      return;
+    }
+
     const joinMsg: OnlineChatMessage | null = alreadyIn
       ? null
       : {
@@ -1452,9 +2124,7 @@ async function startServer() {
     const nextProfile = {
       ...save.onlineProfile,
       activeLeagueId: league.id,
-      joinedLeagueIds: save.onlineProfile.joinedLeagueIds.includes(league.id)
-        ? save.onlineProfile.joinedLeagueIds
-        : [...save.onlineProfile.joinedLeagueIds, league.id],
+      joinedLeagueIds: [league.id],
     };
 
     await withTransaction(async (session) => {
@@ -1674,12 +2344,12 @@ async function startServer() {
     const save = await getUserSave(user.id);
     const strategy = sanitizePreRaceStrategy(req.body, league.strategiesByUser?.[user.id]);
     const hqStats = {
-      engineLvl: save.onlineProfile.hqModules.find((m) => m.id === 'engine')?.level ?? 1,
-      aeroLvl: save.onlineProfile.hqModules.find((m) => m.id === 'aero')?.level ?? 1,
-      drsLvl: save.onlineProfile.hqModules.find((m) => m.id === 'drs')?.level ?? 1,
-      chassisLvl: save.onlineProfile.hqModules.find((m) => m.id === 'chassis')?.level ?? 1,
+      engineLvl: Math.max(1, Math.round(save.onlineProfile.carStats.acceleration / 5)),
+      aeroLvl: Math.max(1, Math.round(save.onlineProfile.carStats.aero / 5)),
+      drsLvl: save.onlineProfile.hqBuildings.find((b) => b.id === 'tecnologia')?.level ?? 1,
+      chassisLvl: Math.max(1, Math.round(save.onlineProfile.carStats.handling / 5)),
     };
-    const topPace = save.onlineProfile.drivers[0]?.pace ?? 62;
+    const topPace = Math.round(52 + save.onlineProfile.titularDriver.level * 0.92);
     const { lapTimeSec, feedback } = computeOnlineLapTimeSec({
       circuitId: league.nextCircuitId,
       setup: strategy.setup,
@@ -1765,12 +2435,12 @@ async function startServer() {
     const save = await getUserSave(user.id);
     const strategy = sanitizePreRaceStrategy(req.body, league.strategiesByUser?.[user.id]);
     const hqStats = {
-      engineLvl: save.onlineProfile.hqModules.find((m) => m.id === 'engine')?.level ?? 1,
-      aeroLvl: save.onlineProfile.hqModules.find((m) => m.id === 'aero')?.level ?? 1,
-      drsLvl: save.onlineProfile.hqModules.find((m) => m.id === 'drs')?.level ?? 1,
-      chassisLvl: save.onlineProfile.hqModules.find((m) => m.id === 'chassis')?.level ?? 1,
+      engineLvl: Math.max(1, Math.round(save.onlineProfile.carStats.acceleration / 5)),
+      aeroLvl: Math.max(1, Math.round(save.onlineProfile.carStats.aero / 5)),
+      drsLvl: save.onlineProfile.hqBuildings.find((b) => b.id === 'tecnologia')?.level ?? 1,
+      chassisLvl: Math.max(1, Math.round(save.onlineProfile.carStats.handling / 5)),
     };
-    const topPace = save.onlineProfile.drivers[0]?.pace ?? 62;
+    const topPace = Math.round(52 + save.onlineProfile.titularDriver.level * 0.92);
     const { lapTimeSec } = computeOnlineLapTimeSec({
       circuitId: league.nextCircuitId,
       setup: strategy.setup,
@@ -1865,7 +2535,7 @@ async function startServer() {
       return Math.max(1, Math.min(20, n));
     };
     const p1Pos = clampPos(req.body?.p1Pos, 10);
-    const p2Pos = clampPos(req.body?.p2Pos, 14);
+    const p2Pos = p1Pos; // Online tiene un único piloto titular
     const raceClassification = Array.isArray(req.body?.raceClassification)
       ? (req.body.raceClassification as {
           id?: string;
@@ -1879,10 +2549,10 @@ async function startServer() {
       : [];
 
     const save = await getUserSave(user.id);
-    const bestPos = Math.min(p1Pos, p2Pos);
-    const ptsEarned = (PTS_TABLE[p1Pos] ?? 0) + (PTS_TABLE[p2Pos] ?? 0);
+    const bestPos = p1Pos;
+    const ptsEarned = PTS_TABLE[p1Pos] ?? 0;
     const wonRace = bestPos === 1;
-    const podiumCount = (p1Pos <= 3 ? 1 : 0) + (p2Pos <= 3 ? 1 : 0);
+    const podiumCount = p1Pos <= 3 ? 1 : 0;
 
     const activeSp = ONLINE_SPONSORS.find((s) => s.id === save.onlineProfile.activeSponsorId);
     const sponsorMet = activeSp ? bestPos <= activeSp.targetPos : false;
@@ -1894,6 +2564,14 @@ async function startServer() {
     const xpEarned = computeOnlinePlacementXp(bestPos);
     const newTotalXp = save.onlineProfile.onlineXp + xpEarned;
     const levelState = computeOnlineLevelProgress(newTotalXp);
+
+    const intelLvl =
+      save.onlineProfile.hqBuildings.find((b) => b.id === 'inteligencia')?.level ?? 1;
+    const intelligenceEarned = getIntelligencePointsPerRace(intelLvl);
+    const fiabilidadLvl =
+      save.onlineProfile.hqBuildings.find((b) => b.id === 'fiabilidad')?.level ?? 1;
+    const healthLoss = computeOnlineHealthLossPerRace(save.onlineProfile.titularDriver.physical);
+    const partWearMit = Math.min(0.45, (fiabilidadLvl - 1) * 0.012 + (save.onlineProfile.carStats.reliability / 100) * 0.22);
 
     const onlineCircuitIds = ONLINE_CIRCUITS.map((c) => c.id);
     const currentRound = league.roundNumber;
@@ -1929,14 +2607,14 @@ async function startServer() {
       .sort((a, b) => b.points - a.points || b.wins - a.wins);
 
     let championAnnouncement: string | null = null;
-    let nextChatMessages = [...(league.chatMessages ?? []).slice(-95)];
+    const nextChatMessages = [...(league.chatMessages ?? []).slice(-95)];
     let finalMembers = scoredMembers;
     let nextSeasonNumber = currentSeason;
     let lastChampionBanner = league.lastChampionBanner;
 
     if (isSeasonFinish && scoredMembers.length > 0) {
       const champ = scoredMembers[0];
-      championAnnouncement = `🏆 ¡FIN DE TEMPORADA ${currentSeason}! ${champ.teamName} (${champ.managerName}) gana el campeonato de ${league.name} con ${champ.points} pts (${champ.wins} victorias). ¡Arranca la Temporada ${currentSeason + 1}!`;
+      championAnnouncement = `¡FIN DE TEMPORADA ${currentSeason}! ${champ.teamName} (${champ.managerName}) gana el campeonato de ${league.name} con ${champ.points} pts (${champ.wins} victorias). ¡Arranca la Temporada ${currentSeason + 1}!`;
       nextChatMessages.push({
         id: `msg-champ-${Date.now()}`,
         userId: 'system',
@@ -1978,12 +2656,29 @@ async function startServer() {
       onlineXp: newTotalXp,
       onlineLevel: levelState.level,
       coins: save.onlineProfile.coins + coinsEarned,
+      intelligencePoints: save.onlineProfile.intelligencePoints + intelligenceEarned,
       onlineBudgetM: Number((save.onlineProfile.onlineBudgetM + totalPrizeM).toFixed(2)),
       onlineFama: Math.min(200, save.onlineProfile.onlineFama + (wonRace ? 4 : 1)),
       weeklyWins: save.onlineProfile.weeklyWins + (wonRace ? 1 : 0),
       weeklyPoints: save.onlineProfile.weeklyPoints + ptsEarned,
       weeklyRaces: save.onlineProfile.weeklyRaces + 1,
       sponsorProgressRaces: save.onlineProfile.sponsorProgressRaces + 1,
+      titularDriver: {
+        ...save.onlineProfile.titularDriver,
+        health: Math.max(
+          20,
+          Number((save.onlineProfile.titularDriver.health - healthLoss).toFixed(1))
+        ),
+        contractRaces: Math.max(1, save.onlineProfile.titularDriver.contractRaces - 1),
+      },
+      carParts: save.onlineProfile.carParts.map((part, idx) => {
+        const baseWear = idx === 1 ? 4.4 : 3.2;
+        const wear = Math.max(1.2, baseWear * (1 - partWearMit));
+        return {
+          ...part,
+          health: Math.max(10, Number((part.health - wear).toFixed(1))),
+        };
+      }),
     };
 
     const nextAccountXp = user.xp + xpEarned;
@@ -2025,6 +2720,7 @@ async function startServer() {
       playerP1Pos: p1Pos,
       playerP2Pos: p2Pos,
       xpEarned,
+      intelligenceEarned,
       prizeM: totalPrizeM,
       coinsEarned,
       isCommunity: false,
@@ -2041,6 +2737,7 @@ async function startServer() {
         xpEarned,
         newOnlineLevel: levelState.level,
         coinsEarned,
+        intelligenceEarned,
         prizeM: totalPrizeM,
       },
       podiumSummary,
@@ -2130,16 +2827,16 @@ async function startServer() {
     const save = await getUserSave(user.id);
     const strat = sanitizePreRaceStrategy(req.body, room.strategiesByUser?.[user.id]);
     const hqStats = {
-      engineLvl: save.onlineProfile.hqModules.find((m) => m.id === 'engine')?.level ?? 1,
-      aeroLvl: save.onlineProfile.hqModules.find((m) => m.id === 'aero')?.level ?? 1,
-      drsLvl: save.onlineProfile.hqModules.find((m) => m.id === 'drs')?.level ?? 1,
-      chassisLvl: save.onlineProfile.hqModules.find((m) => m.id === 'chassis')?.level ?? 1,
+      engineLvl: Math.max(1, Math.round(save.onlineProfile.carStats.acceleration / 5)),
+      aeroLvl: Math.max(1, Math.round(save.onlineProfile.carStats.aero / 5)),
+      drsLvl: save.onlineProfile.hqBuildings.find((b) => b.id === 'tecnologia')?.level ?? 1,
+      chassisLvl: Math.max(1, Math.round(save.onlineProfile.carStats.handling / 5)),
     };
     const { lapTimeSec, feedback } = computeOnlineLapTimeSec({
       circuitId: room.circuitId,
       setup: strat.setup,
       hqStats,
-      driverPace: save.onlineProfile.drivers[0]?.pace ?? 62,
+      driverPace: Math.round(52 + save.onlineProfile.titularDriver.level * 0.92),
     });
     const nextBest = userPrev ? Math.min(userPrev.bestLapSec, lapTimeSec) : lapTimeSec;
     const entry = {
@@ -2180,16 +2877,16 @@ async function startServer() {
     const save = await getUserSave(user.id);
     const strat = sanitizePreRaceStrategy(req.body, room.strategiesByUser?.[user.id]);
     const hqStats = {
-      engineLvl: save.onlineProfile.hqModules.find((m) => m.id === 'engine')?.level ?? 1,
-      aeroLvl: save.onlineProfile.hqModules.find((m) => m.id === 'aero')?.level ?? 1,
-      drsLvl: save.onlineProfile.hqModules.find((m) => m.id === 'drs')?.level ?? 1,
-      chassisLvl: save.onlineProfile.hqModules.find((m) => m.id === 'chassis')?.level ?? 1,
+      engineLvl: Math.max(1, Math.round(save.onlineProfile.carStats.acceleration / 5)),
+      aeroLvl: Math.max(1, Math.round(save.onlineProfile.carStats.aero / 5)),
+      drsLvl: save.onlineProfile.hqBuildings.find((b) => b.id === 'tecnologia')?.level ?? 1,
+      chassisLvl: Math.max(1, Math.round(save.onlineProfile.carStats.handling / 5)),
     };
     const { lapTimeSec } = computeOnlineLapTimeSec({
       circuitId: room.circuitId,
       setup: strat.setup,
       hqStats,
-      driverPace: save.onlineProfile.drivers[0]?.pace ?? 62,
+      driverPace: Math.round(52 + save.onlineProfile.titularDriver.level * 0.92),
       varianceSpan: 0.4,
     });
     const gridList = [
@@ -2232,7 +2929,7 @@ async function startServer() {
       return Number.isFinite(n) ? Math.max(1, Math.min(20, n)) : def;
     };
     const p1Pos = clampPos(req.body?.p1Pos, 10);
-    const p2Pos = clampPos(req.body?.p2Pos, 14);
+    const p2Pos = p1Pos;
     const raceClassification = Array.isArray(req.body?.raceClassification)
       ? (req.body.raceClassification as {
           id?: string;
@@ -2246,19 +2943,44 @@ async function startServer() {
       : [];
 
     const save = await getUserSave(user.id);
-    const bestPos = Math.min(p1Pos, p2Pos);
+    const bestPos = p1Pos;
     const wonRace = bestPos === 1;
     const xpEarned = computeOnlinePlacementXp(bestPos);
     const prizeM = Number(Math.max(0.35, (21 - bestPos) * 0.14).toFixed(2));
     const newTotalXp = save.onlineProfile.onlineXp + xpEarned;
     const levelState = computeOnlineLevelProgress(newTotalXp);
 
+    const intelLvl =
+      save.onlineProfile.hqBuildings.find((b) => b.id === 'inteligencia')?.level ?? 1;
+    const intelligenceEarned = getIntelligencePointsPerRace(intelLvl);
+    const fiabilidadLvl =
+      save.onlineProfile.hqBuildings.find((b) => b.id === 'fiabilidad')?.level ?? 1;
+    const healthLoss = computeOnlineHealthLossPerRace(save.onlineProfile.titularDriver.physical);
+    const partWearMit = Math.min(0.45, (fiabilidadLvl - 1) * 0.012 + (save.onlineProfile.carStats.reliability / 100) * 0.22);
+
     const nextProfile = {
       ...save.onlineProfile,
       onlineXp: newTotalXp,
       onlineLevel: levelState.level,
+      intelligencePoints: save.onlineProfile.intelligencePoints + intelligenceEarned,
       onlineBudgetM: Number((save.onlineProfile.onlineBudgetM + prizeM).toFixed(2)),
       onlineFama: Math.min(200, save.onlineProfile.onlineFama + (wonRace ? 2 : 1)),
+      titularDriver: {
+        ...save.onlineProfile.titularDriver,
+        health: Math.max(
+          20,
+          Number((save.onlineProfile.titularDriver.health - healthLoss).toFixed(1))
+        ),
+        contractRaces: Math.max(1, save.onlineProfile.titularDriver.contractRaces - 1),
+      },
+      carParts: save.onlineProfile.carParts.map((part, idx) => {
+        const baseWear = idx === 1 ? 3.8 : 2.8;
+        const wear = Math.max(1.0, baseWear * (1 - partWearMit));
+        return {
+          ...part,
+          health: Math.max(10, Number((part.health - wear).toFixed(1))),
+        };
+      }),
     };
 
     const nextAccountXp = user.xp + xpEarned;
@@ -2277,7 +2999,7 @@ async function startServer() {
           userId: 'system',
           username: 'Comisariado Comunidad',
           teamName: room.circuitName,
-          text: `🏁 Carrera #${room.raceNumber} en ${room.circuitName}: ${user.team_name || user.username} finalizó P${bestPos} (+${xpEarned} XP). ¡Nueva sesión abierta!`,
+          text: `Carrera #${room.raceNumber} en ${room.circuitName}: ${user.team_name || user.username} finalizó P${bestPos} (+${xpEarned} XP · +${intelligenceEarned} P. Int). ¡Nueva sesión abierta!`,
           createdAt: Date.now(),
           isSystem: true,
         },
@@ -2320,6 +3042,7 @@ async function startServer() {
       playerP1Pos: p1Pos,
       playerP2Pos: p2Pos,
       xpEarned,
+      intelligenceEarned,
       prizeM,
       coinsEarned: 0,
       isCommunity: true,
@@ -2331,7 +3054,7 @@ async function startServer() {
       account: toPublicAccount(updatedUser),
       onlineProfile: nextProfile,
       rooms: await ensureCommunityRooms(),
-      reward: { xpEarned, newOnlineLevel: levelState.level, coinsEarned: 0, prizeM },
+      reward: { xpEarned, newOnlineLevel: levelState.level, coinsEarned: 0, intelligenceEarned, prizeM },
       podiumSummary,
     });
   }));
@@ -2536,6 +3259,16 @@ async function startServer() {
       wsClients.delete(ws);
     });
   });
+
+  setInterval(() => {
+    void getSettledAuctionsRaw()
+      .then((res) => {
+        if (res.settled) {
+          broadcastGlobal({ type: 'auction:updated', auctions: res.auctions });
+        }
+      })
+      .catch(() => {});
+  }, 15000);
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`[Server] Listening on http://0.0.0.0:${PORT} (HTTP + WS)`);

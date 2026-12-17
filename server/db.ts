@@ -12,15 +12,15 @@ import {
 } from 'mongodb';
 import {
   generateInitialRankedPlayers,
-  generateOnlineMarketPool,
-  INITIAL_ONLINE_HQ_MODULES,
+  generateOnlineAuctionRound,
+  hydrateOnlineProfile,
   INITIAL_PUBLIC_LEAGUES,
-  ONLINE_SPONSORS,
 } from '../src/data/onlineData';
 import type {
   AccountState,
   CarLivery,
   CommunityRaceRoom,
+  OnlineAuctionState,
   OnlineLeague,
   OnlineProfileState,
   RankedServerPlayer,
@@ -34,6 +34,7 @@ import {
   sqliteDeleteSessionByHash,
   sqliteFindUserBySessionHash,
   sqliteGetCommunityRoom,
+  sqliteGetOnlineAuctionState,
   sqliteGetPublicLeagueById,
   sqliteGetPublicLeagueRecord,
   sqliteGetUserById,
@@ -49,6 +50,7 @@ import {
   sqliteRecordRecentSignup,
   sqliteResetRankedBots,
   sqliteSaveCommunityRoom,
+  sqliteSaveOnlineAuctionState,
   sqliteSavePublicLeague,
   sqliteSaveUserGameState,
   sqliteSaveUserOnlineProfile,
@@ -132,6 +134,12 @@ interface StripePaymentDocument extends Document {
   created_at: number;
 }
 
+interface OnlineAuctionDocument extends Document {
+  id: string;
+  payload: OnlineAuctionState;
+  updated_at: number;
+}
+
 function isWritableExternalDir(dir: string): boolean {
   const root = process.cwd();
   const publicDir = path.resolve(root, 'public');
@@ -190,35 +198,11 @@ let sessions: Collection<SessionDocument>;
 let communityRooms: Collection<CommunityRoomDocument>;
 let recentSignups: Collection<RecentSignupDocument>;
 let stripePayments: Collection<StripePaymentDocument>;
+let onlineAuctions: Collection<OnlineAuctionDocument>;
 let useSqliteFallback = false;
 
 export function createInitialOnlineProfile(now = Date.now()): OnlineProfileState {
-  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-  const starterPool = generateOnlineMarketPool(1, 12);
-  return {
-    onlineLevel: 1,
-    onlineXp: 0,
-    coins: 4,
-    onlineBudgetM: 8.5,
-    onlineFama: 25,
-    leaguesCreatedCount: 0,
-    activeLeagueId: null,
-    joinedLeagueIds: [],
-    ownedTrackSkins: ['default'],
-    equippedTrackSkin: 'default',
-    hqModules: INITIAL_ONLINE_HQ_MODULES.map((m) => ({ ...m })),
-    drivers: starterPool.slice(0, 2),
-    marketPool: starterPool.slice(2),
-    activeSponsorId: ONLINE_SPONSORS[0].id,
-    sponsorProgressRaces: 0,
-    rankedTier: 'Learner',
-    weeklyWins: 0,
-    weeklyPoints: 0,
-    weeklyRaces: 0,
-    lastCycleClaimAt: now,
-    cycleDurationDays: 7,
-    rankedCycleEndsAt: now + sevenDaysMs,
-  };
+  return hydrateOnlineProfile({}, now);
 }
 
 function legacySqlitePath(): string | null {
@@ -416,6 +400,7 @@ export async function connectDatabase(): Promise<void> {
     communityRooms = db.collection<CommunityRoomDocument>('community_rooms');
     recentSignups = db.collection<RecentSignupDocument>('recent_signups');
     stripePayments = db.collection<StripePaymentDocument>('stripe_payments');
+    onlineAuctions = db.collection<OnlineAuctionDocument>('online_auctions');
 
     await Promise.all([
       users.createIndex({ id: 1 }, { unique: true }),
@@ -428,6 +413,7 @@ export async function connectDatabase(): Promise<void> {
       communityRooms.createIndex({ id: 1 }, { unique: true }),
       recentSignups.createIndex({ created_at: -1 }),
       stripePayments.createIndex({ session_id: 1 }, { unique: true }),
+      onlineAuctions.createIndex({ id: 1 }, { unique: true }),
       users.createIndex(
         { is_admin: 1 },
         { unique: true, partialFilterExpression: { is_admin: 1 } }
@@ -724,7 +710,7 @@ export async function getUserSave(userId: string): Promise<{
   }
   return {
     story: row.story,
-    onlineProfile: row.online_profile,
+    onlineProfile: hydrateOnlineProfile(row.online_profile),
     onlineLivery: row.online_livery,
   };
 }
@@ -1103,4 +1089,39 @@ export async function resetRankedBots(session?: ClientSession): Promise<RankedSe
     );
   }
   return fresh;
+}
+
+export async function getOnlineAuctionState(
+  session?: ClientSession
+): Promise<OnlineAuctionState> {
+  if (useSqliteFallback) return sqliteGetOnlineAuctionState();
+  const row = await onlineAuctions.findOne(
+    { id: 'global' },
+    { projection: { payload: 1, _id: 0 }, session }
+  );
+  if (row?.payload) return row.payload;
+  const initial = generateOnlineAuctionRound(1, Date.now());
+  await saveOnlineAuctionState(initial, session);
+  return initial;
+}
+
+export async function saveOnlineAuctionState(
+  state: OnlineAuctionState,
+  session?: ClientSession
+): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteSaveOnlineAuctionState(state);
+    return;
+  }
+  await onlineAuctions.updateOne(
+    { id: 'global' },
+    {
+      $set: {
+        id: 'global',
+        payload: state,
+        updated_at: Date.now(),
+      },
+    },
+    { upsert: true, session }
+  );
 }

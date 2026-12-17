@@ -9,6 +9,7 @@ import { MoralRepMeters } from './MoralRepMeters';
 import { SponsorsView } from './SponsorsView';
 import { MarketView, RosterView } from './StaffAndMarketView';
 import { SeasonProgressionTreeModal } from './SeasonProgressionTreeModal';
+import { StoryGarage3DView } from './StoryGarage3DView';
 import { TrainingAppView } from './TrainingAppView';
 import { WeekendManagerView } from './WeekendManagerView';
 
@@ -27,6 +28,13 @@ const TABLET_APPS: TabletAppMeta[] = [
     subtitle: 'Campus 3D y Piezas',
     icon: 'domain',
     accentBg: 'from-cyan-500/35 to-blue-700/40 border-cyan-400/60 text-cyan-200',
+  },
+  {
+    id: 'garage',
+    label: 'Garaje 3D',
+    subtitle: 'Diseño y Vehículo 3D',
+    icon: 'directions_car',
+    accentBg: 'from-sky-500/35 to-indigo-800/45 border-sky-400/60 text-sky-200',
   },
   {
     id: 'market',
@@ -82,7 +90,6 @@ export function VirtualPC() {
     saveAndExitStory,
     deleteStoryAndRestart,
     dismissTutorial,
-    openCarCustomizer,
     resolveSeasonEnd,
   } = useGame();
 
@@ -308,8 +315,12 @@ export function VirtualPC() {
               {story.bankruptcyOfferAccepted && (
                 <button
                   type="button"
-                  onClick={() => openCarCustomizer('story_pc')}
-                  className="px-2.5 sm:px-3 py-1.5 min-h-[34px] border border-primary-fixed-dim/40 text-primary-fixed-dim font-label-caps text-[9px] sm:text-[10px] hover:bg-primary-fixed-dim/10 cursor-pointer whitespace-nowrap"
+                  onClick={() => setStoryTab(storyTab === 'garage' ? 'home' : 'garage')}
+                  className={`px-2.5 sm:px-3 py-1.5 min-h-[34px] border font-label-caps text-[9px] sm:text-[10px] cursor-pointer whitespace-nowrap transition-colors ${
+                    storyTab === 'garage'
+                      ? 'border-primary-fixed-dim bg-primary-fixed-dim text-on-primary'
+                      : 'border-primary-fixed-dim/40 text-primary-fixed-dim hover:bg-primary-fixed-dim/10'
+                  }`}
                 >
                   DISEÑO 3D
                 </button>
@@ -355,7 +366,9 @@ export function VirtualPC() {
           {/* Área de Pantalla Principal de la Tablet */}
           <div
             className={`flex-1 min-h-0 relative custom-scrollbar ${
-              storyTab === 'hq' ? 'overflow-y-auto lg:overflow-hidden' : 'overflow-y-auto'
+              storyTab === 'hq' || storyTab === 'garage'
+                ? 'overflow-y-auto lg:overflow-hidden'
+                : 'overflow-y-auto'
             }`}
           >
             {/* ESCRITORIO DE LA TABLET CON FONDO DE PANTALLA Y APPS */}
@@ -461,7 +474,7 @@ export function VirtualPC() {
             {storyTab !== 'home' && (
               <div
                 className={
-                  isFullscreenTrack
+                  isFullscreenTrack || storyTab === 'garage'
                     ? 'w-full h-full min-h-full'
                     : storyTab === 'hq'
                       ? 'max-w-[1440px] mx-auto px-2.5 sm:px-5 py-2 sm:py-3 lg:h-full lg:min-h-0 flex flex-col'
@@ -469,6 +482,9 @@ export function VirtualPC() {
                 }
               >
                 {storyTab === 'hq' && <HQ3DView />}
+                {storyTab === 'garage' && (
+                  <StoryGarage3DView onOpenHq={() => setStoryTab('hq')} />
+                )}
                 {storyTab === 'roster' && <RosterView onGoMarket={() => setStoryTab('market')} />}
                 {storyTab === 'market' && <MarketView />}
                 {storyTab === 'sponsors' && <SponsorsView />}

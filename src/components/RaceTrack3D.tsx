@@ -357,29 +357,34 @@ export function RaceTrack3D({
     const rainCeiling = Math.max(76, satOffsetY * 0.9);
     const splashSpread = 145 * Math.max(1, trackCamScale * 0.85);
 
+    const isCustomSkin = trackSkin !== 'default';
     const baseSkyColor = flashbackMode
       ? new THREE.Color(0xd66a22)
       : built.skyColor.clone();
-    const cloudSkyColor = new THREE.Color(
-      flashbackMode
-        ? 0xb3521c
-        : built.isNight
-          ? built.isDesert
-            ? 0x100c14
-            : 0x060a14
-          : built.isDesert
-            ? 0x6e543d
-            : 0x263140
-    );
-    const rainSkyColor = new THREE.Color(
-      flashbackMode
-        ? 0x8d4119
-        : built.isNight
-          ? 0x040710
-          : built.isDesert
-            ? 0x4f3d2c
-            : 0x1a2330
-    );
+    const cloudSkyColor = flashbackMode
+      ? new THREE.Color(0xb3521c)
+      : isCustomSkin
+        ? built.skyColor.clone().multiplyScalar(0.76)
+        : new THREE.Color(
+            built.isNight
+              ? built.isDesert
+                ? 0x100c14
+                : 0x060a14
+              : built.isDesert
+                ? 0x6e543d
+                : 0x263140
+          );
+    const rainSkyColor = flashbackMode
+      ? new THREE.Color(0x8d4119)
+      : isCustomSkin
+        ? built.skyColor.clone().multiplyScalar(0.56)
+        : new THREE.Color(
+            built.isNight
+              ? 0x040710
+              : built.isDesert
+                ? 0x4f3d2c
+                : 0x1a2330
+          );
     const duskSkyColor = new THREE.Color(flashbackMode ? 0x8f3412 : 0x3a1c28);
     const nightEnduranceColor = new THREE.Color(flashbackMode ? 0x5c230e : 0x050814);
     const activeSky = baseSkyColor.clone();
@@ -387,49 +392,65 @@ export function RaceTrack3D({
     const baseFogDensity =
       (flashbackMode
         ? 0.0009
-        : built.isNight
-          ? 0.00105
-          : built.isDesert
-            ? 0.00074
-            : 0.00062) * fogDistScale;
+        : trackSkin === 'underwater_abyss'
+          ? 0.00145
+          : built.isNight
+            ? 0.00105
+            : built.isDesert
+              ? 0.00074
+              : 0.00062) * fogDistScale;
     const fog = new THREE.FogExp2(activeSky.getHex(), baseFogDensity);
     scene.fog = fog;
     scene.add(built.worldGroup);
 
-    // Iluminación balanceada (adaptada a desiertos cálidos, noche urbana/desértica y flashback)
+    // Iluminación balanceada (adaptada a desiertos cálidos, skins temáticas, noche urbana y flashback)
     const hemi = new THREE.HemisphereLight(
       flashbackMode
         ? 0xffbf7a
-        : built.isDesert
-          ? built.isNight
-            ? 0x7a8bb5
-            : 0xffebd2
-          : built.isNight
-            ? 0x60a5fa
-            : 0xcce8ff,
+        : trackSkin === 'underwater_abyss'
+          ? 0x5eead4
+          : trackSkin === 'arctic_glacier'
+            ? 0xbae6fd
+            : trackSkin === 'volcanic_caldera'
+              ? 0xfb923c
+              : built.isDesert
+                ? built.isNight
+                  ? 0x7a8bb5
+                  : 0xffebd2
+                : built.isNight
+                  ? 0x60a5fa
+                  : 0xcce8ff,
       flashbackMode
         ? 0x4d2814
-        : built.isDesert
-          ? built.isNight
-            ? 0x3d2a18
-            : 0xa67443
-          : built.isNight
-            ? 0x111827
-            : 0x243326,
-      flashbackMode ? 0.95 : built.isDesert ? (built.isNight ? 0.72 : 0.9) : built.isNight ? 0.65 : 0.78
+        : trackSkin === 'underwater_abyss'
+          ? 0x083344
+          : trackSkin === 'volcanic_caldera'
+            ? 0x431407
+            : built.isDesert
+              ? built.isNight
+                ? 0x3d2a18
+                : 0xa67443
+              : built.isNight
+                ? 0x111827
+                : 0x243326,
+      flashbackMode ? 0.95 : built.isDesert ? (built.isNight ? 0.72 : 0.9) : built.isNight ? 0.68 : 0.8
     );
     scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(
       flashbackMode
         ? 0xffab52
-        : built.isDesert
-          ? built.isNight
-            ? 0xf5d0a9
-            : 0xffe8c2
-          : built.isNight
-            ? 0xcbd5e1
-            : 0xfff5e4,
+        : trackSkin === 'underwater_abyss'
+          ? 0x67e8f9
+          : trackSkin === 'volcanic_caldera'
+            ? 0xfdba74
+            : built.isDesert
+              ? built.isNight
+                ? 0xf5d0a9
+                : 0xffe8c2
+              : built.isNight
+                ? 0xcbd5e1
+                : 0xfff5e4,
       flashbackMode ? 1.7 : built.isDesert ? (built.isNight ? 1.35 : 1.72) : built.isNight ? 1.25 : 1.55
     );
     sun.position.set(165, flashbackMode ? 135 : 195, 130);
@@ -936,7 +957,13 @@ export function RaceTrack3D({
             ? cloudSkyColor
             : baseSkyColor;
       const desiredSky = baseTarget.clone();
-      if (nf > 0 && trackSkin !== 'galactic') {
+      if (
+        nf > 0 &&
+        trackSkin !== 'galactic' &&
+        trackSkin !== 'lunar_base' &&
+        trackSkin !== 'orbital_station' &&
+        trackSkin !== 'underwater_abyss'
+      ) {
         if (nf < 0.5) {
           desiredSky.lerp(duskSkyColor, nf * 2);
         } else {

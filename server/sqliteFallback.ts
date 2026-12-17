@@ -4,14 +4,14 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   generateInitialRankedPlayers,
-  generateOnlineMarketPool,
-  INITIAL_ONLINE_HQ_MODULES,
+  generateOnlineAuctionRound,
+  hydrateOnlineProfile,
   INITIAL_PUBLIC_LEAGUES,
-  ONLINE_SPONSORS,
 } from '../src/data/onlineData';
 import type {
   CarLivery,
   CommunityRaceRoom,
+  OnlineAuctionState,
   OnlineLeague,
   OnlineProfileState,
   RankedServerPlayer,
@@ -29,32 +29,7 @@ const DEFAULT_LIVERY: CarLivery = {
 };
 
 function createOnlineProfile(now = Date.now()): OnlineProfileState {
-  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-  const starterPool = generateOnlineMarketPool(1, 12);
-  return {
-    onlineLevel: 1,
-    onlineXp: 0,
-    coins: 4,
-    onlineBudgetM: 8.5,
-    onlineFama: 25,
-    leaguesCreatedCount: 0,
-    activeLeagueId: null,
-    joinedLeagueIds: [],
-    ownedTrackSkins: ['default'],
-    equippedTrackSkin: 'default',
-    hqModules: INITIAL_ONLINE_HQ_MODULES.map((m) => ({ ...m })),
-    drivers: starterPool.slice(0, 2),
-    marketPool: starterPool.slice(2),
-    activeSponsorId: ONLINE_SPONSORS[0].id,
-    sponsorProgressRaces: 0,
-    rankedTier: 'Learner',
-    weeklyWins: 0,
-    weeklyPoints: 0,
-    weeklyRaces: 0,
-    lastCycleClaimAt: now,
-    cycleDurationDays: 7,
-    rankedCycleEndsAt: now + sevenDaysMs,
-  };
+  return hydrateOnlineProfile({}, now);
 }
 
 let sqliteDb: DatabaseSync | null = null;
@@ -157,6 +132,12 @@ export function initSqliteFallback(dataDir: string): void {
       pack_id TEXT NOT NULL,
       coins INTEGER NOT NULL,
       created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS online_auctions (
+      id TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
     );
   `);
 
@@ -414,7 +395,9 @@ export function sqliteGetUserSave(userId: string): {
 
   let onlineProfile: OnlineProfileState;
   try {
-    onlineProfile = JSON.parse(row.online_profile_json) as OnlineProfileState;
+    onlineProfile = hydrateOnlineProfile(
+      JSON.parse(row.online_profile_json) as Partial<OnlineProfileState>
+    );
   } catch {
     onlineProfile = createOnlineProfile();
   }
@@ -778,4 +761,40 @@ export function sqliteResetRankedBots(): RankedServerPlayer[] {
     throw err;
   }
   return fresh;
+}
+
+export function sqliteGetOnlineAuctionState(): OnlineAuctionState {
+  const d = requireDb();
+  const row = d
+    .prepare('SELECT payload_json FROM online_auctions WHERE id = ?')
+    .get('global') as { payload_json: string } | undefined;
+  if (row) {
+    try {
+      return JSON.parse(row.payload_json) as OnlineAuctionState;
+    } catch {
+      // regenerate
+    }
+  }
+  const initial = generateOnlineAuctionRound(1, Date.now());
+  sqliteSaveOnlineAuctionState(initial);
+  return initial;
+}
+
+export function sqliteSaveOnlineAuctionState(state: OnlineAuctionState): void {
+  const d = requireDb();
+  const now = Date.now();
+  const exists = d.prepare('SELECT id FROM online_auctions WHERE id = ?').get('global');
+  if (exists) {
+    d.prepare('UPDATE online_auctions SET payload_json = ?, updated_at = ? WHERE id = ?').run(
+      JSON.stringify(state),
+      now,
+      'global'
+    );
+  } else {
+    d.prepare('INSERT INTO online_auctions (id, payload_json, updated_at) VALUES (?, ?, ?)').run(
+      'global',
+      JSON.stringify(state),
+      now
+    );
+  }
 }

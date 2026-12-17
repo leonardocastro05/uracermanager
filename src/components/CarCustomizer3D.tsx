@@ -25,6 +25,7 @@ const PRESET_VECTORS: Record<CameraPreset, { pos: [number, number, number]; targ
 export function CarCustomizer3D() {
   const {
     story,
+    onlineProfile,
     onlineLivery,
     customizerReturnTarget,
     updateLivery,
@@ -35,7 +36,11 @@ export function CarCustomizer3D() {
   const [preset, setPreset] = useState<CameraPreset>('isometrico');
   const [autoRotate, setAutoRotate] = useState(false);
   const [previewDiscipline, setPreviewDiscipline] = useState<DisciplineId>(
-    customizerReturnTarget === 'story_pc' && story ? story.discipline : 'monoplazas'
+    customizerReturnTarget === 'story_pc' && story
+      ? story.discipline
+      : customizerReturnTarget === 'online_mode'
+        ? onlineProfile.carClass
+        : 'monoplazas'
   );
   const [gtTierIndex, setGtTierIndex] = useState<number>(
     customizerReturnTarget === 'story_pc' && story?.discipline === 'gt' ? story.seriesTierIndex : 2

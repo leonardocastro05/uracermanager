@@ -11,6 +11,7 @@ export type AppView =
 export type StoryTab =
   | 'home'
   | 'hq'
+  | 'garage'
   | 'roster'
   | 'market'
   | 'sponsors'
@@ -361,7 +362,20 @@ export interface StoryState {
 // MODO ONLINE · LIGAS, COINS, SKINS, HQ 3D Y RANKED INTERNACIONAL
 // =========================================================================
 
-export type TrackSkinId = 'default' | 'galactic' | 'neon_cyber' | 'solar_desert';
+export type TrackSkinId =
+  | 'default'
+  | 'galactic'
+  | 'neon_cyber'
+  | 'solar_desert'
+  | 'tropical_beach'
+  | 'underwater_abyss'
+  | 'lunar_base'
+  | 'volcanic_caldera'
+  | 'sakura_spring'
+  | 'sahara_dunes'
+  | 'arctic_glacier'
+  | 'orbital_station'
+  | 'autumn_redwood';
 
 export type OnlineRankedTier = 'Learner' | 'Amateur' | 'Professional' | 'King' | 'GOAT';
 
@@ -377,12 +391,148 @@ export interface OnlineHQModuleState {
   upgradeCostM: number;
 }
 
+// Nueva Sede Central Online externa (Img 10)
+export type OnlineHQBuildingId =
+  | 'inteligencia'
+  | 'tecnologia'
+  | 'entrenamiento'
+  | 'fiabilidad';
+
+export interface OnlineHQBuildingState {
+  id: OnlineHQBuildingId;
+  name: string;
+  subtitle: string;
+  level: number;
+  maxLevel: number; // 50, capado al Nivel Online del jugador
+  description: string;
+  bonusText: string;
+  upgradeCostM: number;
+}
+
+export type OnlineDriverTrainingArea =
+  | 'conduccion'
+  | 'defensa'
+  | 'ataque'
+  | 'mental'
+  | 'fisico'
+  | 'todo';
+
+export interface OnlineDriverSkills {
+  talent: number; // 1 a 50
+  fastCorners: number; // 1 a 50
+  slowCorners: number; // 1 a 50
+  defense: number; // 1 a 50
+  attack: number; // 1 a 50
+}
+
+export interface OnlineDriverMental {
+  composure: number; // Tranquilidad (1 a 50)
+  experience: number; // Experiencia (1 a 50)
+  focus: number; // Concentración (1 a 50)
+  morale: number; // Moral (1 a 50)
+  knowledge: number; // Conocimiento (1 a 50)
+}
+
+export interface OnlineDriverState {
+  id: string;
+  name: string;
+  nationality: string;
+  age: number;
+  level: number; // 1 a 50
+  stars: number; // 0.5 a 5
+  salaryPerRaceM: number;
+  contractRaces: number;
+  specialty: string;
+  favCircuitId: string;
+  skills: OnlineDriverSkills;
+  mental: OnlineDriverMental;
+  physical: number; // Físico (1 a 50) -> frena caída de salud en carrera
+  health: number; // 20 a 100
+  trainingProgressPct: number; // 0 a 100
+  activeTrainingArea: OnlineDriverTrainingArea;
+}
+
+export type OnlineStaffRole = 'team_principal' | 'engineer' | 'strategist';
+
+export interface OnlineStaffMember {
+  id: string;
+  name: string;
+  nationality: string;
+  role: OnlineStaffRole;
+  roleLabel: string;
+  level: number; // 1 a 50
+  stars: number; // 1 a 5
+  salaryPerRaceM: number;
+  contractRaces: number;
+  specialty: string;
+}
+
+export type OnlineCarStatId =
+  | 'acceleration'
+  | 'braking'
+  | 'cooling'
+  | 'aero'
+  | 'fuelSaving'
+  | 'handling'
+  | 'reliability'
+  | 'tyreSaving';
+
+export interface OnlineCarStats {
+  acceleration: number; // 1 a 100
+  braking: number;
+  cooling: number;
+  aero: number;
+  fuelSaving: number;
+  handling: number;
+  reliability: number;
+  tyreSaving: number;
+}
+
+export type OnlineCarPartId = 'chassis' | 'engine' | 'wings';
+
+export interface OnlineCarPart {
+  id: OnlineCarPartId;
+  name: string;
+  health: number; // 0 a 100
+  repairCostM: number;
+}
+
+export interface OnlineAuctionBidEntry {
+  userId: string;
+  username: string;
+  teamName: string;
+  amountM: number;
+  createdAt: number;
+}
+
+export interface OnlineAuctionLot {
+  id: string;
+  kind: 'driver' | 'staff';
+  driver?: OnlineDriverState;
+  staff?: OnlineStaffMember;
+  startingBidM: number;
+  currentBidM: number;
+  minNextBidM: number;
+  highestBidderUserId: string | null;
+  highestBidderName: string | null;
+  highestBidderTeam: string | null;
+  bidCount: number;
+  bidsHistory: OnlineAuctionBidEntry[];
+}
+
+export interface OnlineAuctionState {
+  roundNumber: number;
+  startedAt: number;
+  endsAt: number;
+  lots: OnlineAuctionLot[];
+}
+
 export interface OnlineMarketDriver {
   id: string;
   name: string;
   nationality: string;
   age: number;
-  level: number; // 1 a 50 (niveles bajos salen más, sube % con HQ Mercado)
+  level: number; // 1 a 50
   priceM: number;
   salaryPerRaceM: number;
   pace: number;
@@ -462,6 +612,7 @@ export interface OnlinePodiumSummary {
   playerP1Pos: number;
   playerP2Pos: number;
   xpEarned: number;
+  intelligenceEarned?: number;
   prizeM: number;
   coinsEarned: number;
   isCommunity?: boolean;
@@ -541,12 +692,28 @@ export interface OnlineProfileState {
   coins: number;
   onlineBudgetM: number;
   onlineFama: number;
+  intelligencePoints: number;
   leaguesCreatedCount: number; // 1ª cuesta 5M, las siguientes 15M
   activeLeagueId: string | null;
   joinedLeagueIds: string[];
   ownedTrackSkins: TrackSkinId[];
   equippedTrackSkin: TrackSkinId;
+  carClass: DisciplineId;
+  carStats: OnlineCarStats;
+  carParts: OnlineCarPart[];
+  suppliers: {
+    tyreSupplier: string;
+    fuelSupplier: string;
+  };
+  hqBuildings: OnlineHQBuildingState[];
   hqModules: OnlineHQModuleState[];
+  titularDriver: OnlineDriverState;
+  staffActive: {
+    team_principal: OnlineStaffMember | null;
+    engineer: OnlineStaffMember | null;
+    strategist: OnlineStaffMember | null;
+  };
+  staffReserve: OnlineStaffMember[];
   drivers: OnlineMarketDriver[];
   marketPool: OnlineMarketDriver[];
   activeSponsorId: string | null;

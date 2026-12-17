@@ -59,6 +59,7 @@ const _trafficDummy = new THREE.Object3D();
 const _headlightDummy = new THREE.Object3D();
 const _taillightDummy = new THREE.Object3D();
 const _crowdDummy = new THREE.Object3D();
+const _bubbleDummy = new THREE.Object3D();
 
 function mergeGeoParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const normalized: THREE.BufferGeometry[] = [];
@@ -91,39 +92,61 @@ function createAsphaltTexture(maxAniso: number, skin: TrackSkinId = 'default'): 
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle =
-    skin === 'galactic'
-      ? '#16112b'
-      : skin === 'neon_cyber'
-        ? '#121826'
-        : skin === 'solar_desert'
-          ? '#2c241d'
-          : '#232530';
+  const baseAsphalt: Record<TrackSkinId, string> = {
+    default: '#232530',
+    galactic: '#16112b',
+    neon_cyber: '#121826',
+    solar_desert: '#2c241d',
+    tropical_beach: '#2a333d',
+    underwater_abyss: '#0c2334',
+    lunar_base: '#2b303a',
+    volcanic_caldera: '#1c1515',
+    sakura_spring: '#272936',
+    sahara_dunes: '#30271e',
+    arctic_glacier: '#263445',
+    orbital_station: '#182132',
+    autumn_redwood: '#282320',
+  };
+  ctx.fillStyle = baseAsphalt[skin] ?? '#232530';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Grano mineral o polvo estelar del asfalto
+  // Grano mineral o detalle superficial según skin
   for (let i = 0; i < 4200; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
     if (skin === 'galactic' && i % 9 === 0) {
       ctx.fillStyle = i % 18 === 0 ? 'rgba(56, 189, 248, 0.72)' : 'rgba(192, 132, 252, 0.65)';
+    } else if (skin === 'underwater_abyss' && i % 10 === 0) {
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.42)';
+    } else if (skin === 'volcanic_caldera' && i % 14 === 0) {
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.42)';
+    } else if (skin === 'arctic_glacier' && i % 8 === 0) {
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
     } else {
-      const v = 28 + Math.floor(Math.random() * 26);
+      const v = skin === 'lunar_base' ? 42 + Math.floor(Math.random() * 28) : 28 + Math.floor(Math.random() * 26);
       ctx.fillStyle = `rgb(${v},${v + 2},${v + 8})`;
     }
     ctx.fillRect(x, y, 2, 2);
   }
 
   // Huella central y líneas de borde según skin
+  const edgeColors: Record<TrackSkinId, string> = {
+    default: 'rgba(255,255,255,0.16)',
+    galactic: 'rgba(192,132,252,0.55)',
+    neon_cyber: 'rgba(0,247,255,0.55)',
+    solar_desert: 'rgba(251,191,36,0.45)',
+    tropical_beach: 'rgba(56,189,248,0.45)',
+    underwater_abyss: 'rgba(45,212,191,0.55)',
+    lunar_base: 'rgba(248,250,252,0.5)',
+    volcanic_caldera: 'rgba(249,115,22,0.58)',
+    sakura_spring: 'rgba(244,114,182,0.52)',
+    sahara_dunes: 'rgba(250,204,21,0.45)',
+    arctic_glacier: 'rgba(125,211,252,0.55)',
+    orbital_station: 'rgba(99,102,241,0.6)',
+    autumn_redwood: 'rgba(245,158,11,0.45)',
+  };
   const grad = ctx.createLinearGradient(0, 0, 256, 0);
-  const edgeCol =
-    skin === 'galactic'
-      ? 'rgba(192,132,252,0.55)'
-      : skin === 'neon_cyber'
-        ? 'rgba(0,247,255,0.55)'
-        : skin === 'solar_desert'
-          ? 'rgba(251,191,36,0.45)'
-          : 'rgba(255,255,255,0.16)';
+  const edgeCol = edgeColors[skin] ?? 'rgba(255,255,255,0.16)';
   grad.addColorStop(0, edgeCol);
   grad.addColorStop(0.05, 'rgba(0,0,0,0)');
   grad.addColorStop(0.5, skin === 'galactic' ? 'rgba(88,28,135,0.35)' : 'rgba(10,10,16,0.35)');
@@ -146,17 +169,25 @@ function createKerbTexture(maxAniso: number, skin: TrackSkinId = 'default'): THR
   canvas.width = 64;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle =
-    skin === 'galactic'
-      ? '#a855f7'
-      : skin === 'neon_cyber'
-        ? '#00f7ff'
-        : skin === 'solar_desert'
-          ? '#f59e0b'
-          : '#e00600';
+  const kerbPairs: Record<TrackSkinId, [string, string]> = {
+    default: ['#e00600', '#f1f5f9'],
+    galactic: ['#a855f7', '#38bdf8'],
+    neon_cyber: ['#00f7ff', '#ec4899'],
+    solar_desert: ['#f59e0b', '#1e293b'],
+    tropical_beach: ['#06b6d4', '#fb7185'],
+    underwater_abyss: ['#2dd4bf', '#0284c7'],
+    lunar_base: ['#38bdf8', '#f8fafc'],
+    volcanic_caldera: ['#ea580c', '#1c1917'],
+    sakura_spring: ['#f472b6', '#ffffff'],
+    sahara_dunes: ['#eab308', '#9a3412'],
+    arctic_glacier: ['#38bdf8', '#f8fafc'],
+    orbital_station: ['#6366f1', '#22d3ee'],
+    autumn_redwood: ['#d97706', '#991b1b'],
+  };
+  const [c1, c2] = kerbPairs[skin] ?? ['#e00600', '#f1f5f9'];
+  ctx.fillStyle = c1;
   ctx.fillRect(0, 0, 64, 64);
-  ctx.fillStyle =
-    skin === 'galactic' ? '#38bdf8' : skin === 'neon_cyber' ? '#ec4899' : '#f1f5f9';
+  ctx.fillStyle = c2;
   ctx.fillRect(0, 64, 64, 64);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -192,7 +223,7 @@ function createTerrainTexture(
   } else if (skin === 'neon_cyber') {
     ctx.fillStyle = '#080e1a';
     ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = 'rgba(0, 247, 255, 0.1)';
+    ctx.strokeStyle = 'rgba(0, 247, 255, 0.12)';
     ctx.lineWidth = 2;
     for (let g = 0; g < 512; g += 64) {
       ctx.beginPath();
@@ -204,12 +235,140 @@ function createTerrainTexture(
       ctx.lineTo(512, g);
       ctx.stroke();
     }
+  } else if (skin === 'tropical_beach') {
+    ctx.fillStyle = '#e5c585';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let y = 0; y < 512; y += 8) {
+      const wave = Math.sin((y / 512) * Math.PI * 12) * 0.5 + 0.5;
+      ctx.fillStyle = `rgba(255, 244, 214, ${0.12 + wave * 0.14})`;
+      ctx.fillRect(0, y, 512, 4);
+    }
+    for (let i = 0; i < 5000; i++) {
+      ctx.fillStyle = i % 4 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(180,130,65,0.16)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 2);
+    }
+  } else if (skin === 'underwater_abyss') {
+    ctx.fillStyle = '#09344a';
+    ctx.fillRect(0, 0, 512, 512);
+    // Cáusticas submarinas luminosas
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.16)';
+    ctx.lineWidth = 2.5;
+    for (let c = 0; c < 42; c++) {
+      ctx.beginPath();
+      ctx.arc(Math.random() * 512, Math.random() * 512, 14 + (c % 5) * 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 3600; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(56,189,248,0.18)' : 'rgba(13,148,136,0.16)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+    }
+  } else if (skin === 'lunar_base') {
+    ctx.fillStyle = '#68707c';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 4500; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(226,232,240,0.16)' : 'rgba(30,41,59,0.2)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+    }
+    for (let c = 0; c < 26; c++) {
+      const cx = (c * 97) % 480 + 16;
+      const cy = (c * 151) % 480 + 16;
+      const r = 10 + (c % 5) * 7;
+      ctx.fillStyle = 'rgba(45,52,64,0.34)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(226,232,240,0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  } else if (skin === 'volcanic_caldera') {
+    ctx.fillStyle = '#181111';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 4200; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(68,42,36,0.3)' : 'rgba(15,10,10,0.35)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
+    }
+    // Grietas de magma incandescente
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+    ctx.lineWidth = 2.5;
+    for (let f = 0; f < 20; f++) {
+      let fx = (f * 73) % 512;
+      let fy = (f * 139) % 512;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      for (let s = 0; s < 5; s++) {
+        fx += ((s % 2 === 0 ? 1 : -1) * 24) + (f % 11);
+        fy += 28;
+        ctx.lineTo(fx, fy);
+      }
+      ctx.stroke();
+    }
+  } else if (skin === 'sakura_spring') {
+    ctx.fillStyle = '#246636';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 4800; i++) {
+      ctx.fillStyle =
+        i % 9 === 0
+          ? 'rgba(249, 168, 212, 0.48)'
+          : i % 3 === 0
+            ? 'rgba(74, 162, 92, 0.25)'
+            : 'rgba(26, 78, 42, 0.25)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+    }
+  } else if (skin === 'arctic_glacier') {
+    ctx.fillStyle = '#dceefb';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 3800; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.45)' : 'rgba(125,211,252,0.22)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
+    }
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 16; k++) {
+      ctx.beginPath();
+      const kx = (k * 83) % 512;
+      const ky = (k * 127) % 512;
+      ctx.moveTo(kx, ky);
+      ctx.lineTo(kx + 46, ky + 32);
+      ctx.stroke();
+    }
+  } else if (skin === 'orbital_station') {
+    ctx.fillStyle = '#1b2436';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 2;
+    for (let g = 0; g < 512; g += 64) {
+      ctx.strokeRect(g + 2, 2, 60, 60);
+      for (let y = 64; y < 512; y += 64) {
+        ctx.strokeRect(g + 2, y + 2, 60, 60);
+      }
+    }
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
+    ctx.beginPath();
+    ctx.moveTo(0, 256);
+    ctx.lineTo(512, 256);
+    ctx.moveTo(256, 0);
+    ctx.lineTo(256, 512);
+    ctx.stroke();
+  } else if (skin === 'autumn_redwood') {
+    ctx.fillStyle = '#47301b';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 5200; i++) {
+      ctx.fillStyle =
+        i % 5 === 0
+          ? 'rgba(217, 119, 6, 0.35)'
+          : i % 5 === 1
+            ? 'rgba(185, 28, 28, 0.28)'
+            : i % 5 === 2
+              ? 'rgba(234, 179, 8, 0.25)'
+              : 'rgba(69, 41, 20, 0.32)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
+    }
   } else if (isDesert) {
     // Arena dorada/ocre esculpida por el viento con dunas y motas minerales
-    ctx.fillStyle = isNight ? '#5c4128' : skin === 'solar_desert' ? '#b8763e' : '#c9975b';
+    ctx.fillStyle = isNight ? '#5c4128' : skin === 'solar_desert' ? '#b8763e' : '#cfa062';
     ctx.fillRect(0, 0, 512, 512);
 
-    // Ondulaciones de arena eólicas suaves (tileable horizontal/vertical)
     for (let y = 0; y < 512; y += 6) {
       const wave = Math.sin((y / 512) * Math.PI * 16) * 0.5 + 0.5;
       ctx.fillStyle = isNight
@@ -1327,30 +1486,48 @@ export function buildCircuit3DWorld(
   const worldGroup = new THREE.Group();
   const isUrban =
     URBAN_CIRCUIT_IDS.has(circuit.id) || /urbano/i.test(circuit.characteristics ?? '');
-  const isDesert = skin === 'solar_desert' || DESERT_CIRCUIT_IDS.has(circuit.id);
-  const isNight =
-    skin === 'galactic' ||
-    skin === 'neon_cyber' ||
-    circuit.id === 'singapur' ||
-    circuit.id === 'abudabi' ||
-    circuit.id === 'barein' ||
-    circuit.id === 'monaco';
+  const hasCustomSkin = skin !== 'default';
+  const isDesert =
+    skin === 'solar_desert' ||
+    skin === 'sahara_dunes' ||
+    (!hasCustomSkin && DESERT_CIRCUIT_IDS.has(circuit.id));
+  const isNight = hasCustomSkin
+    ? skin === 'galactic' ||
+      skin === 'neon_cyber' ||
+      skin === 'lunar_base' ||
+      skin === 'orbital_station' ||
+      skin === 'volcanic_caldera' ||
+      skin === 'underwater_abyss'
+    : circuit.id === 'singapur' ||
+      circuit.id === 'abudabi' ||
+      circuit.id === 'barein' ||
+      circuit.id === 'monaco';
+
+  const customSkyHex: Partial<Record<TrackSkinId, number>> = {
+    galactic: 0x050211,
+    neon_cyber: 0x060b19,
+    solar_desert: 0xb87642,
+    tropical_beach: 0x5cc7f2,
+    underwater_abyss: 0x083e59,
+    lunar_base: 0x040711,
+    volcanic_caldera: 0x2b1008,
+    sakura_spring: 0x8fd0f8,
+    sahara_dunes: 0x67b6e8,
+    arctic_glacier: 0x163452,
+    orbital_station: 0x050a18,
+    autumn_redwood: 0xd99b5a,
+  };
   const skyColor = new THREE.Color(
-    skin === 'galactic'
-      ? 0x050211
-      : skin === 'neon_cyber'
-        ? 0x060b19
-        : isDesert
-          ? isNight
-            ? circuit.id === 'abudabi'
-              ? 0x161224
-              : 0x1a131a
-            : skin === 'solar_desert'
-              ? 0xb87642
-              : 0xd1a46e
-          : isNight
-            ? 0x080c18
-            : 0x162238
+    customSkyHex[skin] ??
+      (isDesert
+        ? isNight
+          ? circuit.id === 'abudabi'
+            ? 0x161224
+            : 0x1a131a
+          : 0xd1a46e
+        : isNight
+          ? 0x080c18
+          : 0x162238)
   );
 
   const rawPts = sampleSvgTrackToPoints(circuit);
@@ -1361,8 +1538,15 @@ export function buildCircuit3DWorld(
   const terrainTex = createTerrainTexture(isNight, maxAniso, skin, isDesert);
   const terrainMat = new THREE.MeshStandardMaterial({
     map: terrainTex,
-    roughness: skin === 'galactic' ? 0.72 : isDesert ? 0.96 : 0.94,
-    metalness: skin === 'galactic' ? 0.22 : 0.02,
+    roughness:
+      skin === 'galactic' || skin === 'orbital_station'
+        ? 0.62
+        : skin === 'arctic_glacier'
+          ? 0.45
+          : isDesert || skin === 'tropical_beach'
+            ? 0.96
+            : 0.92,
+    metalness: skin === 'orbital_station' ? 0.42 : skin === 'galactic' ? 0.22 : 0.03,
   });
   const terrain = new THREE.Mesh(new THREE.CircleGeometry(1050, 64), terrainMat);
   terrain.rotation.x = -Math.PI / 2;
@@ -1370,8 +1554,8 @@ export function buildCircuit3DWorld(
   terrain.receiveShadow = true;
   worldGroup.add(terrain);
 
-  // Decoración Galáctica exclusiva (Campo de estrellas 3D + Planeta anillado + Nebulosas)
-  if (skin === 'galactic') {
+  // Decoración Espacial (Galáctica / Base Lunar / Estación Orbital)
+  if (skin === 'galactic' || skin === 'lunar_base' || skin === 'orbital_station') {
     const starGeo = new THREE.OctahedronGeometry(0.65, 0);
     const starMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const starCount = 420;
@@ -1386,7 +1570,11 @@ export function buildCircuit3DWorld(
       dummy.scale.setScalar(0.65 + (s % 4) * 0.5);
       dummy.updateMatrix();
       stars.setMatrixAt(s, dummy.matrix);
-      sCol.setHSL(0.55 + (s % 5) * 0.08, 0.85, 0.78);
+      if (skin === 'galactic') {
+        sCol.setHSL(0.55 + (s % 5) * 0.08, 0.85, 0.78);
+      } else {
+        sCol.setHSL(0.58, 0.25, 0.85 + (s % 3) * 0.05);
+      }
       stars.setColorAt(s, sCol);
     }
     stars.instanceMatrix.needsUpdate = true;
@@ -1394,34 +1582,128 @@ export function buildCircuit3DWorld(
     stars.computeBoundingSphere();
     worldGroup.add(stars);
 
-    const planetGroup = new THREE.Group();
-    planetGroup.position.set(-420, 175, -520);
-    const planet = new THREE.Mesh(
-      new THREE.SphereGeometry(52, 28, 20),
-      new THREE.MeshStandardMaterial({
-        color: 0x7e22ce,
-        emissive: 0x3b0764,
-        emissiveIntensity: 0.7,
-        roughness: 0.6,
-      })
-    );
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(68, 98, 48),
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.55,
-      })
-    );
-    ring.rotation.x = Math.PI * 0.36;
-    ring.rotation.y = 0.25;
-    planetGroup.add(planet, ring);
-    worldGroup.add(planetGroup);
+    if (skin === 'galactic') {
+      const planetGroup = new THREE.Group();
+      planetGroup.position.set(-420, 175, -520);
+      const planet = new THREE.Mesh(
+        new THREE.SphereGeometry(52, 28, 20),
+        new THREE.MeshStandardMaterial({
+          color: 0x7e22ce,
+          emissive: 0x3b0764,
+          emissiveIntensity: 0.7,
+          roughness: 0.6,
+        })
+      );
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(68, 98, 48),
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.55,
+        })
+      );
+      ring.rotation.x = Math.PI * 0.36;
+      ring.rotation.y = 0.25;
+      planetGroup.add(planet, ring);
+      worldGroup.add(planetGroup);
+    } else if (skin === 'lunar_base') {
+      // Planeta Tierra azul en el horizonte lunar
+      const earth = new THREE.Mesh(
+        new THREE.SphereGeometry(48, 28, 20),
+        new THREE.MeshStandardMaterial({
+          color: 0x0284c7,
+          emissive: 0x0369a1,
+          emissiveIntensity: 0.6,
+          roughness: 0.55,
+        })
+      );
+      earth.position.set(390, 185, -490);
+      const clouds = new THREE.Mesh(
+        new THREE.SphereGeometry(49.2, 24, 18),
+        new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.22 })
+      );
+      clouds.position.copy(earth.position);
+      worldGroup.add(earth, clouds);
+    } else if (skin === 'orbital_station') {
+      // Arco terrestre inmenso bajo el horizonte de la estación espacial
+      const earthArc = new THREE.Mesh(
+        new THREE.SphereGeometry(360, 36, 24),
+        new THREE.MeshStandardMaterial({
+          color: 0x0369a1,
+          emissive: 0x0ea5e9,
+          emissiveIntensity: 0.48,
+          roughness: 0.6,
+        })
+      );
+      earthArc.position.set(0, -340, -680);
+      worldGroup.add(earthArc);
+    }
   }
 
-  // Bahía / agua decorativa solo en circuitos costeros nocturnos (Mónaco / Singapur / Abu Dabi)
-  if (COASTAL_NIGHT_HARBOR_IDS.has(circuit.id) && skin !== 'galactic') {
+  // Océano turquesa para Playa Tropical / Caldera de Lava / Aurora Ártica / Superficie Submarina
+  if (skin === 'tropical_beach') {
+    const oceanMat = new THREE.MeshPhysicalMaterial({
+      color: 0x06b6d4,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.16,
+      roughness: 0.16,
+      metalness: 0.22,
+      clearcoat: 0.85,
+    });
+    const ocean = new THREE.Mesh(new THREE.RingGeometry(360, 1045, 64), oceanMat);
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.y = 0.02;
+    worldGroup.add(ocean);
+
+    const foam = new THREE.Mesh(
+      new THREE.RingGeometry(352, 363, 64),
+      new THREE.MeshBasicMaterial({ color: 0xe0f7fa, transparent: true, opacity: 0.65 })
+    );
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.y = 0.025;
+    worldGroup.add(foam);
+  } else if (skin === 'volcanic_caldera') {
+    const lavaRing = new THREE.Mesh(
+      new THREE.RingGeometry(385, 1045, 64),
+      new THREE.MeshStandardMaterial({
+        color: 0xea580c,
+        emissive: 0xf97316,
+        emissiveIntensity: 1.35,
+        roughness: 0.35,
+      })
+    );
+    lavaRing.rotation.x = -Math.PI / 2;
+    lavaRing.position.y = 0.02;
+    worldGroup.add(lavaRing);
+  } else if (skin === 'underwater_abyss') {
+    const waterSurface = new THREE.Mesh(
+      new THREE.CircleGeometry(980, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+      })
+    );
+    waterSurface.rotation.x = Math.PI / 2;
+    waterSurface.position.y = 95;
+    worldGroup.add(waterSurface);
+  } else if (skin === 'arctic_glacier') {
+    const auroraMat = new THREE.MeshBasicMaterial({
+      color: 0x2dd4bf,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+    });
+    const aurora = new THREE.Mesh(
+      new THREE.CylinderGeometry(580, 620, 75, 48, 1, true, 0.3, Math.PI * 1.15),
+      auroraMat
+    );
+    aurora.position.y = 140;
+    worldGroup.add(aurora);
+  } else if (COASTAL_NIGHT_HARBOR_IDS.has(circuit.id) && !hasCustomSkin) {
+    // Bahía / agua decorativa solo en circuitos costeros nocturnos por defecto
     const waterMat = new THREE.MeshPhysicalMaterial({
       color: 0x051828,
       roughness: 0.18,
@@ -1443,15 +1725,25 @@ export function buildCircuit3DWorld(
     trackHalfWidth + CURB_WIDTH + 1.6,
     0.03
   );
+  const apronColors: Partial<Record<TrackSkinId, number>> = {
+    galactic: 0x1e1038,
+    tropical_beach: 0xd6b16e,
+    underwater_abyss: 0x0d4760,
+    lunar_base: 0x525a66,
+    volcanic_caldera: 0x3b180e,
+    sakura_spring: 0x2c6e3f,
+    arctic_glacier: 0xbae6fd,
+    orbital_station: 0x27344a,
+    autumn_redwood: 0x593a1d,
+  };
   const apronMat = new THREE.MeshStandardMaterial({
     color:
-      skin === 'galactic'
-        ? 0x1e1038
-        : isDesert
-          ? isNight
-            ? 0x453220
-            : 0x9b7245
-          : 0x181a22,
+      apronColors[skin] ??
+      (isDesert
+        ? isNight
+          ? 0x453220
+          : 0x9b7245
+        : 0x181a22),
     roughness: 0.92,
     metalness: 0.04,
   });
@@ -1461,15 +1753,17 @@ export function buildCircuit3DWorld(
 
   // Pianos bicolores en ambos bordes
   const kerbTex = createKerbTexture(maxAniso, skin);
+  const kerbGlowHex: Partial<Record<TrackSkinId, number>> = {
+    galactic: 0x6d28d9,
+    neon_cyber: 0x0284c7,
+    underwater_abyss: 0x0d9488,
+    volcanic_caldera: 0xc2410c,
+    orbital_station: 0x4f46e5,
+  };
   const kerbMat = new THREE.MeshStandardMaterial({
     map: kerbTex,
-    emissive:
-      skin === 'galactic'
-        ? new THREE.Color(0x6d28d9)
-        : skin === 'neon_cyber'
-          ? new THREE.Color(0x0284c7)
-          : new THREE.Color(0x000000),
-    emissiveIntensity: skin === 'galactic' || skin === 'neon_cyber' ? 0.45 : 0,
+    emissive: new THREE.Color(kerbGlowHex[skin] ?? 0x000000),
+    emissiveIntensity: kerbGlowHex[skin] ? 0.48 : 0,
     roughness: 0.65,
     metalness: 0.08,
     polygonOffset: true,
@@ -1497,8 +1791,13 @@ export function buildCircuit3DWorld(
   const asphaltTex = createAsphaltTexture(maxAniso, skin);
   const asphaltMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
-    roughness: skin === 'galactic' ? 0.56 : 0.78,
-    metalness: skin === 'galactic' ? 0.25 : 0.08,
+    roughness:
+      skin === 'galactic' || skin === 'orbital_station'
+        ? 0.56
+        : skin === 'arctic_glacier' || skin === 'underwater_abyss'
+          ? 0.48
+          : 0.78,
+    metalness: skin === 'galactic' || skin === 'orbital_station' ? 0.25 : 0.08,
   });
   const roadGeo = buildTrackRibbonGeometry(
     curve,
@@ -2907,7 +3206,55 @@ export function buildCircuit3DWorld(
     worldGroup.add(trafficBodyInst, trafficHeadInst, trafficTailInst);
   }
 
+  const bubbleSpots: { x: number; z: number; baseY: number; speed: number; phase: number; s: number }[] = [];
+  let bubbleInst: THREE.InstancedMesh | null = null;
+  if (skin === 'underwater_abyss') {
+    const bubbleGeo = new THREE.SphereGeometry(0.45, 8, 6);
+    const bubbleMat = new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.85,
+      transparent: true,
+      opacity: 0.55,
+      roughness: 0.1,
+    });
+    for (let b = 0; b < 90; b++) {
+      const t = (b * 0.6180339) % 1;
+      const p = curve.getPointAt(t);
+      const tang = curve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tang, new THREE.Vector3(0, 1, 0)).normalize();
+      const cand = p.clone().addScaledVector(right, (b % 2 === 0 ? 1 : -1) * (trackHalfWidth + 10 + (b % 6) * 8));
+      bubbleSpots.push({
+        x: cand.x,
+        z: cand.z,
+        baseY: 2 + (b % 14) * 2.5,
+        speed: 1.4 + (b % 4) * 0.55,
+        phase: b * 0.7,
+        s: 0.5 + (b % 4) * 0.35,
+      });
+    }
+    bubbleInst = new THREE.InstancedMesh(bubbleGeo, bubbleMat, bubbleSpots.length);
+    bubbleInst.frustumCulled = false;
+    worldGroup.add(bubbleInst);
+  }
+
   const updateWorld = (dt: number, elapsed: number, nightFactor: number) => {
+    if (bubbleInst && bubbleSpots.length > 0) {
+      for (let i = 0; i < bubbleSpots.length; i++) {
+        const b = bubbleSpots[i];
+        const y = ((b.baseY + elapsed * b.speed) % 44) + 1.2;
+        _bubbleDummy.position.set(
+          b.x + Math.sin(elapsed * 1.4 + b.phase) * 0.85,
+          y,
+          b.z + Math.cos(elapsed * 1.1 + b.phase) * 0.85
+        );
+        _bubbleDummy.scale.setScalar(b.s);
+        _bubbleDummy.updateMatrix();
+        bubbleInst.setMatrixAt(i, _bubbleDummy.matrix);
+      }
+      bubbleInst.instanceMatrix.needsUpdate = true;
+    }
+
     if (trafficBodyInst && trafficHeadInst && trafficTailInst) {
       const glowBoost = isNight ? 2.4 : 0.9 + nightFactor * 1.6;
       hwHeadMat.emissiveIntensity = glowBoost;
@@ -3045,8 +3392,190 @@ export function buildCircuit3DWorld(
     }
   }
 
-  // Arbolado procedural multiparte (frondosos + coníferas) EXCLUSIVO de circuitos no desérticos
-  if (!isDesert) {
+  // Arbolado y elementos 3D exclusivos de cada bioma/skin
+  const collectClearSpots = (maxCount: number, baseOffset = 13.5, stepSpread = 13.5) => {
+    const out: { x: number; z: number; idx: number }[] = [];
+    for (let i = 0; i < maxCount; i++) {
+      const t = (i * 0.6180339) % 1;
+      const p = curve.getPointAt(t);
+      const tang = curve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tang, new THREE.Vector3(0, 1, 0)).normalize();
+      const dist = trackHalfWidth + baseOffset + (i % 9) * stepSpread;
+      const sign = i % 2 === 0 ? 1 : -1;
+      const tx = p.x + right.x * sign * dist;
+      const tz = p.z + right.z * sign * dist;
+      if (
+        minDistanceToTrack(tx, tz, denseSamples) >= trackHalfWidth + 10.5 &&
+        minDistanceToTrack(tx, tz, pitSamples) >= 14.5 &&
+        standAnchors.every((st) => (st.x - tx) ** 2 + (st.z - tz) ** 2 >= 15 * 15) &&
+        placedHqCenters.every((hq) => (hq.x - tx) ** 2 + (hq.z - tz) ** 2 >= 16 * 16)
+      ) {
+        out.push({ x: tx, z: tz, idx: i });
+      }
+    }
+    return out;
+  };
+
+  if (skin === 'tropical_beach') {
+    const spots = collectClearSpots(165, 14, 12);
+    const trunkGeo = mergeGeoParts([
+      (() => { const g = new THREE.CylinderGeometry(0.18, 0.34, 2.8, 6); g.translate(0, 1.4, 0); return g; })(),
+      (() => { const g = new THREE.CylinderGeometry(0.14, 0.2, 2.6, 6); g.rotateZ(0.18); g.translate(0.24, 3.9, 0); return g; })(),
+    ]);
+    const frondGeo = mergeGeoParts(
+      Array.from({ length: 6 }, (_, f) => {
+        const ang = (f / 6) * Math.PI * 2;
+        const leaf = new THREE.ConeGeometry(0.55, 3.2, 4);
+        leaf.rotateX(Math.PI * 0.42);
+        leaf.rotateY(ang);
+        leaf.translate(Math.sin(ang) * 1.4 + 0.45, 5.15, Math.cos(ang) * 1.4);
+        return leaf;
+      })
+    );
+    const tInst = new THREE.InstancedMesh(
+      trunkGeo,
+      new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.9 }),
+      spots.length
+    );
+    const cInst = new THREE.InstancedMesh(
+      frondGeo,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }),
+      spots.length
+    );
+    cInst.castShadow = true;
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    spots.forEach((sp, i) => {
+      dummy.position.set(sp.x, 0, sp.z);
+      dummy.rotation.set(0, sp.idx * 1.2, 0);
+      dummy.scale.setScalar(0.95 + (sp.idx % 5) * 0.1);
+      dummy.updateMatrix();
+      tInst.setMatrixAt(i, dummy.matrix);
+      cInst.setMatrixAt(i, dummy.matrix);
+      col.setHSL(0.32 + (sp.idx % 3) * 0.025, 0.65, 0.4 + (sp.idx % 3) * 0.04);
+      cInst.setColorAt(i, col);
+    });
+    tInst.instanceMatrix.needsUpdate = true;
+    cInst.instanceMatrix.needsUpdate = true;
+    if (cInst.instanceColor) cInst.instanceColor.needsUpdate = true;
+    tInst.computeBoundingSphere();
+    cInst.computeBoundingSphere();
+    worldGroup.add(tInst, cInst);
+  } else if (skin === 'underwater_abyss') {
+    const spots = collectClearSpots(155, 14, 13);
+    const coralGeo = mergeGeoParts([
+      (() => { const g = new THREE.CylinderGeometry(0.38, 0.68, 3.2, 6); g.translate(0, 1.6, 0); return g; })(),
+      (() => { const g = new THREE.CylinderGeometry(0.24, 0.4, 2.4, 6); g.rotateZ(0.42); g.translate(-0.8, 2.8, 0.2); return g; })(),
+      (() => { const g = new THREE.CylinderGeometry(0.22, 0.36, 2.6, 6); g.rotateZ(-0.38); g.translate(0.75, 2.9, -0.2); return g; })(),
+    ]);
+    const cInst = new THREE.InstancedMesh(
+      coralGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0x0f766e,
+        emissiveIntensity: 0.45,
+        roughness: 0.55,
+      }),
+      spots.length
+    );
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    const coralPalette = [0xfb7185, 0x2dd4bf, 0x38bdf8, 0xc084fc, 0xfbbf24];
+    spots.forEach((sp, i) => {
+      dummy.position.set(sp.x, 0, sp.z);
+      dummy.rotation.set(0, sp.idx * 0.9, 0);
+      dummy.scale.setScalar(0.9 + (sp.idx % 5) * 0.28);
+      dummy.updateMatrix();
+      cInst.setMatrixAt(i, dummy.matrix);
+      col.setHex(coralPalette[sp.idx % coralPalette.length]);
+      cInst.setColorAt(i, col);
+    });
+    cInst.instanceMatrix.needsUpdate = true;
+    if (cInst.instanceColor) cInst.instanceColor.needsUpdate = true;
+    cInst.computeBoundingSphere();
+    worldGroup.add(cInst);
+  } else if (skin === 'lunar_base') {
+    const spots = collectClearSpots(52, 22, 18);
+    const domeGeo = mergeGeoParts([
+      (() => { const base = new THREE.CylinderGeometry(4.4, 4.8, 1.1, 14); base.translate(0, 0.55, 0); return base; })(),
+      (() => { const cap = new THREE.SphereGeometry(4.0, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5); cap.translate(0, 1.0, 0); return cap; })(),
+      (() => { const ant = new THREE.CylinderGeometry(0.12, 0.16, 2.8, 6); ant.translate(2.6, 2.5, 0); return ant; })(),
+    ]);
+    const domeMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.25,
+      roughness: 0.32,
+      metalness: 0.45,
+    });
+    const dInst = new THREE.InstancedMesh(domeGeo, domeMat, spots.length);
+    const dummy = new THREE.Object3D();
+    spots.forEach((sp, i) => {
+      dummy.position.set(sp.x, 0, sp.z);
+      dummy.rotation.set(0, sp.idx * 0.8, 0);
+      dummy.scale.setScalar(0.75 + (sp.idx % 4) * 0.18);
+      dummy.updateMatrix();
+      dInst.setMatrixAt(i, dummy.matrix);
+    });
+    dInst.instanceMatrix.needsUpdate = true;
+    dInst.computeBoundingSphere();
+    worldGroup.add(dInst);
+  } else if (skin === 'volcanic_caldera') {
+    const spots = collectClearSpots(110, 16, 15);
+    const spireGeo = mergeGeoParts([
+      (() => { const s1 = new THREE.ConeGeometry(2.2, 6.5, 5); s1.translate(0, 3.2, 0); return s1; })(),
+      (() => { const s2 = new THREE.ConeGeometry(1.4, 4.4, 5); s2.rotateZ(0.28); s2.translate(1.4, 2.0, 0.6); return s2; })(),
+    ]);
+    const spireInst = new THREE.InstancedMesh(
+      spireGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0x1c1917,
+        emissive: 0x9a3412,
+        emissiveIntensity: 0.4,
+        roughness: 0.85,
+      }),
+      spots.length
+    );
+    const dummy = new THREE.Object3D();
+    spots.forEach((sp, i) => {
+      dummy.position.set(sp.x, -0.1, sp.z);
+      dummy.rotation.set(0, sp.idx * 1.1, 0);
+      dummy.scale.setScalar(0.9 + (sp.idx % 5) * 0.35);
+      dummy.updateMatrix();
+      spireInst.setMatrixAt(i, dummy.matrix);
+    });
+    spireInst.instanceMatrix.needsUpdate = true;
+    spireInst.computeBoundingSphere();
+    worldGroup.add(spireInst);
+  } else if (skin === 'orbital_station') {
+    const spots = collectClearSpots(56, 20, 16);
+    const arrayGeo = mergeGeoParts([
+      (() => { const mast = new THREE.BoxGeometry(0.8, 5.5, 0.8); mast.translate(0, 2.75, 0); return mast; })(),
+      (() => { const wing = new THREE.BoxGeometry(10.5, 0.25, 3.4); wing.rotateX(0.32); wing.translate(0, 5.2, 0); return wing; })(),
+    ]);
+    const arrayInst = new THREE.InstancedMesh(
+      arrayGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0x1e3a8a,
+        emissive: 0x1d4ed8,
+        emissiveIntensity: 0.35,
+        roughness: 0.28,
+        metalness: 0.72,
+      }),
+      spots.length
+    );
+    const dummy = new THREE.Object3D();
+    spots.forEach((sp, i) => {
+      dummy.position.set(sp.x, 0, sp.z);
+      dummy.rotation.set(0, (sp.idx % 4) * (Math.PI / 2), 0);
+      dummy.scale.setScalar(0.85 + (sp.idx % 3) * 0.22);
+      dummy.updateMatrix();
+      arrayInst.setMatrixAt(i, dummy.matrix);
+    });
+    arrayInst.instanceMatrix.needsUpdate = true;
+    arrayInst.computeBoundingSphere();
+    worldGroup.add(arrayInst);
+  } else if (!isDesert && skin !== 'galactic') {
     const barkTex = createBarkTexture(maxAniso);
     const foliageTex = createFoliageTexture(maxAniso);
     const barkMat = new THREE.MeshStandardMaterial({
@@ -3159,48 +3688,47 @@ export function buildCircuit3DWorld(
       })(),
     ]);
 
-    const preferConifer = CONIFER_BIOME_IDS.has(circuit.id);
+    const preferConifer = skin === 'arctic_glacier' || CONIFER_BIOME_IDS.has(circuit.id);
     const broadSpots: { x: number; z: number; scale: number; yaw: number; hue: number; sat: number; lum: number }[] = [];
     const pineSpots: { x: number; z: number; scale: number; yaw: number; hue: number; sat: number; lum: number }[] = [];
 
-    for (let i = 0; i < 310; i++) {
-      const t = (i * 0.6180339) % 1;
-      const p = curve.getPointAt(t);
-      const tang = curve.getTangentAt(t).normalize();
-      const right = new THREE.Vector3().crossVectors(tang, new THREE.Vector3(0, 1, 0)).normalize();
-      const dist = trackHalfWidth + 13.5 + (i % 9) * 13.5;
-      const sign = i % 2 === 0 ? 1 : -1;
-      const tx = p.x + right.x * sign * dist;
-      const tz = p.z + right.z * sign * dist;
+    collectClearSpots(310, 13.5, 13.5).forEach((sp) => {
+      const i = sp.idx;
+      const isPine =
+        skin === 'sakura_spring'
+          ? false
+          : skin === 'arctic_glacier'
+            ? true
+            : preferConifer
+              ? i % 3 !== 0
+              : i % 3 === 0;
+      const isSakura = skin === 'sakura_spring' || (circuit.id === 'japon' && !isPine && i % 5 === 0);
+      let hue = isSakura ? 0.92 + (i % 3) * 0.015 : isPine ? 0.37 + (i % 4) * 0.015 : 0.29 + (i % 5) * 0.022;
+      let sat = isSakura ? 0.68 : 0.44 + (i % 3) * 0.06;
+      let lum = isNight ? 0.24 + (i % 3) * 0.04 : isSakura ? 0.74 : 0.34 + (i % 4) * 0.045;
 
-      const clearTrack = minDistanceToTrack(tx, tz, denseSamples) >= trackHalfWidth + 10.5;
-      const clearPit = minDistanceToTrack(tx, tz, pitSamples) >= 14.5;
-      const clearStands = standAnchors.every((st) => (st.x - tx) ** 2 + (st.z - tz) ** 2 >= 15 * 15);
-      const clearHqs = placedHqCenters.every((hq) => (hq.x - tx) ** 2 + (hq.z - tz) ** 2 >= 16 * 16);
-
-      if (clearTrack && clearPit && clearStands && clearHqs) {
-        const isPine = preferConifer ? i % 3 !== 0 : i % 3 === 0;
-        const isSakura = circuit.id === 'japon' && !isPine && i % 5 === 0;
-        const hue = isSakura ? 0.92 : isPine ? 0.37 + (i % 4) * 0.015 : 0.29 + (i % 5) * 0.022;
-        const sat = isSakura ? 0.62 : 0.44 + (i % 3) * 0.06;
-        const lum = isNight
-          ? 0.24 + (i % 3) * 0.04
-          : isSakura
-            ? 0.72
-            : 0.34 + (i % 4) * 0.045;
-        const spot = {
-          x: tx,
-          z: tz,
-          scale: 0.88 + (i % 6) * 0.085,
-          yaw: i * 1.13,
-          hue,
-          sat,
-          lum,
-        };
-        if (isPine) pineSpots.push(spot);
-        else broadSpots.push(spot);
+      if (skin === 'autumn_redwood') {
+        hue = i % 3 === 0 ? 0.03 : i % 3 === 1 ? 0.08 : 0.12;
+        sat = 0.78;
+        lum = 0.48 + (i % 3) * 0.05;
+      } else if (skin === 'arctic_glacier') {
+        hue = 0.55;
+        sat = 0.35;
+        lum = 0.76 + (i % 3) * 0.05;
       }
-    }
+
+      const spot = {
+        x: sp.x,
+        z: sp.z,
+        scale: 0.88 + (i % 6) * 0.085,
+        yaw: i * 1.13,
+        hue,
+        sat,
+        lum,
+      };
+      if (isPine) pineSpots.push(spot);
+      else broadSpots.push(spot);
+    });
 
     const spawnTreeBatch = (
       trunkGeo: THREE.BufferGeometry,
@@ -3236,6 +3764,38 @@ export function buildCircuit3DWorld(
 
     spawnTreeBatch(broadTrunkGeo, broadCrownGeo, broadSpots);
     spawnTreeBatch(pineTrunkGeo, pineCrownGeo, pineSpots);
+
+    // Icebergs cristalinos extra en Ártico Polar
+    if (skin === 'arctic_glacier') {
+      const iceSpots = collectClearSpots(42, 34, 24);
+      const iceGeo = mergeGeoParts([
+        (() => { const a = new THREE.ConeGeometry(4.2, 11.5, 5); a.translate(0, 5.5, 0); return a; })(),
+        (() => { const b = new THREE.ConeGeometry(3.0, 8.2, 5); b.rotateZ(0.22); b.translate(2.4, 3.8, 1.2); return b; })(),
+      ]);
+      const iceInst = new THREE.InstancedMesh(
+        iceGeo,
+        new THREE.MeshPhysicalMaterial({
+          color: 0xbae6fd,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.25,
+          roughness: 0.18,
+          metalness: 0.1,
+          clearcoat: 0.9,
+        }),
+        iceSpots.length
+      );
+      const dummy = new THREE.Object3D();
+      iceSpots.forEach((sp, i) => {
+        dummy.position.set(sp.x, -0.2, sp.z);
+        dummy.rotation.set(0, sp.idx * 0.7, 0);
+        dummy.scale.setScalar(0.85 + (sp.idx % 4) * 0.32);
+        dummy.updateMatrix();
+        iceInst.setMatrixAt(i, dummy.matrix);
+      });
+      iceInst.instanceMatrix.needsUpdate = true;
+      iceInst.computeBoundingSphere();
+      worldGroup.add(iceInst);
+    }
   }
 
   return {

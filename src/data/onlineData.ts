@@ -1,11 +1,22 @@
 import {
   DisciplineId,
+  OnlineAuctionLot,
+  OnlineAuctionState,
+  OnlineCarPart,
+  OnlineCarStatId,
+  OnlineCarStats,
+  OnlineDriverState,
+  OnlineHQBuildingId,
+  OnlineHQBuildingState,
   OnlineHQModuleId,
   OnlineHQModuleState,
   OnlineLeague,
   OnlineMarketDriver,
+  OnlineProfileState,
   OnlineRankedTier,
   OnlineSponsorOffer,
+  OnlineStaffMember,
+  OnlineStaffRole,
   RankedServerPlayer,
   TrackSkinId,
 } from '../types';
@@ -37,6 +48,31 @@ export const MONEY_PACKS: MoneyPackOffer[] = [
   { id: 'money-5m', moneyM: 5, coinsCost: 5 },
   { id: 'money-10m', moneyM: 10, coinsCost: 8, bonusLabel: '+25% EXTRA' },
   { id: 'money-30m', moneyM: 30, coinsCost: 15, bonusLabel: 'DOBLE LIQUIDEZ' },
+];
+
+export interface IntelligencePackOffer {
+  id: string;
+  points: number;
+  coinsCost: number;
+  label: string;
+}
+
+export const INTELLIGENCE_PACKS: IntelligencePackOffer[] = [
+  { id: 'int-10', points: 10, coinsCost: 5, label: 'Pack Datos Básicos' },
+  { id: 'int-30', points: 30, coinsCost: 12, label: 'Pack Telemetría Pro' },
+  { id: 'int-75', points: 75, coinsCost: 24, label: 'Pack Ingeniería Élite' },
+];
+
+export interface RepairPackOffer {
+  id: string;
+  restorePct: number;
+  coinsCost: number;
+  label: string;
+}
+
+export const REPAIR_PACKS: RepairPackOffer[] = [
+  { id: 'rep-35', restorePct: 35, coinsCost: 2, label: 'Kit Revisión Rápida (+35% piezas)' },
+  { id: 'rep-100', restorePct: 100, coinsCost: 5, label: 'Overhaul Completo (100% piezas)' },
 ];
 
 export interface TrackSkinOffer {
@@ -93,6 +129,105 @@ export const TRACK_SKINS: TrackSkinOffer[] = [
     famaBonus: 14,
     previewGradient: 'linear-gradient(135deg, #2b1810 0%, #92400e 55%, #f59e0b 100%)',
     accentHex: '#f59e0b',
+  },
+  {
+    id: 'tropical_beach',
+    name: 'Paraíso Playa Tropical',
+    subtitle: 'COSTA SOL Y PALMERAS · SOLO COSMÉTICO',
+    description:
+      'Arenas doradas junto a un océano turquesa cristalino, palmeras cocoteras 3D y pianos coral.',
+    coinsCost: 8,
+    famaBonus: 14,
+    previewGradient: 'linear-gradient(135deg, #0284c7 0%, #06b6d4 52%, #fbbf24 100%)',
+    accentHex: '#06b6d4',
+  },
+  {
+    id: 'underwater_abyss',
+    name: 'Abismo Submarino',
+    subtitle: 'BAJO EL MAR · SOLO COSMÉTICO',
+    description:
+      'Circuito sumergido con lecho marino luminoso, arrecifes de coral bioluminiscentes y burbujas ascendentes.',
+    coinsCost: 14,
+    famaBonus: 20,
+    previewGradient: 'linear-gradient(135deg, #062c43 0%, #0891b2 55%, #2dd4bf 100%)',
+    accentHex: '#2dd4bf',
+  },
+  {
+    id: 'lunar_base',
+    name: 'Base Lunar Ártemis',
+    subtitle: 'EN LA LUNA · SOLO COSMÉTICO',
+    description:
+      'Regolito gris repleto de cráteres, cúpulas lunares presurizadas, campo de estrellas y la Tierra en el horizonte.',
+    coinsCost: 13,
+    famaBonus: 19,
+    previewGradient: 'linear-gradient(135deg, #090d16 0%, #475569 55%, #38bdf8 100%)',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'volcanic_caldera',
+    name: 'Caldera Volcánica',
+    subtitle: 'RÍOS DE LAVA · SOLO COSMÉTICO',
+    description:
+      'Roca basáltica agrietada con canales de magma incandescente, picos de obsidiana y pianos en llamas.',
+    coinsCost: 12,
+    famaBonus: 18,
+    previewGradient: 'linear-gradient(135deg, #1c0a06 0%, #9a3412 52%, #f97316 100%)',
+    accentHex: '#ea580c',
+  },
+  {
+    id: 'sakura_spring',
+    name: 'Primavera Sakura',
+    subtitle: 'CEREZOS EN FLOR · SOLO COSMÉTICO',
+    description:
+      'Parque primaveral luminoso cubierto de cerezos japoneses rosados en plena floración y pianos blanco-rosa.',
+    coinsCost: 10,
+    famaBonus: 16,
+    previewGradient: 'linear-gradient(135deg, #0284c7 0%, #f472b6 55%, #fbcfe8 100%)',
+    accentHex: '#f472b6',
+  },
+  {
+    id: 'sahara_dunes',
+    name: 'Dunas del Sáhara',
+    subtitle: 'DESIERTO DIURNO · SOLO COSMÉTICO',
+    description:
+      'Dunas esculpidas por el viento bajo cielo azul radiante, mesetas de arenisca y pianos ocre-oro.',
+    coinsCost: 9,
+    famaBonus: 15,
+    previewGradient: 'linear-gradient(135deg, #0369a1 0%, #d97706 58%, #fde047 100%)',
+    accentHex: '#eab308',
+  },
+  {
+    id: 'arctic_glacier',
+    name: 'Glaciar y Aurora Boreal',
+    subtitle: 'POLO NORTE · SOLO COSMÉTICO',
+    description:
+      'Hielo polar fracturado, enormes icebergs cristalinos, pinos nevados y una aurora boreal brillando en el cielo.',
+    coinsCost: 11,
+    famaBonus: 17,
+    previewGradient: 'linear-gradient(135deg, #0f172a 0%, #0d9488 48%, #bae6fd 100%)',
+    accentHex: '#7dd3fc',
+  },
+  {
+    id: 'orbital_station',
+    name: 'Estación Orbital',
+    subtitle: 'PLATAFORMA ESPACIAL · SOLO COSMÉTICO',
+    description:
+      'Cubierta de titanio suspendida en órbita terrestre con gigantescos paneles solares fotovoltaicos y estrellas.',
+    coinsCost: 16,
+    famaBonus: 22,
+    previewGradient: 'linear-gradient(135deg, #030712 0%, #312e81 55%, #22d3ee 100%)',
+    accentHex: '#6366f1',
+  },
+  {
+    id: 'autumn_redwood',
+    name: 'Bosque de Otoño Dorado',
+    subtitle: 'VALLE OTOÑAL · SOLO COSMÉTICO',
+    description:
+      'Arboledas carmesí y ámbar bañadas en luz dorada de tarde sobre un valle tapizado de hojas.',
+    coinsCost: 7,
+    famaBonus: 13,
+    previewGradient: 'linear-gradient(135deg, #451a03 0%, #b45309 55%, #ef4444 100%)',
+    accentHex: '#d97706',
   },
 ];
 
@@ -656,3 +791,436 @@ export function generateInitialRankedPlayers(): RankedServerPlayer[] {
 
   return list;
 }
+
+// =========================================================================
+// NUEVO MODO ONLINE: SEDE CENTRAL 4 EDIFICIOS, COCHE, PILOTO 1-50 Y SUBASTA 10M
+// =========================================================================
+
+export const ONLINE_AUCTION_DURATION_MS = 10 * 60 * 1000; // 10 minutos reales sincronizados
+
+export function getOnlineHqBuildingUpgradeCostM(
+  currentLevel: number,
+  buildingId: OnlineHQBuildingId
+): number {
+  const base =
+    buildingId === 'inteligencia'
+      ? 1.5
+      : buildingId === 'tecnologia'
+        ? 1.35
+        : buildingId === 'entrenamiento'
+          ? 1.25
+          : 1.3;
+  return Number((base * Math.pow(1.135, Math.max(0, currentLevel - 1))).toFixed(2));
+}
+
+export function getIntelligencePointsPerRace(inteligenciaLevel: number): number {
+  return Math.max(2, 2 + Math.floor((Math.max(1, inteligenciaLevel) - 1) * 0.65));
+}
+
+export const INITIAL_ONLINE_HQ_BUILDINGS: OnlineHQBuildingState[] = [
+  {
+    id: 'inteligencia',
+    name: 'Inteligencia',
+    subtitle: 'Centro de Datos & Telemetría',
+    level: 1,
+    maxLevel: 50,
+    description:
+      'Determina los Puntos de Inteligencia que ganas automáticamente tras cada carrera (sin importar tu resultado) para mejorar cualquier área del coche.',
+    bonusText: '+2 P. Inteligencia base tras cada carrera (+0.65/nivel)',
+    upgradeCostM: getOnlineHqBuildingUpgradeCostM(1, 'inteligencia'),
+  },
+  {
+    id: 'tecnologia',
+    name: 'Tecnología',
+    subtitle: 'Batería ERS & Actuador DRS',
+    level: 1,
+    maxLevel: 50,
+    description:
+      'Optimiza el sistema DRS y la batería en carrera: reduce la velocidad de descarga de la batería al activarla y eleva el empuje en recta.',
+    bonusText: '-4% desgaste batería ERS y +1.5% potencia DRS por nivel',
+    upgradeCostM: getOnlineHqBuildingUpgradeCostM(1, 'tecnologia'),
+  },
+  {
+    id: 'entrenamiento',
+    name: 'Entrenamiento',
+    subtitle: 'Simulador & Centro de Alto Rendimiento',
+    level: 1,
+    maxLevel: 50,
+    description:
+      'Acelera el progreso de entrenamiento de tu piloto titular en el área elegida (Conducción, Defensa, Ataque, Mental o Físico).',
+    bonusText: '+8% velocidad de entrenamiento por nivel',
+    upgradeCostM: getOnlineHqBuildingUpgradeCostM(1, 'entrenamiento'),
+  },
+  {
+    id: 'fiabilidad',
+    name: 'Fiabilidad',
+    subtitle: 'Fábrica de Reparación Chasis · Motor · Alerones',
+    level: 1,
+    maxLevel: 50,
+    description:
+      'Fábrica dedicada a reparar las 3 áreas esenciales del vehículo Online (Chasis, Motor y Alerones) con menor desgaste y coste reducido.',
+    bonusText: '-2.5% coste de reparación y menos desgaste por carrera',
+    upgradeCostM: getOnlineHqBuildingUpgradeCostM(1, 'fiabilidad'),
+  },
+];
+
+export interface OnlineCarStatMeta {
+  id: OnlineCarStatId;
+  label: string;
+  description: string;
+  accentHex: string;
+}
+
+export const ONLINE_CAR_STAT_META: OnlineCarStatMeta[] = [
+  { id: 'acceleration', label: 'Aceleración', description: 'Salida de curva lenta y arrancada.', accentHex: '#0284c7' },
+  { id: 'braking', label: 'Frenado', description: 'Estabilidad y distancia de frenada tardía.', accentHex: '#e11d48' },
+  { id: 'cooling', label: 'Refrigeración', description: 'Control térmico de motor y frenos.', accentHex: '#0d9488' },
+  { id: 'aero', label: 'Aerodinámica', description: 'Paso por curva rápida y velocidad con DRS.', accentHex: '#6366f1' },
+  { id: 'fuelSaving', label: 'Ahorro de combustible', description: 'Reduce el consumo en litros por vuelta.', accentHex: '#d97706' },
+  { id: 'handling', label: 'Conducción', description: 'Agilidad y tracción en cambios de dirección.', accentHex: '#059669' },
+  { id: 'reliability', label: 'Fiabilidad', description: 'Resistencia mecánica de Chasis, Motor y Alerones.', accentHex: '#2563eb' },
+  { id: 'tyreSaving', label: 'Ahorro de neumáticos', description: 'Menor degradación por vuelta en cada stint.', accentHex: '#ea580c' },
+];
+
+export const INITIAL_ONLINE_CAR_STATS: OnlineCarStats = {
+  acceleration: 22,
+  braking: 20,
+  cooling: 19,
+  aero: 21,
+  fuelSaving: 18,
+  handling: 20,
+  reliability: 21,
+  tyreSaving: 19,
+};
+
+export const INITIAL_ONLINE_CAR_PARTS: OnlineCarPart[] = [
+  { id: 'chassis', name: 'Chasis', health: 100, repairCostM: 0.75 },
+  { id: 'engine', name: 'Motor', health: 100, repairCostM: 0.95 },
+  { id: 'wings', name: 'Alerones', health: 100, repairCostM: 0.65 },
+];
+
+export const ONLINE_TYRE_SUPPLIERS = ['Pirex Corsa', 'Bridgestone Pro', 'Michi Apex'];
+export const ONLINE_FUEL_SUPPLIERS = ['Shell V-Online', 'Petronax Hyper', 'Repsol E-Fuel'];
+
+export function computeOnlineHealthLossPerRace(physicalStat: number): number {
+  const clamped = Math.max(1, Math.min(50, physicalStat));
+  // Al no haber relevo de piloto en Online, la salud baja muy lento; Físico 50 pierde ~1.6%/carrera, Físico 1 ~5.5%/carrera
+  return Number((5.6 - ((clamped - 1) / 49) * 4.0).toFixed(2));
+}
+
+export function levelToStars(level1to50: number): number {
+  const raw = Math.max(0.5, Math.min(5, (level1to50 / 50) * 5));
+  return Math.round(raw * 2) / 2;
+}
+
+export function generateOnlineDriver1to50(
+  targetLevel?: number,
+  seedOffset = 0
+): OnlineDriverState {
+  const level = Math.max(
+    1,
+    Math.min(50, targetLevel ?? 6 + Math.floor(Math.random() * 43))
+  );
+  const clamp50 = (n: number) => Math.max(1, Math.min(50, Math.round(n)));
+  const jitter = () => Math.round((Math.random() - 0.5) * 8);
+
+  const first = DRIVER_FIRST[(Math.floor(Math.random() * DRIVER_FIRST.length) + seedOffset) % DRIVER_FIRST.length];
+  const last = DRIVER_LAST[(Math.floor(Math.random() * DRIVER_LAST.length) + seedOffset) % DRIVER_LAST.length];
+  const nat = NATIONALITIES[(Math.floor(Math.random() * NATIONALITIES.length) + seedOffset) % NATIONALITIES.length];
+  const spec = SPECIALTIES[(Math.floor(Math.random() * SPECIALTIES.length) + seedOffset) % SPECIALTIES.length];
+  const favCircuitId = ONLINE_CIRCUITS[(seedOffset + level) % ONLINE_CIRCUITS.length].id;
+
+  const skills = {
+    talent: clamp50(level + jitter()),
+    fastCorners: clamp50(level + jitter()),
+    slowCorners: clamp50(level + jitter()),
+    defense: clamp50(level + jitter()),
+    attack: clamp50(level + jitter()),
+  };
+  const mental = {
+    composure: clamp50(level + jitter()),
+    experience: clamp50(level + jitter()),
+    focus: clamp50(level + jitter()),
+    morale: clamp50(Math.max(24, level + jitter())),
+    knowledge: clamp50(level + jitter()),
+  };
+  const physical = clamp50(level + jitter());
+
+  const avgSkill =
+    (skills.talent +
+      skills.fastCorners +
+      skills.slowCorners +
+      skills.defense +
+      skills.attack +
+      physical) /
+    6;
+  const computedLevel = clamp50(avgSkill);
+
+  return {
+    id: `ondrv-${Date.now()}-${seedOffset}-${Math.floor(Math.random() * 9999)}`,
+    name: `${first} ${last}`,
+    nationality: nat,
+    age: 18 + ((computedLevel + seedOffset) % 15),
+    level: computedLevel,
+    stars: levelToStars(computedLevel),
+    salaryPerRaceM: Number((0.12 + computedLevel * 0.042).toFixed(2)),
+    contractRaces: 25,
+    specialty: spec,
+    favCircuitId,
+    skills,
+    mental,
+    physical,
+    health: 96,
+    trainingProgressPct: 0,
+    activeTrainingArea: 'conduccion',
+  };
+}
+
+export function createStarterOnlineDriver(username = 'Titular'): OnlineDriverState {
+  const base = generateOnlineDriver1to50(14, 2);
+  return {
+    ...base,
+    id: 'ondrv-starter-1',
+    name: `${username} Jr.`.slice(0, 26),
+    health: 100,
+    contractRaces: 25,
+    salaryPerRaceM: 0.45,
+  };
+}
+
+const STAFF_NAMES = [
+  'Ismael Rodríguez',
+  'Luke Thomas',
+  'Thomas Wood',
+  'Elena Navarro',
+  'Marcello Conti',
+  'Claire Dubois',
+  'Henrik Lind',
+  'Sora Takahashi',
+  'Mateus Costa',
+  'Nadia Weber',
+];
+
+export const STAFF_ROLE_LABELS: Record<OnlineStaffRole, string> = {
+  team_principal: 'Jefe de Equipo',
+  engineer: 'Ingeniero',
+  strategist: 'Estratega',
+};
+
+const STAFF_SPECIALTIES: Record<OnlineStaffRole, string[]> = {
+  team_principal: ['Negociación salarial', 'Gestión de garaje', 'Cohesión de equipo'],
+  engineer: ['Telemetría en vivo', 'Ajuste aerodinámico', 'Fiabilidad híbrida'],
+  strategist: ['Undercut agresivo', 'Ventana de lluvia', 'Ahorro de combustible'],
+};
+
+export function generateOnlineStaffMember(
+  role?: OnlineStaffRole,
+  targetLevel?: number,
+  seedOffset = 0
+): OnlineStaffMember {
+  const roles: OnlineStaffRole[] = ['team_principal', 'engineer', 'strategist'];
+  const pickedRole = role ?? roles[seedOffset % roles.length];
+  const level = Math.max(1, Math.min(50, targetLevel ?? 8 + Math.floor(Math.random() * 41)));
+  const name = STAFF_NAMES[(Math.floor(Math.random() * STAFF_NAMES.length) + seedOffset) % STAFF_NAMES.length];
+  const nat = NATIONALITIES[(Math.floor(Math.random() * NATIONALITIES.length) + seedOffset) % NATIONALITIES.length];
+  const specs = STAFF_SPECIALTIES[pickedRole];
+
+  return {
+    id: `onstf-${Date.now()}-${seedOffset}-${Math.floor(Math.random() * 9999)}`,
+    name,
+    nationality: nat,
+    role: pickedRole,
+    roleLabel: STAFF_ROLE_LABELS[pickedRole],
+    level,
+    stars: levelToStars(level),
+    salaryPerRaceM: Number((0.08 + level * 0.028).toFixed(2)),
+    contractRaces: 25,
+    specialty: specs[seedOffset % specs.length],
+  };
+}
+
+export function createStarterOnlineStaff(): {
+  team_principal: OnlineStaffMember;
+  engineer: OnlineStaffMember;
+  strategist: OnlineStaffMember;
+} {
+  return {
+    team_principal: { ...generateOnlineStaffMember('team_principal', 14, 0), id: 'onstf-init-tp' },
+    engineer: { ...generateOnlineStaffMember('engineer', 14, 1), id: 'onstf-init-eng' },
+    strategist: { ...generateOnlineStaffMember('strategist', 14, 2), id: 'onstf-init-str' },
+  };
+}
+
+export function generateOnlineAuctionRound(roundNumber = 1, now = Date.now()): OnlineAuctionState {
+  const lots: OnlineAuctionLot[] = [];
+  const driverLevels = [10, 18, 26, 34, 42, 48];
+  driverLevels.forEach((lvl, idx) => {
+    const driver = generateOnlineDriver1to50(
+      Math.max(1, Math.min(50, lvl + Math.floor(Math.random() * 5) - 2)),
+      idx
+    );
+    const startBid = Number((0.4 + Math.pow(driver.level, 1.24) * 0.085).toFixed(2));
+    lots.push({
+      id: `lot-drv-${roundNumber}-${idx}`,
+      kind: 'driver',
+      driver,
+      startingBidM: startBid,
+      currentBidM: startBid,
+      minNextBidM: Number((startBid + 0.15).toFixed(2)),
+      highestBidderUserId: null,
+      highestBidderName: null,
+      highestBidderTeam: null,
+      bidCount: 0,
+      bidsHistory: [],
+    });
+  });
+
+  const staffSpecs: { role: OnlineStaffRole; lvl: number }[] = [
+    { role: 'team_principal', lvl: 16 },
+    { role: 'engineer', lvl: 28 },
+    { role: 'strategist', lvl: 38 },
+    { role: 'engineer', lvl: 46 },
+    { role: 'strategist', lvl: 20 },
+    { role: 'team_principal', lvl: 35 },
+  ];
+  staffSpecs.forEach((cfg, idx) => {
+    const staff = generateOnlineStaffMember(cfg.role, cfg.lvl, idx + 3);
+    const startBid = Number((0.25 + Math.pow(staff.level, 1.18) * 0.06).toFixed(2));
+    lots.push({
+      id: `lot-stf-${roundNumber}-${idx}`,
+      kind: 'staff',
+      staff,
+      startingBidM: startBid,
+      currentBidM: startBid,
+      minNextBidM: Number((startBid + 0.1).toFixed(2)),
+      highestBidderUserId: null,
+      highestBidderName: null,
+      highestBidderTeam: null,
+      bidCount: 0,
+      bidsHistory: [],
+    });
+  });
+
+  return {
+    roundNumber,
+    startedAt: now,
+    endsAt: now + ONLINE_AUCTION_DURATION_MS,
+    lots,
+  };
+}
+
+export function hydrateOnlineProfile(
+  raw: Partial<OnlineProfileState> | null | undefined,
+  now = Date.now()
+): OnlineProfileState {
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  const src = raw ?? {};
+  const safeNum = (v: unknown, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+
+  const starterDriver = createStarterOnlineDriver();
+  const starterStaff = createStarterOnlineStaff();
+
+  const existingBuildings = Array.isArray(src.hqBuildings) ? src.hqBuildings : [];
+  const hqBuildings: OnlineHQBuildingState[] = INITIAL_ONLINE_HQ_BUILDINGS.map((tmpl) => {
+    const found = existingBuildings.find((b) => b.id === tmpl.id);
+    if (!found) return { ...tmpl };
+    const lvl = Math.max(1, Math.min(50, Math.round(safeNum(found.level, 1))));
+    return {
+      ...tmpl,
+      level: lvl,
+      upgradeCostM: getOnlineHqBuildingUpgradeCostM(lvl, tmpl.id),
+    };
+  });
+
+  const existingParts = Array.isArray(src.carParts) ? src.carParts : [];
+  const carParts: OnlineCarPart[] = INITIAL_ONLINE_CAR_PARTS.map((tmpl) => {
+    const found = existingParts.find((p) => p.id === tmpl.id);
+    return found
+      ? {
+          ...tmpl,
+          health: Math.max(0, Math.min(100, safeNum(found.health, 100))),
+        }
+      : { ...tmpl };
+  });
+
+  const rawDriver = src.titularDriver;
+  const titularDriver: OnlineDriverState = rawDriver
+    ? {
+        ...starterDriver,
+        ...rawDriver,
+        skills: { ...starterDriver.skills, ...(rawDriver.skills ?? {}) },
+        mental: { ...starterDriver.mental, ...(rawDriver.mental ?? {}) },
+        physical: Math.max(1, Math.min(50, safeNum(rawDriver.physical, starterDriver.physical))),
+        health: Math.max(20, Math.min(100, safeNum(rawDriver.health, 100))),
+        trainingProgressPct: Math.max(0, Math.min(99.9, safeNum(rawDriver.trainingProgressPct, 0))),
+      }
+    : starterDriver;
+
+  const carStats: OnlineCarStats = {
+    ...INITIAL_ONLINE_CAR_STATS,
+    ...(src.carStats ?? {}),
+  };
+
+  // En Online un jugador solo puede pertenecer a 1 liga a la vez
+  const joinedLeagueIds =
+    Array.isArray(src.joinedLeagueIds) && src.joinedLeagueIds.length > 0
+      ? [src.joinedLeagueIds[0]]
+      : [];
+  const activeLeagueId =
+    src.activeLeagueId && joinedLeagueIds.includes(src.activeLeagueId)
+      ? src.activeLeagueId
+      : joinedLeagueIds[0] ?? null;
+
+  const xp = Math.max(0, safeNum(src.onlineXp, 0));
+  const levelInfo = computeOnlineLevelProgress(xp);
+
+  return {
+    onlineLevel: levelInfo.level,
+    onlineXp: xp,
+    coins: Math.max(0, safeNum(src.coins, 4)),
+    onlineBudgetM: Number(safeNum(src.onlineBudgetM, 8.5).toFixed(2)),
+    onlineFama: Math.max(0, safeNum(src.onlineFama, 25)),
+    intelligencePoints: Math.max(0, safeNum(src.intelligencePoints, 6)),
+    leaguesCreatedCount: Math.max(0, safeNum(src.leaguesCreatedCount, 0)),
+    activeLeagueId,
+    joinedLeagueIds,
+    ownedTrackSkins:
+      Array.isArray(src.ownedTrackSkins) && src.ownedTrackSkins.length > 0
+        ? src.ownedTrackSkins
+        : ['default'],
+    equippedTrackSkin: src.equippedTrackSkin ?? 'default',
+    carClass:
+      src.carClass === 'gt' || src.carClass === 'resistencia' ? src.carClass : 'monoplazas',
+    carStats,
+    carParts,
+    suppliers: {
+      tyreSupplier: src.suppliers?.tyreSupplier || ONLINE_TYRE_SUPPLIERS[0],
+      fuelSupplier: src.suppliers?.fuelSupplier || ONLINE_FUEL_SUPPLIERS[0],
+    },
+    hqBuildings,
+    hqModules:
+      Array.isArray(src.hqModules) && src.hqModules.length > 0
+        ? src.hqModules
+        : INITIAL_ONLINE_HQ_MODULES.map((m) => ({ ...m })),
+    titularDriver,
+    staffActive: {
+      team_principal: src.staffActive?.team_principal ?? starterStaff.team_principal,
+      engineer: src.staffActive?.engineer ?? starterStaff.engineer,
+      strategist: src.staffActive?.strategist ?? starterStaff.strategist,
+    },
+    staffReserve: Array.isArray(src.staffReserve) ? src.staffReserve : [],
+    drivers: Array.isArray(src.drivers) ? src.drivers : [],
+    marketPool: Array.isArray(src.marketPool) ? src.marketPool : [],
+    activeSponsorId: src.activeSponsorId ?? ONLINE_SPONSORS[0].id,
+    sponsorProgressRaces: Math.max(0, safeNum(src.sponsorProgressRaces, 0)),
+    rankedTier: src.rankedTier ?? 'Learner',
+    weeklyWins: Math.max(0, safeNum(src.weeklyWins, 0)),
+    weeklyPoints: Math.max(0, safeNum(src.weeklyPoints, 0)),
+    weeklyRaces: Math.max(0, safeNum(src.weeklyRaces, 0)),
+    lastCycleClaimAt: safeNum(src.lastCycleClaimAt, now),
+    cycleDurationDays: safeNum(src.cycleDurationDays, 7),
+    rankedCycleEndsAt: safeNum(src.rankedCycleEndsAt, now + sevenDaysMs),
+  };
+}
+

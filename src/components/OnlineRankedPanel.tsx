@@ -77,31 +77,29 @@ export function OnlineRankedPanel() {
   const cycleReadyToClaim = msRemaining === 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 font-store text-slate-900">
       {/* Cabecera Ranked + Regla de Equidad de Horarios */}
-      <div className="glass-panel border border-primary-fixed-dim/40 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white/65 backdrop-blur-md border border-white/85 shadow-[0_8px_28px_rgba(15,23,42,0.08)] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1.5 max-w-3xl">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-              CLASIFICATORIO INTERNACIONAL · CICLOS DE 7 DÍAS
-            </span>
-            <span className="px-2 py-0.5 bg-emerald-500/15 border border-emerald-400/40 font-data-mono text-[10px] text-emerald-300">
+          <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
+            <span className="text-sky-700">Clasificatorio Internacional · Ciclos de 7 días</span>
+            <span aria-hidden="true" className="text-slate-400">·</span>
+            <span className="text-emerald-700 tabular-nums">
               {cycleReadyToClaim
                 ? 'Ciclo completado · Listo para cierre'
-                : `Cierre de ciclo en: ${formatCountdown(msRemaining)}`}
+                : `Cierre en ${formatCountdown(msRemaining)}`}
             </span>
           </div>
-          <h2 className="font-headline-md text-2xl text-primary">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
             Escalafón Mundial Entre Ligas (Learner → GOAT)
           </h2>
-          <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
-            Todas las ligas compiten en el mismo servidor internacional independientemente de su hora
-            diaria de carrera: el <strong>Índice de Equidad</strong> normaliza victorias y puntos
-            por carrera (límite equivalente de 7 carreras computables/semana) para que nadie tenga
-            ventaja por el huso horario.
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Todas las ligas compiten en el mismo servidor internacional sin importar su horario: el{' '}
+            <strong>Índice de Equidad</strong> normaliza victorias y puntos por carrera (tope de 7
+            carreras/semana).
           </p>
           {lastOutcome && (
-            <p className="font-data-mono text-xs text-amber-300 pt-1">{lastOutcome}</p>
+            <p className="text-xs font-bold text-amber-700 pt-1">{lastOutcome}</p>
           )}
         </div>
 
@@ -122,17 +120,17 @@ export function OnlineRankedPanel() {
               setClaiming(false);
             }
           }}
-          className="px-5 py-3 bg-amber-400 text-black font-headline-md text-xs tracking-widest hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shrink-0"
+          className="px-5 py-3 min-h-[42px] bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors"
         >
           {claiming
-            ? 'PROCESANDO...'
+            ? 'Procesando...'
             : cycleReadyToClaim
-              ? 'CERRAR CICLO DE 7 DÍAS Y COBRAR'
-              : `CICLO ACTIVO (${formatCountdown(msRemaining)})`}
+              ? 'Cerrar Ciclo 7D y Cobrar'
+              : `Ciclo Activo (${formatCountdown(msRemaining)})`}
         </button>
       </div>
 
-      {/* Selector de las 5 divisiones con sus insignias SVG <img> */}
+      {/* Selector de las 5 divisiones */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {RANK_TIERS_META.map((tier) => {
           const isCurrent = onlineProfile.rankedTier === tier.id;
@@ -142,10 +140,10 @@ export function OnlineRankedPanel() {
               key={tier.id}
               type="button"
               onClick={() => setViewTier(tier.id)}
-              className={`glass-panel p-3.5 border text-left transition-all cursor-pointer flex items-center gap-3 ${
+              className={`p-3.5 border text-left transition-all cursor-pointer flex items-center gap-3 shadow-sm ${
                 isViewing
-                  ? 'border-primary-fixed-dim bg-primary-fixed-dim/10'
-                  : 'border-outline-variant/35 hover:border-outline-variant'
+                  ? 'bg-white border-sky-600 ring-2 ring-sky-500/30'
+                  : 'bg-white/70 hover:bg-white border-white'
               }`}
             >
               <img
@@ -154,14 +152,14 @@ export function OnlineRankedPanel() {
                 className="w-10 h-10 shrink-0 object-contain"
               />
               <div className="min-w-0">
-                <span className="font-headline-md text-sm text-primary block truncate">
+                <span className="text-sm font-extrabold text-slate-900 block truncate">
                   {tier.name}
                 </span>
                 <span
-                  className="font-label-caps text-[8px] block mt-0.5"
-                  style={{ color: isCurrent ? tier.accentColor : '#94a3b8' }}
+                  className="text-[11px] font-bold block mt-0.5"
+                  style={{ color: isCurrent ? '#0284c7' : '#64748b' }}
                 >
-                  {isCurrent ? 'TU DIVISIÓN ACTUAL' : 'VER TABLA'}
+                  {isCurrent ? 'Tu división' : 'Ver tabla'}
                 </span>
               </div>
             </button>
@@ -169,8 +167,8 @@ export function OnlineRankedPanel() {
         })}
       </div>
 
-      {/* Reglas y premios exactos de la división seleccionada */}
-      <div className="glass-panel border border-outline-variant/40 p-4 flex flex-wrap items-center justify-between gap-4">
+      {/* Reglas de la división seleccionada */}
+      <div className="bg-white/70 backdrop-blur-md border border-white/90 p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-3">
           <img
             src={currentTierMeta.badgeUrl}
@@ -178,25 +176,27 @@ export function OnlineRankedPanel() {
             className="w-12 h-12 object-contain shrink-0"
           />
           <div>
-            <h3 className="font-headline-md text-lg text-primary">
+            <h3 className="text-lg font-extrabold text-slate-900">
               División {currentTierMeta.name}
             </h3>
-            <p className="text-xs text-on-surface-variant">{currentTierMeta.prizeSummary}</p>
+            <p className="text-xs text-slate-600">{currentTierMeta.prizeSummary}</p>
           </div>
         </div>
         {playerPosition !== null && (
-          <div className="px-4 py-2 bg-[#141a29] border border-primary-fixed-dim/45 font-data-mono text-xs text-primary-fixed-dim">
-            Tu puesto actual: <strong>P{playerPosition}</strong> / {sortedBoard.length} · Premio
-            estimado: <strong>€{getWeeklyRankedPrizeM(viewTier, playerPosition)}M</strong>
+          <div className="px-4 py-2 bg-sky-50 border border-sky-200 text-xs font-bold text-sky-900 tabular-nums">
+            Puesto actual: <strong>P{playerPosition}</strong> / {sortedBoard.length} · Premio:{' '}
+            <strong className="text-emerald-700">
+              €{getWeeklyRankedPrizeM(viewTier, playerPosition)}M
+            </strong>
           </div>
         )}
       </div>
 
-      {/* Tabla clasificatoria internacional */}
-      <div className="glass-panel border border-outline-variant/40 overflow-x-auto">
+      {/* Tabla clasificatoria */}
+      <div className="bg-white/75 backdrop-blur-md border border-white shadow-[0_8px_28px_rgba(15,23,42,0.08)] overflow-x-auto">
         <table className="w-full text-left border-collapse min-w-[680px]">
           <thead>
-            <tr className="border-b border-outline-variant/35 bg-[#101422] font-label-caps text-[9px] text-on-surface-variant">
+            <tr className="border-b border-slate-200 bg-slate-100/80 text-[11px] font-bold text-slate-600">
               <th className="py-3 px-4">POS</th>
               <th className="py-3 px-3">INSIGNIA</th>
               <th className="py-3 px-4">MÁNAGER / ESCUDERÍA</th>
@@ -207,7 +207,7 @@ export function OnlineRankedPanel() {
               <th className="py-3 px-4 text-right">PREMIO CICLO</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/5 text-sm">
+          <tbody className="divide-y divide-slate-200/70 text-sm">
             {sortedBoard.map((row, idx) => {
               const pos = idx + 1;
               const isPromote = currentTierMeta.promoteCount > 0 && pos <= currentTierMeta.promoteCount;
@@ -220,29 +220,29 @@ export function OnlineRankedPanel() {
               return (
                 <tr
                   key={row.id}
-                  className={`${
+                  className={
                     row.isPlayer
-                      ? 'bg-primary-fixed-dim/15'
+                      ? 'bg-sky-100/80'
                       : isPromote
-                        ? 'bg-emerald-500/[0.04]'
+                        ? 'bg-emerald-50/45'
                         : isRelegate
-                          ? 'bg-secondary/[0.06]'
+                          ? 'bg-rose-50/45'
                           : ''
-                  }`}
+                  }
                 >
-                  <td className="py-2.5 px-4 font-data-mono font-bold">
+                  <td className="py-2.5 px-4 font-extrabold tabular-nums">
                     <span
                       className={`inline-flex items-center gap-1.5 ${
                         isPromote
-                          ? 'text-emerald-400'
+                          ? 'text-emerald-700'
                           : isRelegate
-                            ? 'text-secondary'
-                            : 'text-primary'
+                            ? 'text-rose-600'
+                            : 'text-slate-900'
                       }`}
                     >
                       #{pos}
-                      {isPromote && <span className="text-[9px]">▲</span>}
-                      {isRelegate && <span className="text-[9px]">▼</span>}
+                      {isPromote && <span className="text-[10px]">▲</span>}
+                      {isRelegate && <span className="text-[10px]">▼</span>}
                     </span>
                   </td>
                   <td className="py-2.5 px-3">
@@ -253,24 +253,22 @@ export function OnlineRankedPanel() {
                     />
                   </td>
                   <td className="py-2.5 px-4">
-                    <span className="font-body-bold text-primary block">
+                    <span className="font-bold text-slate-900 block">
                       {row.managerName} {row.isPlayer ? '(TÚ)' : ''}
                     </span>
-                    <span className="font-data-mono text-[10px] text-on-surface-variant">
-                      {row.teamName}
-                    </span>
+                    <span className="text-xs text-slate-500">{row.teamName}</span>
                   </td>
-                  <td className="py-2.5 px-3 text-xs text-on-surface-variant">{row.country}</td>
-                  <td className="py-2.5 px-3 text-center font-data-mono font-bold text-amber-300">
+                  <td className="py-2.5 px-3 text-xs text-slate-600">{row.country}</td>
+                  <td className="py-2.5 px-3 text-center font-extrabold text-amber-700 tabular-nums">
                     {row.weeklyWins}
                   </td>
-                  <td className="py-2.5 px-3 text-center font-data-mono text-primary">
+                  <td className="py-2.5 px-3 text-center font-bold text-slate-900 tabular-nums">
                     {row.weeklyPoints}
                   </td>
-                  <td className="py-2.5 px-3 text-center font-data-mono text-primary-fixed-dim">
+                  <td className="py-2.5 px-3 text-center font-bold text-sky-700 tabular-nums">
                     {row.fairnessScore}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-data-mono font-bold text-emerald-400">
+                  <td className="py-2.5 px-4 text-right font-extrabold text-emerald-700 tabular-nums">
                     {prizeM > 0 ? `€${prizeM}M` : '—'}
                   </td>
                 </tr>
