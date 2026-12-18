@@ -25,10 +25,10 @@ export function SettingsModal() {
             <span className="material-symbols-outlined text-primary-fixed-dim">tune</span>
             <div>
               <h2 className="font-headline-md text-lg text-white">
-                Ajustes del Paddock
+                AJUSTES
               </h2>
               <p className="font-data-mono text-[10px] text-on-surface-variant">
-                Audio y gráficos 3D
+                AUDIO Y GRÁFICOS
               </p>
             </div>
           </div>
@@ -103,41 +103,6 @@ export function SettingsModal() {
               </div>
             </div>
 
-            <div className="bg-[#090a0f] border border-outline-variant/30 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-label-caps text-[10px] text-on-surface-variant">
-                  FUENTE MUSICAL Y BANDA SONORA
-                </span>
-                <div className="flex flex-wrap border border-outline-variant/40">
-                  <button
-                    type="button"
-                    onClick={() => updateSettings({ audioEnabled: true, musicSource: 'rock_synth' })}
-                    className={`px-3 py-1.5 font-label-caps text-[9px] cursor-pointer ${
-                      settings.musicSource === 'rock_synth'
-                        ? 'bg-primary-fixed-dim text-on-primary'
-                        : 'text-on-surface-variant hover:text-white'
-                    }`}
-                  >
-                    ROCK INTEGRADO
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateSettings({ audioEnabled: true, musicSource: 'synth' })}
-                    className={`px-3 py-1.5 font-label-caps text-[9px] cursor-pointer ${
-                      settings.musicSource === 'synth'
-                        ? 'bg-primary-fixed-dim text-on-primary'
-                        : 'text-on-surface-variant hover:text-white'
-                    }`}
-                  >
-                    AMBIENTE
-                  </button>
-                </div>
-              </div>
-
-              <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                Banda sonora generada en tiempo real por el motor de audio del paddock.
-              </p>
-            </div>
           </section>
 
           {/* SECCIÓN 2: GRÁFICOS 3D Y CÁMARA */}
