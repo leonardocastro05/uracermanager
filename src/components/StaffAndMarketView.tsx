@@ -5,7 +5,12 @@ import {
   MARKET_DRIVERS,
   MARKET_STAFF,
 } from '../data/gameData';
-import { isRosterComplete, useGame } from '../context/GameContext';
+import {
+  getDriverReleasePayoutM,
+  getDriverRenewalFeeM,
+  isRosterComplete,
+  useGame,
+} from '../context/GameContext';
 import {
   DriverImportance,
   DriverTier,
@@ -60,8 +65,15 @@ function StarRating({ stars }: { stars: number }) {
 }
 
 export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
-  const { story, renewDriver, penalizeDriverPatience, releaseDriver } = useGame();
+  const {
+    story,
+    renewDriver,
+    penalizeDriverPatience,
+    releaseDriver,
+    hireAcademyEmergencyDriver,
+  } = useGame();
   const [renewTarget, setRenewTarget] = useState<HiredDriver | null>(null);
+  const [confirmReleaseId, setConfirmReleaseId] = useState<string | null>(null);
   if (!story) return null;
 
   const rosterDone = isRosterComplete(story);
@@ -168,16 +180,32 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                   <p className="font-headline-md text-lg text-on-surface-variant">
                     Asiento #{idx + 1} Vacante
                   </p>
-                  <button
-                    type="button"
-                    onClick={onGoMarket}
-                    className="px-5 py-2.5 bg-secondary-container text-on-secondary-container font-label-caps text-[10px] cursor-pointer"
-                  >
-                    NEGOCIAR EN EL MERCADO
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onGoMarket}
+                      className="px-5 py-2.5 bg-secondary-container text-on-secondary-container font-label-caps text-[10px] cursor-pointer"
+                    >
+                      NEGOCIAR EN EL MERCADO
+                    </button>
+                    {story.budgetM < 0.75 && (
+                      <button
+                        type="button"
+                        onClick={hireAcademyEmergencyDriver}
+                        className="px-4 py-2.5 border border-emerald-400/55 bg-emerald-500/15 text-emerald-300 font-label-caps text-[10px] cursor-pointer hover:bg-emerald-500/25"
+                      >
+                        SUBIR PILOTO CANTERA (€0.00M)
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             }
+
+            const renewalFeeM = getDriverRenewalFeeM(driver);
+            const payoutM = getDriverReleasePayoutM(driver);
+            const renewalOnCredit = story.budgetM < renewalFeeM;
+            const renewalAllowed = story.budgetM - renewalFeeM >= -3.5;
 
             return (
               <div
@@ -302,21 +330,54 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                   </p>
                 </div>
 
-                <div className="flex gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setRenewTarget(driver)}
-                    className="flex-1 py-2 border border-primary-fixed-dim/40 text-primary-fixed-dim font-label-caps text-[10px] hover:bg-primary-fixed-dim/15 cursor-pointer"
-                  >
-                    NEGOCIAR RENOVACIÓN (€1.1M)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => releaseDriver(driver.id)}
-                    className="px-4 py-2 border border-secondary/40 text-secondary font-label-caps text-[10px] hover:bg-secondary/15 cursor-pointer"
-                  >
-                    RESCINDIR
-                  </button>
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      disabled={!renewalAllowed}
+                      onClick={() => setRenewTarget(driver)}
+                      className="flex-1 min-w-[170px] py-2 px-3 border border-primary-fixed-dim/40 text-primary-fixed-dim font-label-caps text-[10px] hover:bg-primary-fixed-dim/15 cursor-pointer disabled:opacity-40"
+                    >
+                      RENOVAR (€{renewalFeeM.toFixed(2)}M
+                      {renewalOnCredit && renewalAllowed ? ' · CRÉDITO' : ''})
+                    </button>
+                    {confirmReleaseId === driver.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            releaseDriver(driver.id);
+                            setConfirmReleaseId(null);
+                          }}
+                          className="px-3 py-2 bg-secondary-container text-on-secondary-container font-label-caps text-[10px] cursor-pointer"
+                        >
+                          CONFIRMAR {payoutM > 0 ? `(+€${payoutM.toFixed(2)}M)` : ''}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmReleaseId(null)}
+                          className="px-2.5 py-2 border border-outline-variant/40 text-on-surface-variant font-label-caps text-[10px] cursor-pointer"
+                        >
+                          NO
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReleaseId(driver.id)}
+                        className="px-3.5 py-2 border border-secondary/45 text-secondary font-label-caps text-[10px] hover:bg-secondary/15 cursor-pointer"
+                      >
+                        RESCINDIR {payoutM > 0 ? `(+€${payoutM.toFixed(2)}M)` : ''}
+                      </button>
+                    )}
+                  </div>
+                  {renewalOnCredit && (
+                    <p className="text-[11px] text-amber-300/90">
+                      {renewalAllowed
+                        ? 'Saldo corto: puedes renovar a crédito (hasta -€3.50M) o rescindir para recuperar liquidez.'
+                        : 'Crédito agotado (-€3.50M): rescinde un piloto para recuperar caja y mantener el equipo.'}
+                    </p>
+                  )}
                 </div>
               </div>
             );

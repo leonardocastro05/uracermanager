@@ -445,6 +445,22 @@ export function isRosterComplete(story: StoryState | null): boolean {
   );
 }
 
+export function getDriverReleasePayoutM(driver: HiredDriver): number {
+  if (driver.marketPriceM <= 0 || driver.id.startsWith('d-acad-')) return 0;
+  // Compensación de traspaso/rescisión: 38% base de su cláusula + hasta +17% según contrato vigente (máx 55% para evitar explotar compra-venta)
+  const ratio = 0.38 + Math.min(10, Math.max(0, driver.racesRemaining)) * 0.017;
+  return Number(
+    Math.min(driver.marketPriceM * 0.55, Math.max(0.25, driver.marketPriceM * ratio)).toFixed(2)
+  );
+}
+
+export function getDriverRenewalFeeM(driver: HiredDriver): number {
+  if (driver.tier === 'elite') return 1.4;
+  if (driver.tier === 'pro') return 0.95;
+  if (driver.tier === 'novato') return 0.6;
+  return 0.35;
+}
+
 export function getSponsorBuyoutPenaltyM(contract: SponsorContract): number {
   const baseVal =
     contract.slotType === 'race' ? contract.payPerRaceM : contract.objectiveBonusM;
@@ -737,6 +753,7 @@ interface GameContextValue {
     bonusM?: number,
     importance?: DriverImportance
   ) => boolean;
+  hireAcademyEmergencyDriver: () => boolean;
   penalizeDriverPatience: (driverId: string, dropAmount: number) => void;
   hireStaff: (
     staff: MarketStaff,
@@ -1612,6 +1629,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   };
 
   const releaseDriver = (driverId: string) => {
+    if (!story) return;
+    const target = story.drivers.find((d) => d.id === driverId);
+    if (!target) return;
+    const payoutM = getDriverReleasePayoutM(target);
+
     setStory((prev) => {
       if (!prev) return prev;
       const releasedIdx = prev.drivers.findIndex((d) => d.id === driverId);
@@ -1629,6 +1651,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             : 'Piloto Titular #1';
       return {
         ...prev,
+        budgetM: Number((prev.budgetM + payoutM).toFixed(2)),
         drivers: prev.drivers.filter((d) => d.id !== driverId),
         driverStandings: prev.driverStandings.map((entry) =>
           entry.id === driverId &&
@@ -1640,7 +1663,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         ),
       };
     });
-    showToast('Piloto liberado de la plantilla.');
+    showToast(
+      payoutM > 0
+        ? `${target.name} rescindido/traspasado (+€${payoutM.toFixed(2)}M recuperados en caja).`
+        : `${target.name} liberado de la plantilla.`
+    );
   };
 
   const renewDriver = (
@@ -1651,9 +1678,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     importance?: DriverImportance
   ): boolean => {
     if (!story) return false;
-    const cost = 1.1;
-    if (story.budgetM < cost) {
-      showToast('Saldo insuficiente para prima de renovación (€1.1M).');
+    const target = story.drivers.find((d) => d.id === driverId);
+    if (!target) return false;
+    const cost = getDriverRenewalFeeM(target);
+    const projectedBudget = Number((story.budgetM - cost).toFixed(2));
+    if (projectedBudget < -3.5) {
+      showToast(
+        `Crédito insuficiente para renovar (€${cost.toFixed(2)}M; límite de descubierto -€3.50M). Rescinde un piloto para hacer caja.`
+      );
       return false;
     }
     setStory((prev) => {
@@ -1676,7 +1708,88 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         ),
       };
     });
-    showToast(`Contrato renovado (+${extraRaces} carreras y +18% paciencia).`);
+    showToast(
+      projectedBudget < 0
+        ? `Renovado (+${extraRaces} carreras) a crédito (-€${Math.abs(projectedBudget).toFixed(2)}M en saldo).`
+        : `Contrato renovado (+${extraRaces} carreras y +18% paciencia).`
+    );
+    return true;
+  };
+
+  const hireAcademyEmergencyDriver = (): boolean => {
+    if (!story) return false;
+    const maxDrivers = getRequiredDriverCount(story.discipline);
+    if (story.drivers.length >= maxDrivers) {
+      showToast(`Ya tienes ${maxDrivers} pilotos titulares en tu plantilla.`);
+      return false;
+    }
+    const academyNames = ['Lucas Serrano', 'Mateo Vidal', 'Chloe Martin', 'Kenji Mori'];
+    const usedNames = new Set(story.drivers.map((d) => d.name));
+    const pickedName =
+      academyNames.find((n) => !usedNames.has(n)) ?? `Joven Promesa #${story.drivers.length + 1}`;
+    const academyDriver: HiredDriver = {
+      id: `d-acad-${Date.now()}`,
+      name: pickedName,
+      nationality: 'ESP',
+      age: 18,
+      stars: 1.5,
+      tier: 'formativo',
+      level: 56,
+      potential: 74,
+      marketPriceM: 0,
+      salaryPerRaceM: 0.08,
+      attack: 56,
+      defense: 55,
+      press: 62,
+      pace: 56,
+      patience: 92,
+      specialty: 'Piloto de cantera sin coste de fichaje',
+      racesRemaining: 8,
+      contractTotalRaces: 8,
+      seasonGoalBonusM: 0.25,
+      importance: 'SEGUNDO PILOTO',
+    };
+
+    setStory((prev) => {
+      if (!prev) return prev;
+      const nextDrivers = [...prev.drivers, academyDriver];
+      let assigned = false;
+      const mappedStandings = prev.driverStandings.map((entry) => {
+        if (assigned) return entry;
+        if (
+          entry.isPlayer &&
+          (entry.id === 'p1-placeholder' ||
+            entry.id === 'p2-placeholder' ||
+            entry.id === 'p3-placeholder')
+        ) {
+          assigned = true;
+          return { ...entry, id: academyDriver.id, name: academyDriver.name };
+        }
+        return entry;
+      });
+      if (!assigned) {
+        mappedStandings.push({
+          id: academyDriver.id,
+          name: academyDriver.name,
+          teamName: prev.teamName,
+          teamColor: prev.livery.primaryColor,
+          isPlayer: true,
+          points: 0,
+          wins: 0,
+          podiums: 0,
+        });
+      }
+      const next: StoryState = {
+        ...prev,
+        drivers: nextDrivers,
+        driverStandings: mappedStandings,
+      };
+      if (isRosterComplete(next) && next.weekend.phase === 'locked') {
+        next.weekend = { ...next.weekend, phase: 'p1' };
+      }
+      return next;
+    });
+    showToast(`${pickedName} promocionado desde la Academia (€0.00M fichaje).`);
     return true;
   };
 
@@ -4107,6 +4220,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         hireDriver,
         releaseDriver,
         renewDriver,
+        hireAcademyEmergencyDriver,
         penalizeDriverPatience,
         hireStaff,
         markEmailRead,
