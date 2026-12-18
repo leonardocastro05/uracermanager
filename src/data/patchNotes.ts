@@ -15,6 +15,56 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.16',
+    date: '18 Dic 2026',
+    title: 'Diseñador 3D Unificado, Tienda 6+6 (Pistas y Cascos) y Protección Económica',
+    summary:
+      'Estrenamos la colección de cascos 3D temáticos y nuevas ambientaciones de circuito en tienda (6 pistas + 6 cascos), unificamos el diseñador 3D de escudería y blindamos la economía del Modo Historia contra bloqueos tras invertir en fiabilidad.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'Tienda de Cascos 3D: 6 nuevos cascos cosméticos con geometría propia (Panda, Sapo, Perrito Salchicha, Unicornio, Koala y Luna Llena) visibles tanto en el Garaje 3D como sobre el piloto en carrera.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Nuevas ambientaciones 3D de pista y catálogo curado «6 y 6»: llegan Paraíso Playa Tropical, Abismo Submarino, Base Lunar Ártemis y Caldera Volcánica junto a Galáctica y Neón Nocturno (6 pistas y 6 cascos a la venta, reservando otros trazados para futuras novedades).',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Diseñador 3D del coche integrado directamente en la vista de Garaje en ambos modos de juego, junto a estrellas amarillas rellenas en los perfiles de equipo y regla de plantilla mínima en personal de reserva.',
+      },
+      {
+        category: 'BALANCE',
+        text: 'Solución anti-bloqueo económico en Modo Historia: rescindir a un piloto devuelve ahora entre un 38% y un 55% de su cláusula de mercado, la renovación escala por nivel (€0.35M–€1.40M) permitiendo crédito temporal hasta -€3.50M, y los equipos sin caja con asiento libre pueden subir un piloto de Cantera gratis (€0.00M).',
+      },
+    ],
+  },
+  {
+    version: 'v0.9.15',
+    date: '17 Dic 2026',
+    title: 'Renovación Integral del Modo Online: Subastas de 10 min, Ligas, HQ 3D y Garaje 3D',
+    summary:
+      'Rediseño luminoso y completo del multijugador Online con nuevo sistema de ligas, mercado por pujas en tiempo real, estadísticas 1–50 para carreras a un solo piloto, Sede HQ 3D y Tienda con confirmación de compra.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Nuevo lobby Online luminoso con el circuito de fondo, paneles translúcidos y modal de confirmación previa antes de abrir la pasarela de pago Stripe.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Ligas y Página del Club: cada mánager compite en 1 liga activa a la vez con banner propio y clasificación de jugadores, gestionando en Garaje 3D a su piloto único (salud dependiente del físico) junto a jefe de equipo, ingeniero y estratega.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Mercado de Subastas en Tiempo Real cada 10 minutos reales para fichar pilotos y personal (niveles 1–50): el traspaso se lo lleva el mánager con la puja más alta al agotarse el reloj.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Sede HQ 3D interactiva (Nv. 1–50) y Entrenamiento: mejoras instantáneas con animación de obra en Inteligencia, Tecnología (DRS/Batería), Entrenamiento y Fiabilidad (chasis, motor y alerones) para impulsar tu coche desde la vista 3D.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.14',
     date: '16 Dic 2026',
     title: 'Rediseño Artístico 3D de Circuitos, Zoom Libre y Equilibrio',
