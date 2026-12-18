@@ -15,6 +15,23 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.17',
+    date: '18 Dic 2026',
+    title: 'Clasificación Más Ágil: 3 Minutos en Todas las Categorías',
+    summary:
+      'Atendiendo al feedback de los jugadores, acortamos la sesión de clasificación de 5 a 3 minutos en Monoplazas, GT & Turismos y Resistencia para un ritmo más directo e intenso.',
+    changes: [
+      {
+        category: 'BALANCE',
+        text: 'Duración de la Clasificación reducida de 5:00 a 3:00 en todos los modos de campaña (Open Wheel F3, Continental F2, Mundial F1, GT & Turismos y Prototipos & Resistencia).',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Salidas a pista de la IA reescaladas para que toda la parrilla complete sus vueltas rápidas con tráfico dinámico dentro del nuevo límite de 3 minutos.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.16',
     date: '18 Dic 2026',
     title: 'Diseñador 3D Unificado, Tienda 6+6 (Pistas y Cascos) y Protección Económica',

@@ -115,8 +115,8 @@ export function WeekendManagerView({
   const [calendarViewMode, setCalendarViewMode] = useState<'2d' | '3d'>('2d');
   const [trackViewMode, setTrackViewMode] = useState<'3d' | '2d'>('3d');
 
-  // Estado Qualy 5 minutos (300s) con 20 coches saliendo desde pitlane
-  const QUALY_DURATION_SEC = 300;
+  // Estado Qualy 3 minutos (180s) con coches saliendo desde pitlane
+  const QUALY_DURATION_SEC = 180;
   const [qualyTimer, setQualyTimer] = useState(QUALY_DURATION_SEC);
   const [qualyRunning, setQualyRunning] = useState(false);
   const [qualyPaused, setQualyPaused] = useState(false);
@@ -479,7 +479,7 @@ export function WeekendManagerView({
       const boxT = 0.22 + (slotIdx / 9) * 0.56;
       rt.drivers.forEach((drv, dIdx) => {
         const idx = idxCounter++;
-        const waveBase = (idx % 4) * 26 + Math.random() * 30;
+        const waveBase = (idx % 4) * 15 + Math.random() * 18;
         const aiCmp: TyreCompoundId = isGTD1Mode ? 'H' : idx % 5 === 0 ? 'M' : 'S';
         initialCars.push({
           id: drv.id,
@@ -540,7 +540,7 @@ export function WeekendManagerView({
         tyreWear: 100,
         progress: qualyPitAnchor.exitTrackT,
         lateralOffset: 0.65,
-        releaseSec: 12 + Math.random() * 18,
+        releaseSec: 8 + Math.random() * 10,
         lapsCompleted: 0,
         bestLapSec: null,
         position: extraIdx + 1,
@@ -561,7 +561,7 @@ export function WeekendManagerView({
         const boxT = 0.22 + (slotIdx / 9) * 0.56;
         rt.drivers.forEach((drv, dIdx) => {
           const idx = idxCounter++;
-          const waveBase = (idx % 4) * 22 + Math.random() * 34;
+          const waveBase = (idx % 4) * 13 + Math.random() * 20;
           const aiCmp: TyreCompoundId = idx % 4 === 0 ? 'M' : 'S';
           initialCars.push({
             id: drv.id,
@@ -702,7 +702,7 @@ export function WeekendManagerView({
     setQualyCarsState(updated);
   };
 
-  // Bucle de simulación en tiempo real de Qualy 5 minutos (coches saliendo y parando en pitlane)
+  // Bucle de simulación en tiempo real de Qualy 3 minutos (coches saliendo y parando en pitlane)
   useEffect(() => {
     if (!qualyRunning || !circuit) return;
     const baseTrackSec = circuit.baseLapSec ?? 82.4;
@@ -1853,7 +1853,7 @@ export function WeekendManagerView({
                     onClick={startQualySession}
                     className="px-6 py-3 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer"
                   >
-                    SALIR A CLASIFICACIÓN (5:00)
+                    SALIR A CLASIFICACIÓN (3:00)
                   </button>
                 )}
               </div>
@@ -1863,7 +1863,7 @@ export function WeekendManagerView({
       );
     }
 
-    // 5. QUALY REAL DE 5 MINUTOS EN PANTALLA COMPLETA (INTERFAZ ESTILO CARRERA + SELECTOR DE NEUMÁTICOS)
+    // 5. QUALY REAL DE 3 MINUTOS EN PANTALLA COMPLETA (INTERFAZ ESTILO CARRERA + SELECTOR DE NEUMÁTICOS)
     if (qualyRunning || qualyResultOpen) {
       const qualyMinutes = Math.floor(qualyTimer / 60);
       const qualySeconds = qualyTimer % 60;
@@ -2541,7 +2541,7 @@ export function WeekendManagerView({
             {!isSharedCar && p2Qualy && renderQualyDriverCard(p2Qualy, 2)}
           </aside>
 
-          {/* Parrilla de Salida estilo Broadcast TV al concluir los 5 minutos */}
+          {/* Parrilla de Salida estilo Broadcast TV al concluir los 3 minutos */}
           {qualyResultOpen && phase === 'qualy_done' && (
             <div className="fixed md:absolute inset-0 z-30 bg-[#050812]/90 overflow-y-auto p-3 sm:p-6 flex items-start sm:items-center justify-center">
               <div className="max-w-4xl w-full space-y-4 my-auto animate-broadcast-slide">
@@ -3363,7 +3363,7 @@ export function WeekendManagerView({
                     { id: 'p1', label: 'PRÁCTICA', score: story.weekend.p1Score },
                     {
                       id: 'qualy',
-                      label: 'QUALY (5:00)',
+                      label: 'QUALY (3:00)',
                       score: story.weekend.gridPosition ? `P${story.weekend.gridPosition}` : null,
                     },
                     { id: 'race', label: 'CARRERA', score: null },
@@ -3374,7 +3374,7 @@ export function WeekendManagerView({
                     { id: 'p3', label: 'PRÁCT. 3', score: story.weekend.p3Score },
                     {
                       id: 'qualy',
-                      label: 'QUALY (5:00)',
+                      label: 'QUALY (3:00)',
                       score: story.weekend.gridPosition ? `P${story.weekend.gridPosition}` : null,
                     },
                     { id: 'race', label: 'CARRERA', score: null },
@@ -3425,7 +3425,7 @@ export function WeekendManagerView({
                 onClick={startQualySession}
                 className="w-full sm:w-auto px-6 py-3.5 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer shrink-0"
               >
-                EMPEZAR QUALY (5:00)
+                EMPEZAR QUALY (3:00)
               </button>
             )}
 
