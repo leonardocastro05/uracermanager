@@ -282,6 +282,7 @@ export interface AccountState {
   onlineWins: number;
   onlineRaces: number;
   isAdmin?: boolean;
+  customStoryUnlocked?: boolean;
 }
 
 export interface GameSettings {
@@ -321,11 +322,23 @@ export interface RoundHistoryEntry {
   p2Pos: number;
 }
 
+export interface CustomStoryConfig {
+  teamName: string;
+  discipline: DisciplineId;
+  startingTierIndex: number;
+  startingBudgetM: number;
+  aiSkillOffset: number; // -8 (muy fácil) to +10 (leyenda)
+  baseDifficulty: DifficultyId;
+  startingMoral: number;
+  startingReputation: number;
+}
+
 export interface StoryState {
   initialized: boolean;
   discipline: DisciplineId;
   seriesTierIndex: number; // 0 = lowest tier, 1 = mid, 2 = top (or up to 3)
   difficulty: DifficultyId;
+  customConfig?: CustomStoryConfig;
   teamName: string;
   budgetM: number;
   moral: number;

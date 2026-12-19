@@ -79,6 +79,7 @@ import {
   StaffRole,
   StandingsDriverEntry,
   StandingsTeamEntry,
+  CustomStoryConfig,
   StoryState,
   StoryTab,
   TrackSkinId,
@@ -325,12 +326,13 @@ function normalizeLoadedStory(
   const trimmedRawTeam = raw.teamName?.trim() ?? '';
   const trimmedAccountTeam = accountTeamName?.trim() ?? '';
   const shouldNormalizeTeamName =
-    !trimmedRawTeam ||
-    LEGACY_DEFAULT_STORY_NAMES.has(trimmedRawTeam) ||
-    (trimmedAccountTeam.length > 0 &&
-      trimmedRawTeam === trimmedAccountTeam &&
-      trimmedRawTeam !== DEFAULT_STORY_TEAM_NAME);
-  const resolvedTeamName = shouldNormalizeTeamName ? DEFAULT_STORY_TEAM_NAME : trimmedRawTeam;
+    !raw.customConfig &&
+    (!trimmedRawTeam ||
+      LEGACY_DEFAULT_STORY_NAMES.has(trimmedRawTeam) ||
+      (trimmedAccountTeam.length > 0 &&
+        trimmedRawTeam === trimmedAccountTeam &&
+        trimmedRawTeam !== DEFAULT_STORY_TEAM_NAME));
+  const resolvedTeamName = shouldNormalizeTeamName ? DEFAULT_STORY_TEAM_NAME : trimmedRawTeam || DEFAULT_STORY_TEAM_NAME;
 
   const normalizedHq = INITIAL_HQ_MODULES.map((tmpl) => {
     const existing = raw.hqModules?.find((m) => m.id === tmpl.id);
@@ -726,6 +728,7 @@ interface GameContextValue {
   unlockTablet: () => void;
   acceptBankruptcyAndStart: (diff: DifficultyId) => void;
   startStoryWithDifficulty: (diff: DifficultyId) => void;
+  startCustomStory: (config: CustomStoryConfig) => void;
   continueStory: () => void;
   saveAndExitStory: () => void;
   deleteStoryAndRestart: () => void;
@@ -814,6 +817,15 @@ interface GameContextValue {
   clearOnlinePodium: () => void;
   serverClockOffsetMs: number;
   startCoinCheckout: (packId: string) => Promise<{ ok: boolean; url?: string; error?: string }>;
+  startCustomStoryCheckout: () => Promise<{
+    ok: boolean;
+    url?: string;
+    alreadyUnlocked?: boolean;
+    error?: string;
+  }>;
+  startDonationCheckout: (
+    amountEur: number
+  ) => Promise<{ ok: boolean; url?: string; error?: string }>;
   buyMoneyWithCoins: (packId: string) => Promise<boolean>;
   buyIntelligenceWithCoins: (packId: string) => Promise<boolean>;
   buyRepairWithCoins: (packId: string) => Promise<boolean>;
@@ -1341,6 +1353,63 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const startStoryWithDifficulty = (diff: DifficultyId) => {
     acceptBankruptcyAndStart(diff);
+  };
+
+  const startCustomStory = (config: CustomStoryConfig) => {
+    const cleanName = config.teamName.trim().slice(0, 32) || DEFAULT_STORY_TEAM_NAME;
+    const discCfg = DISCIPLINES_CONFIG[config.discipline];
+    const maxTierIdx = Math.max(0, (discCfg?.tiers.length ?? 1) - 1);
+    const tierIdx = Math.max(0, Math.min(maxTierIdx, Math.round(config.startingTierIndex)));
+    const budgetM = Math.max(1, Math.min(250, Number(config.startingBudgetM) || 20));
+    const moral = Math.max(20, Math.min(100, Math.round(config.startingMoral)));
+    const reputacion = Math.max(10, Math.min(95, Math.round(config.startingReputation)));
+    const aiSkillOffset = Math.max(-8, Math.min(10, Math.round(config.aiSkillOffset)));
+
+    const sanitized: CustomStoryConfig = {
+      teamName: cleanName,
+      discipline: config.discipline,
+      startingTierIndex: tierIdx,
+      startingBudgetM: budgetM,
+      aiSkillOffset,
+      baseDifficulty: config.baseDifficulty,
+      startingMoral: moral,
+      startingReputation: reputacion,
+    };
+
+    const base = createStoryState(sanitized.baseDifficulty, sanitized.discipline, cleanName, {
+      tabletUnlocked: true,
+      bankruptcyOfferAccepted: true,
+    });
+    const customMarket = generateRotatingMarketIds({
+      seriesTierIndex: tierIdx,
+      reputacion,
+      hiredDriverIds: [],
+      hiredStaffIds: [],
+      missingStaffRoles: ['race_engineer', 'tech_engineer', 'strategist'],
+      needMoreDrivers: true,
+    });
+    const customStory: StoryState = {
+      ...base,
+      teamName: cleanName,
+      seriesTierIndex: tierIdx,
+      budgetM,
+      moral,
+      reputacion,
+      fama: Math.max(15, Math.min(90, Math.round(reputacion * 0.9))),
+      sponsorPool: generateSponsorPool(reputacion, Math.round(reputacion * 0.9), tierIdx, 0),
+      weekend: {
+        ...base.weekend,
+        tyreStock: getWeekendTyreAllocation(sanitized.discipline, tierIdx),
+      },
+      marketDriverIds: customMarket.driverIds,
+      marketStaffIds: customMarket.staffIds,
+      customConfig: sanitized,
+    };
+    setSelectedDiscipline(sanitized.discipline);
+    setStory(customStory);
+    setStoryTab('home');
+    setView('story_pc');
+    showToast(`Historia personalizada "${cleanName}" iniciada.`);
   };
 
   const continueStory = () => {
@@ -2097,7 +2166,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     const aiCompounds: TyreCompoundId[] = isGTDiv1 ? ['H'] : ['S', 'M', 'H'];
     const tierAiBoost = getTierAiSkillBoost(story?.seriesTierIndex ?? 0);
-    const desafiantePracticeBoost = story?.difficulty === 'desafiante' ? -0.22 : 0;
+    const customAiPracticeMod = story?.customConfig
+      ? -(story.customConfig.aiSkillOffset * 0.085)
+      : story?.difficulty === 'desafiante'
+        ? -0.22
+        : 0;
     RIVAL_TEAMS_DATA.forEach((rt, tIdx) => {
       rt.drivers.forEach((drv, dIdx) => {
         const aiComp = aiCompounds[(tIdx + dIdx + phaseIdx) % aiCompounds.length];
@@ -2110,7 +2183,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           teamColor: rt.primary,
           compound: aiComp,
           lapTimeSec: Number(
-            (baseSec + 0.65 - aiSkillDelta + compPaceSec(aiComp) + microVar + desafiantePracticeBoost).toFixed(3)
+            (baseSec + 0.65 - aiSkillDelta + compPaceSec(aiComp) + microVar + customAiPracticeMod).toFixed(3)
           ),
           isPlayer: false,
         });
@@ -3628,6 +3701,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           } else if (msg.type === 'coins:credited' && msg.onlineProfile) {
             setOnlineProfile(msg.onlineProfile as OnlineProfileState);
             showToast(`¡Pago confirmado! +${Number(msg.coins ?? 0)} Coins añadidos a tu cuenta.`);
+          } else if (msg.type === 'custom_story:unlocked' && msg.account) {
+            setAccount(msg.account as AccountState);
+            showToast('¡"Diseña tu historia" desbloqueado para siempre en tu cuenta!');
           } else if (msg.type === 'chat:message' && msg.message) {
             const chatMsg = msg.message as OnlineChatMessage;
             if (typeof msg.leagueId === 'string') {
@@ -3725,7 +3801,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  const pendingStripeSessionRef = useRef<string | null>(null);
+  const pendingStripeSessionRef = useRef<{ kind: 'coins' | 'custom_story'; sid: string } | null>(null);
 
   useEffect(() => {
     try {
@@ -3733,8 +3809,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const status = params.get('checkout');
       const sid = params.get('session_id');
       if (status === 'success' && sid && /^cs_(test|live)_[a-zA-Z0-9_]+$/.test(sid)) {
-        pendingStripeSessionRef.current = sid;
-        showToast('Pago completado en Stripe. Inicia sesión para ver tus Coins acreditados.');
+        pendingStripeSessionRef.current = { kind: 'coins', sid };
+        showToast('Pago completado en Stripe. Verificando tus Coins...');
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (status === 'custom_story_success' && sid && /^cs_(test|live)_[a-zA-Z0-9_]+$/.test(sid)) {
+        pendingStripeSessionRef.current = { kind: 'custom_story', sid };
+        showToast('Pago recibido en Stripe. Desbloqueando "Diseña tu historia"...');
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (status === 'donation_success') {
+        const cents = Number(params.get('amount') ?? 0);
+        const label = Number.isFinite(cents) && cents >= 100 ? ` (${(cents / 100).toFixed(2).replace('.', ',')} €)` : '';
+        showToast(`¡Muchas gracias por tu apoyo${label}! Nos ayudas a mantener vivo uRacerManager.`);
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (status === 'donation_cancelled') {
+        showToast('Donación cancelada. No se ha realizado ningún cargo.');
         window.history.replaceState({}, '', window.location.pathname);
       } else if (status === 'cancelled') {
         showToast('Compra cancelada en Stripe. No se ha realizado ningún cargo.');
@@ -3747,15 +3835,33 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isAuthenticated || !pendingStripeSessionRef.current) return;
-    const sid = pendingStripeSessionRef.current;
+    const pending = pendingStripeSessionRef.current;
     pendingStripeSessionRef.current = null;
+    if (pending.kind === 'custom_story') {
+      void apiRequest<{
+        unlocked: boolean;
+        newlyUnlocked: boolean;
+        account: AccountState;
+      }>('/api/stripe/custom-story/verify', {
+        method: 'POST',
+        body: { sessionId: pending.sid },
+      }).then((res) => {
+        if (res.ok && res.data.unlocked) {
+          setAccount(res.data.account);
+          showToast('¡"Diseña tu historia" desbloqueado! Ya puedes crear tu propio universo.');
+        } else if (!res.ok) {
+          showToast(res.error);
+        }
+      });
+      return;
+    }
     void apiRequest<{
       credited: boolean;
       coins: number;
       onlineProfile: OnlineProfileState;
     }>('/api/online/store/verify-session', {
       method: 'POST',
-      body: { sessionId: sid },
+      body: { sessionId: pending.sid },
     }).then((res) => {
       if (res.ok) {
         setOnlineProfile(res.data.onlineProfile);
@@ -3780,6 +3886,47 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     );
     if (!res.ok) {
       showToast(res.error);
+      return { ok: false, error: res.error };
+    }
+    return { ok: true, url: res.data.url };
+  };
+
+  const startCustomStoryCheckout = async (): Promise<{
+    ok: boolean;
+    url?: string;
+    alreadyUnlocked?: boolean;
+    error?: string;
+  }> => {
+    const res = await apiRequest<{
+      configured?: boolean;
+      alreadyUnlocked?: boolean;
+      account?: AccountState;
+      url?: string;
+      error?: string;
+    }>('/api/stripe/custom-story/checkout', {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    if (res.data.alreadyUnlocked && res.data.account) {
+      setAccount(res.data.account);
+      return { ok: true, alreadyUnlocked: true };
+    }
+    return { ok: true, url: res.data.url };
+  };
+
+  const startDonationCheckout = async (
+    amountEur: number
+  ): Promise<{ ok: boolean; url?: string; error?: string }> => {
+    const res = await apiRequest<{ configured?: boolean; url?: string; error?: string }>(
+      '/api/stripe/donation/checkout',
+      {
+        method: 'POST',
+        body: { amountEur },
+      }
+    );
+    if (!res.ok) {
       return { ok: false, error: res.error };
     }
     return { ok: true, url: res.data.url };
@@ -4207,6 +4354,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         unlockTablet,
         acceptBankruptcyAndStart,
         startStoryWithDifficulty,
+        startCustomStory,
         continueStory,
         saveAndExitStory,
         deleteStoryAndRestart,
@@ -4246,6 +4394,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         clearOnlinePodium: () => setLastOnlinePodium(null),
         serverClockOffsetMs,
         startCoinCheckout,
+        startCustomStoryCheckout,
+        startDonationCheckout,
         buyMoneyWithCoins,
         buyIntelligenceWithCoins,
         buyRepairWithCoins,

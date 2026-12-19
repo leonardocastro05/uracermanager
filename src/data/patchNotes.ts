@@ -15,6 +15,48 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.21',
+    date: '19 Dic 2026',
+    title: 'Diseña tu historia (3,99 €), Donaciones en el menú y ajuste de cámaras',
+    summary:
+      'Estrenamos el nuevo modo personalizado «Diseña tu historia» desbloqueable vía Stripe por 3,99 €, añadimos un botón discreto de donaciones voluntarias únicamente en el menú principal y retiramos la cámara en primera persona.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: '«Diseña tu historia» (pago único de 3,99 € con Stripe): crea tu propio universo eligiendo nombre de escudería, disciplina, división inicial, presupuesto libre (1M € a 250M €), dificultad exacta de la IA (-8 a +10), reglas económicas, moral y reputación.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Botón discreto de Donaciones en la esquina inferior derecha del menú principal: permite enviar un apoyo voluntario (2 €, 5 €, 10 €, 20 € o importe personalizado entre 1 € y 500 €) mediante Stripe. Nunca se muestra en pista ni dentro de las partidas.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Cámara en primera persona (PILOTO) retirada de Carrera, Clasificación y Prólogo para mantener una experiencia más limpia y consistente a velocidad 4x. Permanecen Satélite, Coche (P1/P2) y el modo Cámara fotográfica.',
+      },
+    ],
+  },
+  {
+    version: 'v0.9.20',
+    date: '19 Dic 2026',
+    title: 'Cámara en Primera Persona (Piloto) y Modo Cámara Fotográfica',
+    summary:
+      'Renovamos las vistas 3D en pista: retiramos la cámara Helicóptero, estrenamos la perspectiva Onboard en primera persona del piloto y convertimos la cámara libre en un modo Cámara fotográfica que pausa la carrera para fotografiar el monoplaza.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'Vista PILOTO (Primera Persona): cámara onboard situada en el cockpit mirando sobre el halo, volante y morro, adaptada a Monoplazas, GT y Prototipos de Resistencia con FOV ampliado para mayor sensación de velocidad.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Modo CÁMARA (Fotógrafos): pausa automáticamente la carrera o la clasificación en solitario, encuadra el monoplaza en un ángulo 3/4 bajo y activa un visor DSLR con botón para capturar y descargar fotografías PNG.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Cámara Helicóptero retirada de la barra de vistas en Carrera, Clasificación y Prólogo para dejar un selector más limpio: Satélite, Piloto, Coche y Cámara.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.19',
     date: '19 Dic 2026',
     title: 'Campus 3D Interactivo del Modo Historia y Viaje al Este',

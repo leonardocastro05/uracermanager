@@ -16,8 +16,9 @@ export type CameraMode3D =
   | 'satelite'
   | 'seguir'
   | 'seguir2'
-  | 'helicoptero'
+  | 'camara'
   | 'libre'
+  | 'helicoptero'
   | 'panoramica';
 
 export interface RaceCar3DInput {
@@ -63,6 +64,9 @@ const _outroBox = new THREE.Box3();
 const _outroSize = new THREE.Vector3();
 const _panStartCam = new THREE.Vector3();
 const _panStartTarget = new THREE.Vector3();
+const _photoTarget = new THREE.Vector3();
+const _photoCamPos = new THREE.Vector3();
+const _photoRight = new THREE.Vector3();
 const _panGoalCam = new THREE.Vector3();
 const _panGoalTarget = new THREE.Vector3();
 
@@ -181,10 +185,19 @@ export function RaceTrack3D({
   const tag2CompRef = useRef<HTMLSpanElement | null>(null);
 
   const [internalCamMode, setInternalCamMode] = useState<CameraMode3D>(defaultCamMode);
+  const [photoFlash, setPhotoFlash] = useState(false);
+  const capturePhotoRef = useRef<(() => void) | null>(null);
   const camMode = camModeOverride ?? internalCamMode;
+  const isPhotoMode = camMode === 'camara' || camMode === 'libre';
   const setCamMode = (next: CameraMode3D) => {
     if (onCamModeChange) onCamModeChange(next);
     else setInternalCamMode(next);
+  };
+
+  const handleCapturePhoto = () => {
+    capturePhotoRef.current?.();
+    setPhotoFlash(true);
+    window.setTimeout(() => setPhotoFlash(false), 260);
   };
 
   const [userZoom, setUserZoom] = useState<number>(() => loadSavedCamZoom());
@@ -254,9 +267,9 @@ export function RaceTrack3D({
 
   useEffect(() => {
     if (domElemRef.current) {
-      domElemRef.current.style.touchAction = camMode === 'libre' ? 'none' : 'pan-y';
+      domElemRef.current.style.touchAction = isPhotoMode ? 'none' : 'pan-y';
     }
-  }, [camMode]);
+  }, [isPhotoMode]);
 
   useEffect(() => {
     return () => {
@@ -781,6 +794,16 @@ export function RaceTrack3D({
       );
       camera.lookAt(initPt);
       controls.target.copy(initPt);
+    } else if (stateRef.current.camMode === 'camara' || stateRef.current.camMode === 'libre') {
+      _photoRight.crossVectors(initTan, _up).normalize();
+      camera.position
+        .copy(initPt)
+        .addScaledVector(initTan, 4.4)
+        .addScaledVector(_photoRight, 3.6);
+      camera.position.y += 1.65;
+      controls.target.copy(initPt);
+      controls.target.y += 0.75;
+      camera.lookAt(controls.target);
     } else if (stateRef.current.camMode === 'helicoptero') {
       camera.position.set(
         initPt.x + heliRadius * initZoom,
@@ -816,6 +839,20 @@ export function RaceTrack3D({
     let panActive = false;
     let panElapsed = 0;
     let panBaseAngle = 0;
+    let photoFramed = false;
+
+    capturePhotoRef.current = () => {
+      try {
+        renderer.render(scene, camera);
+        const url = renderer.domElement.toDataURL('image/png');
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `apex-foto-${Date.now()}.png`;
+        link.click();
+      } catch {
+        // Ignore if canvas export is restricted
+      }
+    };
 
     let lastTag1Html = '';
     let lastTag2Html = '';
@@ -1180,87 +1217,118 @@ export function RaceTrack3D({
         camera.position.lerp(_desiredCamPos, Math.min(1, panBlend + ease * 0.35));
         controls.target.lerp(_desiredTarget, Math.min(1, panBlend + ease * 0.35));
         camera.lookAt(controls.target);
-      } else if (s.camMode === 'libre') {
+      } else if (s.camMode === 'camara' || s.camMode === 'libre') {
         outroActive = false;
         panActive = false;
+        // Al entrar en modo Cámara (fotógrafo), encuadra automáticamente el coche en un 3/4 bajo y cinematográfico
+        if (!photoFramed) {
+          photoFramed = true;
+          const heroEntry =
+            useMulti && s.focusDriver === 2 && p2Entry
+              ? p2Entry
+              : useMulti && p1Entry
+                ? p1Entry
+                : null;
+          if (heroEntry) {
+            _photoTarget.copy(heroEntry.container.position);
+            built.curve.getTangentAt(heroEntry.smoothProgress, _tang).normalize();
+          } else {
+            _photoTarget.copy(playerContainer.position);
+            built.curve.getTangentAt(smoothPlayerProgress, _tang).normalize();
+          }
+          _photoRight.crossVectors(_tang, _up).normalize();
+          _photoCamPos
+            .copy(_photoTarget)
+            .addScaledVector(_tang, 4.4)
+            .addScaledVector(_photoRight, 3.6);
+          _photoCamPos.y += 1.55;
+          camera.position.copy(_photoCamPos);
+          controls.target.set(_photoTarget.x, _photoTarget.y + 0.72, _photoTarget.z);
+          controls.minDistance = 2.6;
+          controls.maxDistance = 42;
+          controls.maxPolarAngle = Math.PI * 0.49;
+        }
         controls.enabled = true;
         controls.update();
       } else {
         outroActive = false;
         panActive = false;
+        photoFramed = false;
         controls.enabled = false;
+        controls.minDistance = 12;
+        controls.maxDistance = Math.max(180, circuitRadius * 3.1);
         const dampFactor = 1 - Math.exp(-4.2 * dt);
 
         if (s.camMode === 'satelite') {
-          let duoZoom = 1;
-          if (useMulti && p1Entry) {
-            if (s.focusDriver === 2 && p2Entry) {
-              _satAnchor.copy(p2Entry.container.position);
-            } else if (s.focusDriver === 1) {
-              _satAnchor.copy(p1Entry.container.position);
-            } else if (p2Entry) {
-              // Modo 'ambos': encuadra punto medio si los dos coches van dentro del radio proporcional
-              const dist = p1Entry.container.position.distanceTo(p2Entry.container.position);
-              if (dist <= duoFrameDist) {
-                _satAnchor
-                  .copy(p1Entry.container.position)
-                  .add(p2Entry.container.position)
-                  .multiplyScalar(0.5);
-                duoZoom = 1 + (dist / duoFrameDist) * 0.25;
+            let duoZoom = 1;
+            if (useMulti && p1Entry) {
+              if (s.focusDriver === 2 && p2Entry) {
+                _satAnchor.copy(p2Entry.container.position);
+              } else if (s.focusDriver === 1) {
+                _satAnchor.copy(p1Entry.container.position);
+              } else if (p2Entry) {
+                // Modo 'ambos': encuadra punto medio si los dos coches van dentro del radio proporcional
+                const dist = p1Entry.container.position.distanceTo(p2Entry.container.position);
+                if (dist <= duoFrameDist) {
+                  _satAnchor
+                    .copy(p1Entry.container.position)
+                    .add(p2Entry.container.position)
+                    .multiplyScalar(0.5);
+                  duoZoom = 1 + (dist / duoFrameDist) * 0.25;
+                } else {
+                  _satAnchor.copy(p1Entry.container.position);
+                }
               } else {
                 _satAnchor.copy(p1Entry.container.position);
               }
             } else {
-              _satAnchor.copy(p1Entry.container.position);
+              built.curve.getPointAt(smoothPlayerProgress, _satAnchor);
             }
-          } else {
-            built.curve.getPointAt(smoothPlayerProgress, _satAnchor);
-          }
 
-          // Cámara aérea satélite con altura y distancia proporcionales al circuito y al zoom del usuario
-          _desiredCamPos.set(
-            _satAnchor.x + satOffsetX * duoZoom * smoothZoom,
-            _satAnchor.y + satOffsetY * duoZoom * smoothZoom,
-            _satAnchor.z + satOffsetZ * duoZoom * smoothZoom
-          );
-          _desiredTarget.copy(_satAnchor);
-          camera.position.lerp(_desiredCamPos, Math.min(1, dampFactor * 0.92));
-          controls.target.lerp(_desiredTarget, dampFactor);
-          camera.lookAt(controls.target);
-        } else {
-          // Cámaras de seguimiento por piloto o helicóptero proporcionales al trazado y zoom
-          const followCar =
-            useMulti && s.camMode === 'seguir2' && p2Entry
-              ? p2Entry
-              : useMulti && p1Entry
-                ? p1Entry
-                : null;
-
-          if (followCar) {
-            built.curve.getPointAt(followCar.smoothProgress, _pos);
-            built.curve.getTangentAt(followCar.smoothProgress, _tang).normalize();
-            _pos.copy(followCar.container.position);
-          } else {
-            built.curve.getPointAt(smoothPlayerProgress, _pos);
-            built.curve.getTangentAt(smoothPlayerProgress, _tang).normalize();
-          }
-
-          if (s.camMode === 'seguir' || s.camMode === 'seguir2') {
-            const chaseZoom = Math.pow(smoothZoom, 0.72);
-            _desiredCamPos.copy(_pos).addScaledVector(_tang, -chaseBack * chaseZoom);
-            _desiredCamPos.y += chaseHeight * chaseZoom;
-            _desiredTarget.copy(_pos).addScaledVector(_tang, chaseLookAhead);
-            _desiredTarget.y += 1.05;
-          } else {
-            orbitYaw += dt * 0.28;
+            // Cámara aérea satélite con altura y distancia proporcionales al circuito y al zoom del usuario
             _desiredCamPos.set(
-              _pos.x + Math.cos(orbitYaw) * heliRadius * smoothZoom,
-              _pos.y + heliHeight * smoothZoom,
-              _pos.z + Math.sin(orbitYaw) * heliRadius * smoothZoom
+              _satAnchor.x + satOffsetX * duoZoom * smoothZoom,
+              _satAnchor.y + satOffsetY * duoZoom * smoothZoom,
+              _satAnchor.z + satOffsetZ * duoZoom * smoothZoom
             );
-            _desiredTarget.copy(_pos);
-            _desiredTarget.y += 1.4;
-          }
+            _desiredTarget.copy(_satAnchor);
+            camera.position.lerp(_desiredCamPos, Math.min(1, dampFactor * 0.92));
+            controls.target.lerp(_desiredTarget, dampFactor);
+            camera.lookAt(controls.target);
+          } else {
+            // Cámaras de seguimiento por piloto proporcionales al trazado y zoom
+            const followCar =
+              useMulti && s.camMode === 'seguir2' && p2Entry
+                ? p2Entry
+                : useMulti && p1Entry
+                  ? p1Entry
+                  : null;
+
+            if (followCar) {
+              built.curve.getPointAt(followCar.smoothProgress, _pos);
+              built.curve.getTangentAt(followCar.smoothProgress, _tang).normalize();
+              _pos.copy(followCar.container.position);
+            } else {
+              built.curve.getPointAt(smoothPlayerProgress, _pos);
+              built.curve.getTangentAt(smoothPlayerProgress, _tang).normalize();
+            }
+
+            if (s.camMode === 'seguir' || s.camMode === 'seguir2') {
+              const chaseZoom = Math.pow(smoothZoom, 0.72);
+              _desiredCamPos.copy(_pos).addScaledVector(_tang, -chaseBack * chaseZoom);
+              _desiredCamPos.y += chaseHeight * chaseZoom;
+              _desiredTarget.copy(_pos).addScaledVector(_tang, chaseLookAhead);
+              _desiredTarget.y += 1.05;
+            } else {
+              orbitYaw += dt * 0.28;
+              _desiredCamPos.set(
+                _pos.x + Math.cos(orbitYaw) * heliRadius * smoothZoom,
+                _pos.y + heliHeight * smoothZoom,
+                _pos.z + Math.sin(orbitYaw) * heliRadius * smoothZoom
+              );
+              _desiredTarget.copy(_pos);
+              _desiredTarget.y += 1.4;
+            }
 
           camera.position.lerp(_desiredCamPos, dampFactor);
           controls.target.lerp(_desiredTarget, dampFactor);
@@ -1316,7 +1384,12 @@ export function RaceTrack3D({
       renderer.render(scene, camera);
 
       // Proyectar etiquetas flotantes de Piloto 1 y Piloto 2 directamente al DOM (0 re-renders)
-      if (useMulti && !s.finishOutroActive) {
+      if (
+        useMulti &&
+        !s.finishOutroActive &&
+        s.camMode !== 'camara' &&
+        s.camMode !== 'libre'
+      ) {
         const res1 = updateFloatingTag(
           tag1Ref.current,
           tag1TextRef.current,
@@ -1510,8 +1583,51 @@ export function RaceTrack3D({
         </div>
       )}
 
+      {/* Visor fotográfico DSLR en modo CÁMARA */}
+      {!finishOutroActive && isPhotoMode && (
+        <div className="pointer-events-none absolute inset-0 z-10">
+          {/* Esquinas del visor de cámara */}
+          <div className="absolute top-5 left-5 w-7 h-7 border-t-2 border-l-2 border-white/80" />
+          <div className="absolute top-5 right-5 w-7 h-7 border-t-2 border-r-2 border-white/80" />
+          <div className="absolute bottom-14 left-5 w-7 h-7 border-b-2 border-l-2 border-white/80" />
+          <div className="absolute bottom-14 right-5 w-7 h-7 border-b-2 border-r-2 border-white/80" />
+
+          {/* Cruz central de enfoque */}
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 opacity-45">
+            <div className="absolute top-1/2 left-0 w-full h-px bg-white" />
+            <div className="absolute left-1/2 top-0 h-full w-px bg-white" />
+          </div>
+
+          {/* Parámetros de cámara fotográfica */}
+          <div className="absolute top-5 left-1/2 -translate-x-1/2 px-3 py-1 bg-[#090d18]/85 border border-white/30 font-data-mono text-[10px] tracking-widest text-white whitespace-nowrap">
+            MODO FOTO · 1/1000s · f/2.8 · ISO 200
+          </div>
+
+          {/* Botón disparador interactivo */}
+          <div className="pointer-events-auto absolute bottom-16 right-6 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCapturePhoto}
+              className="px-3.5 py-2 rounded-full bg-white text-slate-950 font-label-caps text-[10px] font-extrabold flex items-center gap-1.5 shadow-xl cursor-pointer hover:bg-sky-100 transition-colors"
+              title="Guardar fotografía PNG"
+            >
+              <span className="material-symbols-outlined text-base">photo_camera</span>
+              Capturar
+            </button>
+          </div>
+          <div className="hidden sm:block absolute bottom-16 left-6 px-2.5 py-1 bg-[#090d18]/80 border border-white/25 font-data-mono text-[9px] text-slate-200">
+            Arrastra para encuadrar · Rueda para zoom
+          </div>
+        </div>
+      )}
+
+      {/* Destello del obturador al capturar fotografía */}
+      {photoFlash && (
+        <div className="pointer-events-none absolute inset-0 z-30 bg-white/90 transition-opacity duration-200" />
+      )}
+
       {/* Control compacto táctil y de ratón para ajustar el zoom al gusto */}
-      {!finishOutroActive && camMode !== 'panoramica' && camMode !== 'libre' && (
+      {!finishOutroActive && camMode !== 'panoramica' && !isPhotoMode && (
         <div
           className={`absolute ${zoomHudClassName} z-20 flex items-center bg-[#0d1220]/92 border border-outline-variant/55 shadow-lg`}
         >
@@ -1566,38 +1682,33 @@ export function RaceTrack3D({
           {(isMultiCarMode && Boolean(raceCars?.some((c) => c.driverIndex === 2))
             ? ([
                 { id: 'satelite', label: 'SATÉLITE' },
-                { id: 'seguir', label: 'SEGUIR P1' },
-                { id: 'seguir2', label: 'SEGUIR P2' },
-                { id: 'helicoptero', label: 'HELICÓPTERO' },
-                { id: 'libre', label: 'CÁMARA LIBRE' },
+                { id: 'seguir', label: 'COCHE P1' },
+                { id: 'seguir2', label: 'COCHE P2' },
+                { id: 'camara', label: 'CÁMARA' },
               ] as const)
-            : isMultiCarMode
-              ? ([
-                  { id: 'satelite', label: 'SATÉLITE' },
-                  { id: 'seguir', label: 'SEGUIR COCHE' },
-                  { id: 'helicoptero', label: 'HELICÓPTERO' },
-                  { id: 'libre', label: 'CÁMARA LIBRE' },
-                ] as const)
-              : ([
-                  { id: 'satelite', label: 'SATÉLITE' },
-                  { id: 'seguir', label: 'SEGUIR PILOTO' },
-                  { id: 'helicoptero', label: 'HELICÓPTERO' },
-                  { id: 'libre', label: 'CÁMARA LIBRE' },
-                ] as const)
-          ).map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setCamMode(m.id)}
-              className={`px-3 py-1.5 font-label-caps text-[9px] border cursor-pointer whitespace-nowrap transition-colors ${
-                camMode === m.id
-                  ? 'bg-primary-fixed-dim/20 border-primary-fixed-dim text-primary-fixed-dim'
-                  : 'border-transparent text-on-surface-variant hover:text-primary'
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
+            : ([
+                { id: 'satelite', label: 'SATÉLITE' },
+                { id: 'seguir', label: 'COCHE' },
+                { id: 'camara', label: 'CÁMARA' },
+              ] as const)
+          ).map((m) => {
+            const active =
+              camMode === m.id || (m.id === 'camara' && camMode === 'libre');
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setCamMode(m.id)}
+                className={`px-3 py-1.5 font-label-caps text-[9px] border cursor-pointer whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-primary-fixed-dim/20 border-primary-fixed-dim text-primary-fixed-dim'
+                    : 'border-transparent text-on-surface-variant hover:text-primary'
+                }`}
+              >
+                {m.label}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

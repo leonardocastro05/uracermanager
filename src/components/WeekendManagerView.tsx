@@ -126,6 +126,26 @@ export function WeekendManagerView({
   const [qualySpeed, setQualySpeed] = useState<1 | 2 | 4>(2);
   const [qualyCamMode, setQualyCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
   const [qualyFocusDriver, setQualyFocusDriver] = useState<'ambos' | 1 | 2>('ambos');
+  const wasQualyRunningBeforePhotoRef = useRef(false);
+
+  const handleQualyCamModeChange = (next: CameraMode3D) => {
+    const enteringPhoto = next === 'camara' || next === 'libre';
+    const leavingPhoto =
+      (qualyCamMode === 'camara' || qualyCamMode === 'libre') && !enteringPhoto;
+
+    if (enteringPhoto && qualyRunning && !qualyPaused) {
+      wasQualyRunningBeforePhotoRef.current = true;
+      setQualyPaused(true);
+    } else if (leavingPhoto && wasQualyRunningBeforePhotoRef.current) {
+      wasQualyRunningBeforePhotoRef.current = false;
+      setQualyPaused(false);
+    }
+
+    setQualyCamMode(next);
+    if (next === 'satelite') {
+      setQualyFocusDriver(isSharedCar ? 1 : 'ambos');
+    }
+  };
   const [qualyShowTower, setQualyShowTower] = useState(true);
   const [qualyShowMobileTower, setQualyShowMobileTower] = useState(false);
   const qualySpeedRef = useRef<1 | 2 | 4>(2);
@@ -358,11 +378,13 @@ export function WeekendManagerView({
     qualyStockMirrorRef.current = stockSnapshot;
 
     const diffMod =
-      activeStory.difficulty === 'simple'
-        ? -3.5
-        : activeStory.difficulty === 'estresante'
-          ? 3.5
-          : 2.8;
+      activeStory.customConfig != null
+        ? activeStory.customConfig.aiSkillOffset
+        : activeStory.difficulty === 'simple'
+          ? -3.5
+          : activeStory.difficulty === 'estresante'
+            ? 3.5
+            : 2.8;
     const p1Skill = activeStory.drivers[0]?.pace ?? 72;
     const p2Skill = activeStory.drivers[1]?.pace ?? 69;
 
@@ -2196,7 +2218,7 @@ export function WeekendManagerView({
                   playerProgress={p1Qualy?.progress ?? 0.04}
                   rivalProgress={p2Qualy?.progress ?? 0.08}
                   camModeOverride={qualyCamMode}
-                  onCamModeChange={setQualyCamMode}
+                  onCamModeChange={handleQualyCamModeChange}
                   focusDriver={qualyFocusDriver}
                   onFocusDriverChange={setQualyFocusDriver}
                   hideCameraDock
@@ -2395,26 +2417,26 @@ export function WeekendManagerView({
                     { id: 'satelite', label: 'SAT' },
                     { id: 'seguir', label: isSharedCar ? 'COCHE' : 'P1' },
                     ...(!isSharedCar ? ([{ id: 'seguir2', label: 'P2' }] as const) : []),
-                    { id: 'helicoptero', label: 'HELI' },
-                    { id: 'libre', label: 'LIBRE' },
+                    { id: 'camara', label: 'CÁMARA' },
                   ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      setQualyCamMode(m.id);
-                      if (m.id === 'satelite') setQualyFocusDriver(isSharedCar ? 1 : 'ambos');
-                    }}
-                    className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
-                      qualyCamMode === m.id
-                        ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
-                        : 'text-on-surface-variant hover:text-white'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+                ).map((m) => {
+                  const active =
+                    qualyCamMode === m.id || (m.id === 'camara' && qualyCamMode === 'libre');
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleQualyCamModeChange(m.id)}
+                      className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
+                          : 'text-on-surface-variant hover:text-white'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
               </div>
             )}
 

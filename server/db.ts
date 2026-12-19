@@ -56,6 +56,7 @@ import {
   sqliteSaveUserOnlineProfile,
   sqliteTryCreditStripeCoins,
   sqliteUpdateUserOnlineStats,
+  sqliteTryUnlockCustomStory,
   sqliteUpsertEnvAdminUser,
   sqliteWithTransaction,
 } from './sqliteFallback';
@@ -70,6 +71,7 @@ export interface DbUserRow {
   online_wins: number;
   online_races: number;
   is_admin: number;
+  custom_story_unlocked?: number;
   password_salt: string;
   password_hash: string;
   created_at: number;
@@ -498,6 +500,7 @@ export function toPublicAccount(user: DbUserRow): AccountState {
     onlineWins: user.online_wins,
     onlineRaces: user.online_races,
     isAdmin: Boolean(user.is_admin),
+    customStoryUnlocked: Boolean(user.custom_story_unlocked),
   };
 }
 
@@ -581,6 +584,7 @@ export async function createUserWithSave(params: {
     online_wins: 0,
     online_races: 0,
     is_admin: params.isAdmin ? 1 : 0,
+    custom_story_unlocked: 0,
     created_at: now,
     updated_at: now,
   };
@@ -1024,6 +1028,34 @@ export async function tryCreditStripeCoins(
         $inc: { 'online_profile.coins': coins },
         $set: { updated_at: Date.now() },
       },
+      { session }
+    );
+    return true;
+  });
+}
+
+export async function tryUnlockCustomStory(
+  sessionId: string,
+  userId: string
+): Promise<boolean> {
+  if (useSqliteFallback) return sqliteTryUnlockCustomStory(sessionId, userId);
+  return withTransaction(async (session) => {
+    const existing = await stripePayments.findOne({ session_id: sessionId }, { session });
+    if (existing) return false;
+    const now = Date.now();
+    await stripePayments.insertOne(
+      {
+        session_id: sessionId,
+        user_id: userId,
+        pack_id: 'custom_story_mode',
+        coins: 0,
+        created_at: now,
+      },
+      { session }
+    );
+    await users.updateOne(
+      { id: userId },
+      { $set: { custom_story_unlocked: 1, updated_at: now } },
       { session }
     );
     return true;

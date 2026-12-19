@@ -269,7 +269,14 @@ function buildInitialGrid(
     p2BaseSkill = 75 + (p2BaseSkill - 75) * 0.6;
   }
 
-  const diffOffset = difficulty === 'simple' ? -4 : difficulty === 'estresante' ? 4 : 3.2;
+  const diffOffset =
+    story?.customConfig != null
+      ? story.customConfig.aiSkillOffset
+      : difficulty === 'simple'
+        ? -4
+        : difficulty === 'estresante'
+          ? 4
+          : 3.2;
 
   const gtCrew: GTCrewMember[] = [
     {
@@ -826,6 +833,28 @@ export function LiveRaceView({
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [camMode, setCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
   const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>(isSingleCarRace ? 1 : 'ambos');
+  const wasRunningBeforePhotoRef = useRef(false);
+
+  const handleCamModeChange = (next: CameraMode3D) => {
+    const enteringPhoto = next === 'camara' || next === 'libre';
+    const leavingPhoto =
+      (camMode === 'camara' || camMode === 'libre') && !enteringPhoto;
+
+    if (!isOnlineRace) {
+      if (enteringPhoto && running) {
+        wasRunningBeforePhotoRef.current = true;
+        setRunning(false);
+      } else if (leavingPhoto && wasRunningBeforePhotoRef.current) {
+        wasRunningBeforePhotoRef.current = false;
+        setRunning(true);
+      }
+    }
+
+    setCamMode(next);
+    if (next === 'satelite') {
+      setFocusDriver(isSingleCarRace ? 1 : 'ambos');
+    }
+  };
   const [showTower, setShowTower] = useState(true);
   const [showMobileTower, setShowMobileTower] = useState(false);
   const [towerClassFilter, setTowerClassFilter] = useState<'all' | 'HYP' | 'GT'>('all');
@@ -3879,7 +3908,7 @@ export function LiveRaceView({
               raceCars={raceCars3D}
               defaultCamMode="satelite"
               camModeOverride={camMode}
-              onCamModeChange={setCamMode}
+              onCamModeChange={handleCamModeChange}
               focusDriver={focusDriver}
               onFocusDriverChange={setFocusDriver}
               weather={weather}
@@ -4212,26 +4241,26 @@ export function LiveRaceView({
                 { id: 'satelite', label: 'SAT' },
                 { id: 'seguir', label: isSingleCarRace ? 'COCHE' : 'P1' },
                 ...(!isSingleCarRace ? ([{ id: 'seguir2', label: 'P2' }] as const) : []),
-                { id: 'helicoptero', label: 'HELI' },
-                { id: 'libre', label: 'LIBRE' },
+                { id: 'camara', label: 'CÁMARA' },
               ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => {
-                  setCamMode(m.id);
-                  if (m.id === 'satelite') setFocusDriver(isSingleCarRace ? 1 : 'ambos');
-                }}
-                className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
-                  camMode === m.id
-                    ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
-                    : 'text-on-surface-variant hover:text-white'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
+            ).map((m) => {
+              const active =
+                camMode === m.id || (m.id === 'camara' && camMode === 'libre');
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => handleCamModeChange(m.id)}
+                  className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
+                      : 'text-on-surface-variant hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
           </div>
         )}
 

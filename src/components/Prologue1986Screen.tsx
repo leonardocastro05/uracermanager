@@ -947,8 +947,7 @@ export function Prologue1986Screen() {
                 [
                   { id: 'satelite', label: 'SAT' },
                   { id: 'seguir', label: 'COCHE' },
-                  { id: 'helicoptero', label: 'HELI' },
-                  { id: 'libre', label: 'LIBRE' },
+                  { id: 'camara', label: 'CÁMARA' },
                 ] as const
               ).map((m) => (
                 <button
@@ -956,7 +955,7 @@ export function Prologue1986Screen() {
                   type="button"
                   onClick={() => setCamMode(m.id)}
                   className={`px-2 py-1 font-label-caps text-[9px] cursor-pointer ${
-                    camMode === m.id
+                    camMode === m.id || (m.id === 'camara' && camMode === 'libre')
                       ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
                       : 'text-on-surface-variant'
                   }`}

@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ASSETS } from '../data/gameData';
 import { useGame } from '../context/GameContext';
+import { CustomStoryModal } from './CustomStoryModal';
+import { DonationModal } from './DonationModal';
 import { ImageWithFallback } from './ImageWithFallback';
 import { MainHeader } from './MainHeader';
 
@@ -15,10 +17,13 @@ export function MainMenuScreen() {
     showToast,
   } = useGame();
 
+  const [customStoryOpen, setCustomStoryOpen] = useState(false);
+  const [donationOpen, setDonationOpen] = useState(false);
   const onlineLocked = !account.isAdmin;
+  const customStoryUnlocked = Boolean(account.customStoryUnlocked);
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface telemetry-grid">
+    <div className="min-h-screen flex flex-col bg-surface telemetry-grid relative">
       <MainHeader />
 
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-8 py-5 sm:py-12 flex flex-col justify-center gap-5 sm:gap-8">
@@ -31,6 +36,32 @@ export function MainMenuScreen() {
               Elige tu modalidad
             </h1>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setCustomStoryOpen(true)}
+            className={`self-start md:self-auto px-4 py-2.5 min-h-[42px] border flex items-center gap-2.5 cursor-pointer transition-all shadow-sm ${
+              customStoryUnlocked
+                ? 'bg-emerald-500/15 border-emerald-400/70 text-emerald-200 hover:bg-emerald-500/25'
+                : 'bg-[#121624]/90 border-amber-400/70 text-amber-200 hover:bg-amber-500/20'
+            }`}
+          >
+            <span className="material-symbols-outlined text-lg text-amber-300">
+              {customStoryUnlocked ? 'auto_stories' : 'lock'}
+            </span>
+            <span className="font-headline-md text-xs tracking-wider uppercase whitespace-nowrap">
+              Diseña tu historia
+            </span>
+            <span
+              className={`font-data-mono text-[10px] px-1.5 py-0.5 border whitespace-nowrap ${
+                customStoryUnlocked
+                  ? 'border-emerald-400/60 text-emerald-200'
+                  : 'border-amber-400/60 text-amber-300'
+              }`}
+            >
+              {customStoryUnlocked ? 'ACTIVO' : '3,99 €'}
+            </span>
+          </button>
         </div>
 
         {/* Dos tarjetas principales: Modo Historia (Offline) y Modo Online */}
@@ -183,7 +214,23 @@ export function MainMenuScreen() {
             </div>
           </section>
         </div>
+
+        {/* Botón discreto de Donaciones (EXCLUSIVO del menú principal, abajo a la derecha) */}
+        <div className="flex justify-end pt-1 pb-8 sm:pb-6">
+          <button
+            type="button"
+            onClick={() => setDonationOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0b101d]/85 hover:bg-rose-950/80 border border-rose-400/45 text-rose-200 hover:text-white text-[11px] font-semibold tracking-wide transition-colors cursor-pointer shadow-md"
+            title="Apoyo voluntario para mantener vivo uRacerManager"
+          >
+            <span className="material-symbols-outlined text-sm text-rose-400">favorite</span>
+            <span>Donaciones</span>
+          </button>
+        </div>
       </main>
+
+      <CustomStoryModal open={customStoryOpen} onClose={() => setCustomStoryOpen(false)} />
+      <DonationModal open={donationOpen} onClose={() => setDonationOpen(false)} />
     </div>
   );
 }

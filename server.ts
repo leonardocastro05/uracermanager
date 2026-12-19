@@ -84,6 +84,7 @@ import {
   saveUserOnlineProfile,
   toPublicAccount,
   tryCreditStripeCoins,
+  tryUnlockCustomStory,
   updateUserOnlineStats,
   upsertEnvAdminUser,
   withTransaction,
@@ -611,21 +612,52 @@ async function startServer() {
       const metadata = (sessionObj.metadata && typeof sessionObj.metadata === 'object'
         ? sessionObj.metadata
         : {}) as Record<string, unknown>;
+      const kind = typeof metadata.kind === 'string' ? metadata.kind : '';
       const userId = typeof metadata.userId === 'string' ? metadata.userId : '';
-      const packId = typeof metadata.packId === 'string' ? metadata.packId : '';
-      const pack = COIN_PACKS.find((p) => p.id === packId);
 
-      if (sessionId && paymentStatus === 'paid' && userId && pack) {
-        const credited = await tryCreditStripeCoins(sessionId, userId, pack.id, pack.coins);
-        if (credited) {
-          const save = await getUserSave(userId);
-          for (const [sock, info] of wsClients.entries()) {
-            if (info.userId === userId && sock.readyState === WebSocket.OPEN) {
-              sock.send(JSON.stringify({
-                type: 'coins:credited',
-                coins: pack.coins,
-                onlineProfile: save.onlineProfile,
-              }));
+      if (kind === 'donation') {
+        // Voluntary donation acknowledged; no game entitlement mutated.
+      } else if (kind === 'custom_story') {
+        const amountTotal = typeof sessionObj.amount_total === 'number' ? sessionObj.amount_total : 0;
+        const currency = typeof sessionObj.currency === 'string' ? sessionObj.currency.toLowerCase() : '';
+        if (
+          sessionId &&
+          paymentStatus === 'paid' &&
+          userId &&
+          amountTotal === 399 &&
+          currency === 'eur'
+        ) {
+          const unlocked = await tryUnlockCustomStory(sessionId, userId);
+          if (unlocked) {
+            const freshUser = await getUserById(userId);
+            if (freshUser) {
+              for (const [sock, info] of wsClients.entries()) {
+                if (info.userId === userId && sock.readyState === WebSocket.OPEN) {
+                  sock.send(JSON.stringify({
+                    type: 'custom_story:unlocked',
+                    account: toPublicAccount(freshUser),
+                  }));
+                }
+              }
+            }
+          }
+        }
+      } else {
+        const packId = typeof metadata.packId === 'string' ? metadata.packId : '';
+        const pack = COIN_PACKS.find((p) => p.id === packId);
+
+        if (sessionId && paymentStatus === 'paid' && userId && pack) {
+          const credited = await tryCreditStripeCoins(sessionId, userId, pack.id, pack.coins);
+          if (credited) {
+            const save = await getUserSave(userId);
+            for (const [sock, info] of wsClients.entries()) {
+              if (info.userId === userId && sock.readyState === WebSocket.OPEN) {
+                sock.send(JSON.stringify({
+                  type: 'coins:credited',
+                  coins: pack.coins,
+                  onlineProfile: save.onlineProfile,
+                }));
+              }
             }
           }
         }
@@ -1123,6 +1155,196 @@ async function startServer() {
       });
     } catch {
       res.status(502).json({ error: 'No se pudo verificar el pago con Stripe.' });
+    }
+  }));
+
+  const resolveCheckoutBaseUrl = (req: Request): string => {
+    const envUrl = process.env.APP_URL?.trim()?.replace(/\/$/, '');
+    if (envUrl && /^https?:\/\//i.test(envUrl)) return envUrl;
+    const originHeader = req.get('origin')?.trim();
+    if (originHeader && /^https?:\/\/[a-zA-Z0-9.-]+(?::\d+)?$/i.test(originHeader)) {
+      return originHeader.replace(/\/$/, '');
+    }
+    const protoRaw = (req.get('x-forwarded-proto')?.split(',')[0] || req.protocol || 'https').trim();
+    const proto = protoRaw === 'http' ? 'http' : 'https';
+    const hostRaw = (req.get('x-forwarded-host')?.split(',')[0] || req.get('host') || 'localhost:3000').trim();
+    const safeHost = /^[a-zA-Z0-9.-]+(?::\d+)?$/.test(hostRaw) ? hostRaw : 'localhost:3000';
+    return `${proto}://${safeHost}`;
+  };
+
+  const CUSTOM_STORY_PRICE_CENTS = 399;
+
+  app.post('/api/stripe/custom-story/checkout', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    if (user.custom_story_unlocked) {
+      res.json({ configured: true, alreadyUnlocked: true, account: toPublicAccount(user) });
+      return;
+    }
+
+    const stripeKey = process.env.STRIPE_SECRET_KEY?.trim();
+    if (!stripeKey) {
+      res.status(503).json({
+        configured: false,
+        error:
+          'Pasarela Stripe pendiente de activar en el servidor. Configura STRIPE_SECRET_KEY y STRIPE_WEBHOOK_SECRET para habilitar el pago de 3,99 €.',
+      });
+      return;
+    }
+
+    const baseUrl = resolveCheckoutBaseUrl(req);
+    const bodyParams = new URLSearchParams();
+    bodyParams.set('mode', 'payment');
+    bodyParams.set('payment_method_types[0]', 'card');
+    bodyParams.set('line_items[0][price_data][currency]', 'eur');
+    bodyParams.set('line_items[0][price_data][product_data][name]', 'Diseña tu historia · uRacerManager');
+    bodyParams.set(
+      'line_items[0][price_data][product_data][description]',
+      'Acceso permanente al creador de historias personalizadas: presupuesto, IA, categoría y reglas a medida.'
+    );
+    bodyParams.set('line_items[0][price_data][unit_amount]', String(CUSTOM_STORY_PRICE_CENTS));
+    bodyParams.set('line_items[0][quantity]', '1');
+    bodyParams.set('metadata[kind]', 'custom_story');
+    bodyParams.set('metadata[userId]', user.id);
+    bodyParams.set(
+      'success_url',
+      `${baseUrl}/?checkout=custom_story_success&session_id={CHECKOUT_SESSION_ID}`
+    );
+    bodyParams.set('cancel_url', `${baseUrl}/?checkout=cancelled`);
+
+    try {
+      const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: bodyParams.toString(),
+      });
+      const data = (await stripeRes.json()) as { id?: string; url?: string; error?: { message?: string } };
+      if (!stripeRes.ok || !data.url) {
+        res.status(502).json({
+          configured: true,
+          error: data.error?.message || 'Stripe no pudo crear la sesión de pago.',
+        });
+        return;
+      }
+      res.json({ configured: true, url: data.url, sessionId: data.id });
+    } catch {
+      res.status(502).json({ configured: true, error: 'Error conectando con la pasarela Stripe.' });
+    }
+  }));
+
+  app.post('/api/stripe/custom-story/verify', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    const stripeKey = process.env.STRIPE_SECRET_KEY?.trim();
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+    if (!stripeKey || !/^cs_(test|live)_[a-zA-Z0-9_]+$/.test(sessionId)) {
+      res.status(400).json({ error: 'Sesión de pago no válida.' });
+      return;
+    }
+
+    try {
+      const stripeRes = await fetch(
+        `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          headers: { Authorization: `Bearer ${stripeKey}` },
+        }
+      );
+      const sessionObj = (await stripeRes.json()) as {
+        id?: string;
+        payment_status?: string;
+        amount_total?: number;
+        currency?: string;
+        metadata?: Record<string, string>;
+      };
+      if (!stripeRes.ok || sessionObj.payment_status !== 'paid') {
+        res.status(400).json({ error: 'El pago aún no figura como completado en Stripe.' });
+        return;
+      }
+      const metaUserId = sessionObj.metadata?.userId ?? '';
+      const metaKind = sessionObj.metadata?.kind ?? '';
+      const currency = (sessionObj.currency ?? '').toLowerCase();
+      if (
+        metaKind !== 'custom_story' ||
+        metaUserId !== user.id ||
+        sessionObj.amount_total !== CUSTOM_STORY_PRICE_CENTS ||
+        currency !== 'eur'
+      ) {
+        res.status(403).json({ error: 'La sesión de pago no corresponde a este desbloqueo.' });
+        return;
+      }
+
+      const newlyUnlocked = await tryUnlockCustomStory(sessionId, user.id);
+      const freshUser = (await getUserById(user.id)) ?? user;
+      res.json({
+        unlocked: Boolean(freshUser.custom_story_unlocked),
+        newlyUnlocked,
+        account: toPublicAccount(freshUser),
+      });
+    } catch {
+      res.status(502).json({ error: 'No se pudo verificar el pago con Stripe.' });
+    }
+  }));
+
+  app.post('/api/stripe/donation/checkout', asyncRoute(async (req, res) => {
+    const stripeKey = process.env.STRIPE_SECRET_KEY?.trim();
+    if (!stripeKey) {
+      res.status(503).json({
+        configured: false,
+        error:
+          'Donaciones pendientes de activar en el servidor. Configura STRIPE_SECRET_KEY para recibir aportes voluntarios.',
+      });
+      return;
+    }
+
+    const rawAmount = Number(req.body?.amountEur);
+    if (!Number.isFinite(rawAmount)) {
+      res.status(400).json({ error: 'Importe de donación no válido.' });
+      return;
+    }
+    const amountCents = Math.round(rawAmount * 100);
+    if (amountCents < 100 || amountCents > 50000) {
+      res.status(400).json({ error: 'El importe debe estar entre 1 € y 500 €.' });
+      return;
+    }
+
+    const baseUrl = resolveCheckoutBaseUrl(req);
+    const bodyParams = new URLSearchParams();
+    bodyParams.set('mode', 'payment');
+    bodyParams.set('payment_method_types[0]', 'card');
+    bodyParams.set('line_items[0][price_data][currency]', 'eur');
+    bodyParams.set('line_items[0][price_data][product_data][name]', 'Apoyo voluntario · uRacerManager');
+    bodyParams.set(
+      'line_items[0][price_data][product_data][description]',
+      'Donación voluntaria para apoyar el desarrollo y mantenimiento continuo de uRacerManager.'
+    );
+    bodyParams.set('line_items[0][price_data][unit_amount]', String(amountCents));
+    bodyParams.set('line_items[0][quantity]', '1');
+    bodyParams.set('metadata[kind]', 'donation');
+    bodyParams.set('metadata[amountCents]', String(amountCents));
+    bodyParams.set('success_url', `${baseUrl}/?checkout=donation_success&amount=${amountCents}`);
+    bodyParams.set('cancel_url', `${baseUrl}/?checkout=donation_cancelled`);
+
+    try {
+      const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: bodyParams.toString(),
+      });
+      const data = (await stripeRes.json()) as { id?: string; url?: string; error?: { message?: string } };
+      if (!stripeRes.ok || !data.url) {
+        res.status(502).json({
+          configured: true,
+          error: data.error?.message || 'Stripe no pudo iniciar la donación.',
+        });
+        return;
+      }
+      res.json({ configured: true, url: data.url, sessionId: data.id });
+    } catch {
+      res.status(502).json({ configured: true, error: 'Error conectando con la pasarela Stripe.' });
     }
   }));
 

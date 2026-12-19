@@ -72,6 +72,7 @@ export function initSqliteFallback(dataDir: string): void {
       online_wins INTEGER NOT NULL DEFAULT 0,
       online_races INTEGER NOT NULL DEFAULT 0,
       is_admin INTEGER NOT NULL DEFAULT 0,
+      custom_story_unlocked INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
@@ -141,6 +142,11 @@ export function initSqliteFallback(dataDir: string): void {
     );
   `);
 
+  const userCols = sqliteDb.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+  if (!userCols.some((c) => c.name === 'custom_story_unlocked')) {
+    sqliteDb.exec('ALTER TABLE users ADD COLUMN custom_story_unlocked INTEGER NOT NULL DEFAULT 0');
+  }
+
   const leagueCount = sqliteDb
     .prepare('SELECT COUNT(*) as cnt FROM public_leagues')
     .get() as { cnt: number };
@@ -198,7 +204,7 @@ export function sqliteGetUserByUsernameKey(usernameKey: string): DbUserRow | nul
   const row = requireDb()
     .prepare(
       `SELECT id, username, username_key, team_name, xp, level, online_wins, online_races, is_admin,
-              password_salt, password_hash, created_at, updated_at
+              custom_story_unlocked, password_salt, password_hash, created_at, updated_at
        FROM users WHERE username_key = ?`
     )
     .get(usernameKey) as DbUserRow | undefined;
@@ -209,7 +215,7 @@ export function sqliteGetUserById(userId: string): DbUserRow | null {
   const row = requireDb()
     .prepare(
       `SELECT id, username, username_key, team_name, xp, level, online_wins, online_races, is_admin,
-              password_salt, password_hash, created_at, updated_at
+              custom_story_unlocked, password_salt, password_hash, created_at, updated_at
        FROM users WHERE id = ?`
     )
     .get(userId) as DbUserRow | undefined;
@@ -349,7 +355,7 @@ export function sqliteFindUserBySessionHash(tokenHash: string): DbUserRow | null
   const row = requireDb()
     .prepare(
       `SELECT u.id, u.username, u.username_key, u.team_name, u.xp, u.level, u.online_wins, u.online_races, u.is_admin,
-              u.password_salt, u.password_hash, u.created_at, u.updated_at
+              u.custom_story_unlocked, u.password_salt, u.password_hash, u.created_at, u.updated_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? AND s.expires_at > ?`
@@ -693,6 +699,30 @@ export function sqliteTryCreditStripeCoins(
   ).run(sessionId, userId, packId, coins, Date.now());
   sqliteSaveUserOnlineProfile(userId, nextProfile);
   return true;
+}
+
+export function sqliteTryUnlockCustomStory(sessionId: string, userId: string): boolean {
+  const d = requireDb();
+  const existing = d
+    .prepare('SELECT session_id FROM stripe_payments WHERE session_id = ?')
+    .get(sessionId);
+  if (existing) return false;
+  const now = Date.now();
+  d.exec('BEGIN');
+  try {
+    d.prepare(
+      'INSERT INTO stripe_payments (session_id, user_id, pack_id, coins, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(sessionId, userId, 'custom_story_mode', 0, now);
+    d.prepare('UPDATE users SET custom_story_unlocked = 1, updated_at = ? WHERE id = ?').run(
+      now,
+      userId
+    );
+    d.exec('COMMIT');
+    return true;
+  } catch (err) {
+    d.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 export function sqliteListRankedBoardForUser(userId: string): RankedServerPlayer[] {
