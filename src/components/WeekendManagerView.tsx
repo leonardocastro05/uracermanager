@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'rea
 import { raceAudioEngine } from '../audio/raceAudioEngine';
 import {
   ALL_COMPOUNDS,
+  ASSETS,
   DISCIPLINES_CONFIG,
   EXTRA_CLASS_RIVAL_TEAM,
   formatCountdownSec,
@@ -2610,14 +2611,20 @@ export function WeekendManagerView({
 
     // 6. TALLER DE CONFIGURACIÓN P1-P3 A PANTALLA COMPLETA (SIN CALENDARIO NI SPOILERS)
     return (
-      <div className="min-h-screen w-full bg-[#06080f] p-4 sm:p-8 flex flex-col justify-center">
-        <div className="max-w-6xl mx-auto w-full space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0c1220] border border-primary-fixed-dim/40 px-5 py-4">
+      <div className="relative min-h-screen w-full overflow-x-hidden p-4 sm:p-8 flex flex-col justify-center font-store text-slate-900">
+        <img
+          src={ASSETS.onlineCardBg}
+          alt=""
+          className="fixed inset-0 h-full w-full object-cover brightness-110 saturate-125 pointer-events-none select-none"
+        />
+        <div className="fixed inset-0 bg-gradient-to-b from-sky-100/55 via-white/35 to-amber-100/55 pointer-events-none" />
+        <div className="relative z-10 max-w-6xl mx-auto w-full space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white/88 backdrop-blur-md border border-white/95 rounded-2xl shadow-[0_10px_28px_rgba(14,116,144,0.14)] px-5 py-4">
             <div>
-              <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+              <span className="font-label-caps text-[10px] font-bold text-sky-700">
                 BOX DE PISTA · RONDA {story.weekend.roundIndex + 1} · {circuit.name.toUpperCase()}
               </span>
-              <h2 className="font-display-lg text-2xl text-white mt-0.5">
+              <h2 className="font-display-lg text-2xl text-slate-900 mt-0.5">
                 {isGTDiv1
                   ? 'Práctica Única · Reglaje Homologado'
                   : `Preparación de ${phase.toUpperCase()} de 3`}
@@ -2626,40 +2633,40 @@ export function WeekendManagerView({
             <button
               type="button"
               onClick={() => setShowSetupUI(false)}
-              className="px-4 py-2.5 border border-outline-variant/50 font-label-caps text-[10px] text-on-surface-variant hover:text-white cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-white/90 border border-slate-300 font-label-caps text-[10px] font-bold text-slate-700 hover:bg-sky-50 hover:border-sky-400 hover:text-sky-700 transition-colors cursor-pointer"
             >
               ← VOLVER AL PADDOCK (TABLET)
             </button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-7 glass-panel p-6 border border-primary-fixed-dim/40 space-y-5">
+            <div className="lg:col-span-7 bg-white/88 backdrop-blur-md rounded-2xl p-6 border border-white/95 shadow-[0_12px_32px_rgba(14,116,144,0.12)] space-y-5">
               <div className="flex flex-wrap justify-between items-center gap-3">
                 <div>
-                  <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+                  <span className="font-label-caps text-[10px] font-bold text-sky-700">
                     {isGTDiv1
                       ? 'TALLER DE PISTA · PRÁCTICA ÚNICA'
                       : `TALLER DE PISTA · ${phase.toUpperCase()} DE 3`}
                   </span>
-                  <h3 className="font-headline-md text-xl text-primary">
+                  <h3 className="font-headline-md text-xl text-slate-900">
                     Configuración del Vehículo
                   </h3>
                 </div>
-                <div className="px-4 py-2 border border-outline-variant/50 bg-[#090d18] text-on-surface-variant font-data-mono text-xs">
+                <div className="px-4 py-2 rounded-xl border border-sky-200 bg-sky-50/90 text-sky-800 font-data-mono text-xs font-semibold">
                   {latestSavedReport
                     ? `ÚLTIMO TEST (${latestSavedReport.phase.toUpperCase()}): ${latestSavedReport.score}% · ${latestSavedReport.label}`
                     : 'SIN TELEMETRÍA EN PISTA TODAVÍA'}
                 </div>
               </div>
 
-              <div className="p-3 bg-[#090d18] border border-outline-variant/30 text-xs text-on-surface-variant">
-                <strong className="text-primary-fixed-dim font-label-caps text-[10px] mr-2">
+              <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/80 text-xs text-slate-700 leading-relaxed">
+                <strong className="text-sky-700 font-label-caps text-[10px] font-bold mr-2">
                   BRIEFING DEL CIRCUITO:
                 </strong>
                 {circuit.characteristics}
               </div>
 
-              <div className="bg-surface-container-lowest p-4 border border-outline-variant/30">
+              <div className="rounded-xl bg-slate-900/95 p-4 border border-slate-700/60 shadow-inner">
                 <svg viewBox="0 0 600 220" className="w-full h-auto">
                   <rect
                     x="130"
@@ -2752,12 +2759,12 @@ export function WeekendManagerView({
               </div>
 
               {latestSavedReport && (
-                <div className="bg-[#090d18] border border-outline-variant/35 p-4 space-y-3">
+                <div className="rounded-xl bg-slate-50/90 border border-slate-200 p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+                    <span className="font-label-caps text-[10px] font-bold text-sky-700">
                       REFERENCIA ÚLTIMA SALIDA ({latestSavedReport.phase.toUpperCase()})
                     </span>
-                    <span className="font-data-mono text-xs text-white">
+                    <span className="font-data-mono text-xs font-bold text-slate-900">
                       {latestSavedReport.score}% · {latestSavedReport.label}
                     </span>
                   </div>
@@ -2765,27 +2772,27 @@ export function WeekendManagerView({
                     {latestSavedReport.params.map((p) => (
                       <div
                         key={p.key}
-                        className="p-2.5 bg-surface-container-lowest border border-outline-variant/25 text-xs space-y-1"
+                        className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs space-y-1 shadow-xs"
                       >
                         <div className="flex justify-between gap-2">
-                          <span className="text-white font-medium">
+                          <span className="text-slate-900 font-semibold">
                             {p.label}: {p.testedValue}
                           </span>
                           <span
-                            className={`font-data-mono text-[10px] ${
+                            className={`font-data-mono text-[10px] font-bold ${
                               p.status === 'ÓPTIMO'
-                                ? 'text-emerald-400'
+                                ? 'text-emerald-600'
                                 : p.status === 'CERCA'
-                                  ? 'text-cyan-300'
+                                  ? 'text-sky-600'
                                   : p.status === 'LEJOS'
-                                    ? 'text-amber-300'
-                                    : 'text-red-400'
+                                    ? 'text-amber-600'
+                                    : 'text-rose-600'
                             }`}
                           >
                             {p.status}
                           </span>
                         </div>
-                        <p className="text-[11px] text-on-surface-variant">{p.hint}</p>
+                        <p className="text-[11px] text-slate-600">{p.hint}</p>
                       </div>
                     ))}
                   </div>
@@ -2793,21 +2800,21 @@ export function WeekendManagerView({
               )}
             </div>
 
-            <div className="lg:col-span-5 glass-panel p-6 border border-outline-variant/40 space-y-5 flex flex-col justify-between">
+            <div className="lg:col-span-5 bg-white/88 backdrop-blur-md rounded-2xl p-6 border border-white/95 shadow-[0_12px_32px_rgba(14,116,144,0.12)] space-y-5 flex flex-col justify-between">
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-headline-md text-lg text-primary">
+                  <h3 className="font-headline-md text-lg text-slate-900">
                     Parámetros ({phase.toUpperCase()})
                   </h3>
                   {isGTDiv1 && (
-                    <span className="px-2.5 py-1 bg-amber-500/15 border border-amber-400/60 font-label-caps text-[9px] text-amber-300">
+                    <span className="px-2.5 py-1 rounded-md bg-amber-100 border border-amber-300 font-label-caps text-[9px] font-bold text-amber-800">
                       SETUP FIJO · DIV 1
                     </span>
                   )}
                 </div>
 
                 {isGTDiv1 && (
-                  <div className="p-3 bg-amber-500/10 border border-amber-400/40 text-xs text-amber-100 leading-relaxed">
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 leading-relaxed">
                     <strong>Reglamento Turismos (División 1):</strong> todos los vehículos compiten
                     con reglajes cerrados y homologados. Céntrate en el ritmo, la salud de tus dos
                     pilotos y las paradas para gasolina y relevo.
@@ -2817,8 +2824,8 @@ export function WeekendManagerView({
                 <div className={`space-y-4 ${isGTDiv1 ? 'opacity-60 pointer-events-none' : ''}`}>
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-label-caps text-[10px]">CARGA AERODINÁMICA</span>
-                      <span className="font-data-mono text-primary-fixed-dim">
+                      <span className="font-label-caps text-[10px] font-bold text-slate-700">CARGA AERODINÁMICA</span>
+                      <span className="font-data-mono font-bold text-sky-700 tabular-nums">
                         {(isGTDiv1 ? circuit.idealSetup.aero : setupDraft.aero)}%
                       </span>
                     </div>
@@ -2829,13 +2836,13 @@ export function WeekendManagerView({
                       disabled={isGTDiv1}
                       value={isGTDiv1 ? circuit.idealSetup.aero : setupDraft.aero}
                       onChange={(e) => setSetupDraft((s) => ({ ...s, aero: Number(e.target.value) }))}
-                      className="w-full telemetry-range"
+                      className="w-full h-2 rounded-lg bg-slate-200 accent-sky-600 cursor-pointer"
                     />
                   </div>
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-label-caps text-[10px]">PRESIÓN NEUMÁTICOS</span>
-                      <span className="font-data-mono text-primary-fixed-dim">
+                      <span className="font-label-caps text-[10px] font-bold text-slate-700">PRESIÓN NEUMÁTICOS</span>
+                      <span className="font-data-mono font-bold text-sky-700 tabular-nums">
                         {(isGTDiv1 ? circuit.idealSetup.tyrePressure : setupDraft.tyrePressure).toFixed(1)} PSI
                       </span>
                     </div>
@@ -2849,13 +2856,13 @@ export function WeekendManagerView({
                       onChange={(e) =>
                         setSetupDraft((s) => ({ ...s, tyrePressure: Number(e.target.value) }))
                       }
-                      className="w-full telemetry-range"
+                      className="w-full h-2 rounded-lg bg-slate-200 accent-sky-600 cursor-pointer"
                     />
                   </div>
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-label-caps text-[10px]">SUSPENSIÓN</span>
-                      <span className="font-data-mono text-primary-fixed-dim">
+                      <span className="font-label-caps text-[10px] font-bold text-slate-700">SUSPENSIÓN</span>
+                      <span className="font-data-mono font-bold text-sky-700 tabular-nums">
                         {(isGTDiv1 ? circuit.idealSetup.suspension : setupDraft.suspension)}%
                       </span>
                     </div>
@@ -2868,13 +2875,13 @@ export function WeekendManagerView({
                       onChange={(e) =>
                         setSetupDraft((s) => ({ ...s, suspension: Number(e.target.value) }))
                       }
-                      className="w-full telemetry-range"
+                      className="w-full h-2 rounded-lg bg-slate-200 accent-sky-600 cursor-pointer"
                     />
                   </div>
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-label-caps text-[10px]">RELACIÓN MARCHAS</span>
-                      <span className="font-data-mono text-primary-fixed-dim">
+                      <span className="font-label-caps text-[10px] font-bold text-slate-700">RELACIÓN MARCHAS</span>
+                      <span className="font-data-mono font-bold text-sky-700 tabular-nums">
                         {(isGTDiv1 ? circuit.idealSetup.gearRatio : setupDraft.gearRatio)}%
                       </span>
                     </div>
@@ -2887,20 +2894,20 @@ export function WeekendManagerView({
                       onChange={(e) =>
                         setSetupDraft((s) => ({ ...s, gearRatio: Number(e.target.value) }))
                       }
-                      className="w-full telemetry-range"
+                      className="w-full h-2 rounded-lg bg-slate-200 accent-sky-600 cursor-pointer"
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="space-y-3 pt-2 border-t border-white/10">
+              <div className="space-y-3 pt-3 border-t border-slate-200">
                 {isSinglePracticeDriver ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs gap-2">
-                      <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+                      <span className="font-label-caps text-[10px] font-bold text-sky-700">
                         PILOTO PARA ESTA PRÁCTICA
                       </span>
-                      <span className="font-data-mono text-[10px] text-emerald-300">
+                      <span className="font-data-mono text-[10px] font-bold text-emerald-700">
                         +XP SIMULADOR Y POTENCIAL
                       </span>
                     </div>
@@ -2919,10 +2926,10 @@ export function WeekendManagerView({
                             key={drv.id}
                             type="button"
                             onClick={() => setPracticeDriverSlot(slot)}
-                            className={`p-2.5 min-h-[44px] border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
+                            className={`p-2.5 min-h-[44px] rounded-xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
                               active
-                                ? 'border-primary-fixed-dim bg-primary-fixed-dim/14 ring-1 ring-primary-fixed-dim'
-                                : 'border-outline-variant/40 bg-[#090d18] hover:border-white/60'
+                                ? 'border-sky-500 bg-sky-50 ring-2 ring-sky-400/60 shadow-sm'
+                                : 'border-slate-200 bg-white/90 hover:border-sky-300'
                             }`}
                           >
                             <PersonPortrait
@@ -2930,19 +2937,19 @@ export function WeekendManagerView({
                               role="driver"
                               teamColor={
                                 slot === 3
-                                  ? '#34d399'
+                                  ? '#10b981'
                                   : slot === 2
-                                    ? '#facc15'
+                                    ? '#f59e0b'
                                     : story.livery.primaryColor
                               }
                               size={36}
                               className="shrink-0"
                             />
                             <div className="min-w-0 flex-1">
-                              <span className="text-xs font-semibold text-white block truncate">
+                              <span className="text-xs font-bold text-slate-900 block truncate">
                                 {drv.name}
                               </span>
-                              <span className="font-data-mono text-[10px] text-on-surface-variant tabular-nums block">
+                              <span className="font-data-mono text-[10px] text-slate-600 tabular-nums block">
                                 NVL {drv.level} · POT {drv.potential} · XP {drv.practiceXpPct ?? 0}%
                               </span>
                             </div>
@@ -2954,11 +2961,11 @@ export function WeekendManagerView({
                 ) : (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs gap-2">
-                      <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+                      <span className="font-label-caps text-[10px] font-bold text-sky-700">
                         SALIDA DE PRÁCTICA EN PISTA
                       </span>
                       {story.weekend.tyreStock && (
-                        <span className="font-data-mono text-[10px] text-amber-300">
+                        <span className="font-data-mono text-[10px] font-bold text-amber-700">
                           CONSUMO: {practiceScope === 'both' ? '2 JUEGOS' : '1 JUEGO'}
                         </span>
                       )}
@@ -2987,16 +2994,16 @@ export function WeekendManagerView({
                                 setPracticeCompound(null);
                               }
                             }}
-                            className={`py-2 px-1.5 border text-center cursor-pointer transition-all ${
+                            className={`py-2 px-1.5 rounded-xl border text-center cursor-pointer transition-all ${
                               active
-                                ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 text-primary-fixed-dim'
-                                : 'border-outline-variant/40 bg-[#090d18] text-on-surface-variant hover:text-white'
+                                ? 'border-sky-500 bg-sky-600 text-white shadow-sm'
+                                : 'border-slate-200 bg-white/90 text-slate-700 hover:border-sky-300'
                             }`}
                           >
-                            <span className="font-label-caps text-[9px] block truncate">
+                            <span className="font-label-caps text-[9px] font-bold block truncate">
                               {opt.label}
                             </span>
-                            <span className="font-data-mono text-[9px] opacity-80 block">
+                            <span className="font-data-mono text-[9px] opacity-85 block">
                               {opt.tag}
                             </span>
                           </button>
@@ -3008,10 +3015,10 @@ export function WeekendManagerView({
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs gap-2">
-                    <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+                    <span className="font-label-caps text-[10px] font-bold text-sky-700">
                       {isGTDiv1 ? 'NEUMÁTICO HOMOLOGADO (DIV 1)' : 'ELEGIR NEUMÁTICO DE PRÁCTICA'}
                     </span>
-                    <span className="font-data-mono text-[10px] text-on-surface-variant">
+                    <span className="font-data-mono text-[10px] text-slate-600">
                       {practiceCompound
                         ? `${practiceCompound} · ${TYRE_COMPOUND_META[practiceCompound].label}`
                         : story.weekend.tyreStock
@@ -3043,27 +3050,27 @@ export function WeekendManagerView({
                                 ? `Necesitas ${neededSets} juego(s) y quedan ${stockLeft}`
                                 : cm.label
                           }
-                          className={`py-2.5 px-2 min-h-[44px] border flex flex-col items-center justify-center gap-1 transition-all ${
+                          className={`py-2.5 px-2 min-h-[44px] rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
                             disabled
-                              ? 'border-outline-variant/20 bg-[#070a12] opacity-35 cursor-not-allowed'
+                              ? 'border-slate-200 bg-slate-100 opacity-45 cursor-not-allowed'
                               : selected
-                                ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 ring-1 ring-primary-fixed-dim cursor-pointer'
-                                : 'border-outline-variant/40 bg-[#090d18] hover:border-white/60 cursor-pointer'
+                                ? 'border-sky-500 bg-sky-50 ring-2 ring-sky-400/70 shadow-sm cursor-pointer'
+                                : 'border-slate-200 bg-white/95 hover:border-sky-300 cursor-pointer'
                           }`}
                         >
                           <span
-                            className="w-6 h-6 rounded-full font-data-mono text-xs font-extrabold flex items-center justify-center"
+                            className="w-6 h-6 rounded-full font-data-mono text-xs font-extrabold flex items-center justify-center shadow-xs"
                             style={{ backgroundColor: cm.color, color: cm.textColor }}
                           >
                             {cmp}
                           </span>
-                          <span className="font-label-caps text-[9px] text-white">
+                          <span className="font-label-caps text-[9px] font-bold text-slate-800">
                             {lockedInDiv1 ? 'BLOQ.' : cm.label}
                           </span>
                           {stockLeft !== null && (
                             <span
-                              className={`font-data-mono text-[9px] tabular-nums ${
-                                lackStock ? 'text-red-400' : 'text-primary-fixed-dim'
+                              className={`font-data-mono text-[9px] font-bold tabular-nums ${
+                                lackStock ? 'text-rose-600' : 'text-sky-700'
                               }`}
                             >
                               {stockLeft} DISP.
@@ -3099,7 +3106,7 @@ export function WeekendManagerView({
                         setShowSetupUI(false);
                         setPracticeLapRunning(true);
                       }}
-                      className="w-full py-3.5 min-h-[44px] bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      className="w-full py-3.5 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_8px_20px_rgba(5,150,105,0.28)] font-headline-md text-xs font-bold tracking-widest transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       {practiceCompound
                         ? isSinglePracticeDriver
@@ -3138,28 +3145,28 @@ export function WeekendManagerView({
 
   // VISTA DENTRO DE LA TABLET (APP CALENDARIO)
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3.5 font-store text-slate-900">
       {/* Cabecera Liga / Temporada + Sub-vistas del Calendario */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 glass-panel p-3.5 sm:p-4 border border-outline-variant/40">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white/85 backdrop-blur-md rounded-2xl p-3.5 sm:p-4 border border-white/95 shadow-[0_10px_28px_rgba(14,116,144,0.1)]">
         <div>
-          <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+          <span className="font-label-caps text-[10px] font-bold text-sky-700">
             TEMPORADA {story.seasonsCompleted + 1} · {discMeta.title} · {tierMeta.name.toUpperCase()}
           </span>
-          <h2 className="font-display-lg text-xl sm:text-2xl text-primary mt-0.5">
+          <h2 className="font-display-lg text-xl sm:text-2xl text-slate-900 mt-0.5">
             Ronda {story.weekend.roundIndex + 1}/{seasonCalendar.length} · {circuit.name}
           </h2>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 bg-[#0b101c] p-1 border border-outline-variant/40">
+        <div className="flex flex-wrap gap-1.5 bg-slate-100/90 rounded-xl p-1 border border-slate-200/80">
           {calendarTabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setCalTab(t.id)}
-              className={`px-3 py-2 font-label-caps text-[10px] cursor-pointer whitespace-nowrap ${
+              className={`px-3 py-2 rounded-lg font-label-caps text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 effectiveCalTab === t.id
-                  ? 'bg-primary-fixed-dim text-on-primary'
-                  : 'text-on-surface-variant hover:text-white'
+                  ? 'bg-sky-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-white hover:text-slate-900'
               }`}
             >
               {t.label}
@@ -3170,12 +3177,12 @@ export function WeekendManagerView({
 
       {/* SUB-VISTA: TEMPORADA COMPLETA EN TABLA */}
       {effectiveCalTab === 'season' && (
-        <div className="glass-panel border border-outline-variant/40 overflow-hidden">
-          <div className="bg-[#141c2f] px-5 py-3.5 border-b border-outline-variant/40 flex flex-wrap items-center justify-between gap-2">
-            <span className="font-headline-md text-sm text-white">
+        <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/95 shadow-[0_10px_28px_rgba(14,116,144,0.1)] overflow-hidden">
+          <div className="bg-gradient-to-r from-sky-600 to-cyan-500 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-white">
+            <span className="font-headline-md text-sm font-bold tracking-wide">
               CALENDARIO OFICIAL · {tierMeta.name.toUpperCase()}
             </span>
-            <span className="font-data-mono text-xs text-primary-fixed-dim">
+            <span className="font-data-mono text-xs font-semibold bg-white/20 px-2.5 py-1 rounded-lg">
               PROGRESO: {story.weekend.roundIndex} / {seasonCalendar.length} CARRERAS DISPUTADAS
             </span>
           </div>
@@ -3183,7 +3190,7 @@ export function WeekendManagerView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
-                <tr className="bg-[#0c111d] border-b border-outline-variant/35 font-label-caps text-[10px] text-on-surface-variant">
+                <tr className="bg-slate-50/90 border-b border-slate-200 font-label-caps text-[10px] font-bold text-slate-500">
                   <th className="py-3 px-4">Ronda</th>
                   <th className="py-3 px-4">Fecha</th>
                   <th className="py-3 px-4">Sede / País</th>
@@ -3196,7 +3203,7 @@ export function WeekendManagerView({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-slate-200/70">
                 {seasonCalendar.map((c, idx) => {
                   const historyEntry = story.roundHistory.find((h) => h.roundIndex === idx);
                   const isNext = idx === story.weekend.roundIndex;
@@ -3204,32 +3211,32 @@ export function WeekendManagerView({
                     <tr
                       key={c.id}
                       className={`transition-colors ${
-                        isNext ? 'bg-primary-fixed-dim/12' : 'hover:bg-white/[0.04]'
+                        isNext ? 'bg-sky-50/95 font-semibold' : 'hover:bg-slate-50/75'
                       }`}
                     >
-                      <td className="py-2.5 px-4 font-data-mono text-primary-fixed-dim">
+                      <td className="py-2.5 px-4 font-data-mono font-bold text-sky-700">
                         R{idx + 1}
                       </td>
-                      <td className="py-2.5 px-4 font-data-mono text-on-surface-variant whitespace-nowrap">
+                      <td className="py-2.5 px-4 font-data-mono text-slate-600 whitespace-nowrap">
                         {CALENDAR_DATES[idx % CALENDAR_DATES.length]}
                       </td>
-                      <td className="py-2.5 px-4 font-medium text-white">
-                        {c.country} · <span className="text-on-surface-variant">{c.name}</span>
+                      <td className="py-2.5 px-4 font-semibold text-slate-900">
+                        {c.country} · <span className="text-slate-600 font-normal">{c.name}</span>
                         {isNext && (
-                          <span className="ml-2 px-1.5 py-0.5 bg-secondary-container text-white font-label-caps text-[9px]">
+                          <span className="ml-2 px-2 py-0.5 rounded-md bg-emerald-600 text-white font-label-caps text-[9px] font-bold">
                             SIGUIENTE
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-data-mono text-on-surface-variant">
+                      <td className="py-2.5 px-4 text-right font-data-mono text-slate-700">
                         {isResistencia
                           ? formatCountdownSec(enduranceDurationSec)
                           : getActualRaceLaps(c, story.discipline, story.seriesTierIndex)}
                       </td>
-                      <td className="py-2.5 px-4 text-on-surface">
+                      <td className="py-2.5 px-4 text-slate-800">
                         {historyEntry ? `${historyEntry.winnerName} (${historyEntry.winnerTeam})` : '-'}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-data-mono text-primary-fixed-dim">
+                      <td className="py-2.5 px-4 text-right font-data-mono font-bold text-sky-700">
                         {historyEntry
                           ? isSharedCar
                             ? `P${historyEntry.p1Pos}`
@@ -3247,19 +3254,19 @@ export function WeekendManagerView({
 
       {/* SUB-VISTA: CLASIFICACIÓN DE PILOTOS (no aplica en GT/Resistencia de coche compartido) */}
       {!isSharedCar && effectiveCalTab === 'drivers' && (
-        <div className="glass-panel border border-outline-variant/40 overflow-hidden">
-          <div className="bg-[#141c2f] px-5 py-3.5 border-b border-outline-variant/40 flex items-center justify-between">
-            <span className="font-headline-md text-sm text-white">
+        <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/95 shadow-[0_10px_28px_rgba(14,116,144,0.1)] overflow-hidden">
+          <div className="bg-gradient-to-r from-sky-600 to-indigo-600 px-5 py-3.5 flex items-center justify-between text-white">
+            <span className="font-headline-md text-sm font-bold tracking-wide">
               MUNDIAL DE PILOTOS · {tierMeta.name.toUpperCase()}
             </span>
-            <span className="font-data-mono text-xs text-primary-fixed-dim">
+            <span className="font-data-mono text-xs font-semibold bg-white/20 px-2.5 py-1 rounded-lg">
               {story.driverStandings.length} PILOTOS
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
-                <tr className="bg-[#0c111d] border-b border-outline-variant/35 font-label-caps text-[10px] text-on-surface-variant">
+                <tr className="bg-slate-50/90 border-b border-slate-200 font-label-caps text-[10px] font-bold text-slate-500">
                   <th className="py-3 px-4">Pos</th>
                   <th className="py-3 px-4">Piloto</th>
                   <th className="py-3 px-4">Escudería</th>
@@ -3268,17 +3275,17 @@ export function WeekendManagerView({
                   <th className="py-3 px-4 text-right">Puntos</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06] tabular-nums">
+              <tbody className="divide-y divide-slate-200/70 tabular-nums">
                 {story.driverStandings.map((ds, idx) => (
                   <tr
                     key={`${ds.id}-${idx}`}
                     className={
-                      ds.isPlayer ? 'bg-primary-fixed-dim/15 font-bold' : 'hover:bg-white/[0.03]'
+                      ds.isPlayer ? 'bg-sky-50/95 font-bold' : 'hover:bg-slate-50/75'
                     }
                   >
-                    <td className="py-2 px-3 sm:px-4 font-data-mono text-primary-fixed-dim">{idx + 1}º</td>
-                    <td className="py-2 px-3 sm:px-4 text-white flex items-center gap-2">
-                      <span className="w-1.5 h-5 shrink-0" style={{ backgroundColor: ds.teamColor }} />
+                    <td className="py-2 px-3 sm:px-4 font-data-mono font-bold text-sky-700">{idx + 1}º</td>
+                    <td className="py-2 px-3 sm:px-4 text-slate-900 flex items-center gap-2">
+                      <span className="w-1.5 h-5 rounded-full shrink-0" style={{ backgroundColor: ds.teamColor }} />
                       <PersonPortrait
                         seedKey={ds.name}
                         role={ds.isPlayer ? 'driver' : 'rival'}
@@ -3287,12 +3294,12 @@ export function WeekendManagerView({
                       />
                       <span className="truncate">{ds.name}</span>
                     </td>
-                    <td className="py-2.5 px-4 text-on-surface-variant">{ds.teamName}</td>
-                    <td className="py-2.5 px-4 text-right font-data-mono text-white">{ds.wins}</td>
-                    <td className="py-2.5 px-4 text-right font-data-mono text-on-surface-variant">
+                    <td className="py-2.5 px-4 text-slate-600">{ds.teamName}</td>
+                    <td className="py-2.5 px-4 text-right font-data-mono text-slate-900">{ds.wins}</td>
+                    <td className="py-2.5 px-4 text-right font-data-mono text-slate-600">
                       {ds.podiums}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-data-mono text-emerald-400 font-bold">
+                    <td className="py-2.5 px-4 text-right font-data-mono text-emerald-700 font-bold">
                       {ds.points}
                     </td>
                   </tr>
@@ -3305,40 +3312,40 @@ export function WeekendManagerView({
 
       {/* SUB-VISTA: CLASIFICACIÓN DE ESCUDERÍAS */}
       {effectiveCalTab === 'teams' && (
-        <div className="glass-panel border border-outline-variant/40 overflow-hidden">
-          <div className="bg-[#141c2f] px-5 py-3.5 border-b border-outline-variant/40 flex items-center justify-between">
-            <span className="font-headline-md text-sm text-white">
+        <div className="bg-white/85 backdrop-blur-md rounded-2xl border border-white/95 shadow-[0_10px_28px_rgba(14,116,144,0.1)] overflow-hidden">
+          <div className="bg-gradient-to-r from-emerald-600 to-teal-500 px-5 py-3.5 flex items-center justify-between text-white">
+            <span className="font-headline-md text-sm font-bold tracking-wide">
               MUNDIAL DE ESCUDERÍAS · {tierMeta.name.toUpperCase()}
             </span>
-            <span className="font-data-mono text-xs text-primary-fixed-dim">
+            <span className="font-data-mono text-xs font-semibold bg-white/20 px-2.5 py-1 rounded-lg">
               {story.teamStandings.length} CONSTRUCTORES
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
-                <tr className="bg-[#0c111d] border-b border-outline-variant/35 font-label-caps text-[10px] text-on-surface-variant">
+                <tr className="bg-slate-50/90 border-b border-slate-200 font-label-caps text-[10px] font-bold text-slate-500">
                   <th className="py-3 px-4">Pos</th>
                   <th className="py-3 px-4">Escudería</th>
                   <th className="py-3 px-4 text-right">Victorias</th>
                   <th className="py-3 px-4 text-right">Puntos</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06] tabular-nums">
+              <tbody className="divide-y divide-slate-200/70 tabular-nums">
                 {story.teamStandings.map((ts, idx) => (
                   <tr
                     key={ts.teamName}
                     className={
-                      ts.isPlayer ? 'bg-primary-fixed-dim/15 font-bold' : 'hover:bg-white/[0.03]'
+                      ts.isPlayer ? 'bg-emerald-50/90 font-bold' : 'hover:bg-slate-50/75'
                     }
                   >
-                    <td className="py-3 px-4 font-data-mono text-primary-fixed-dim">{idx + 1}º</td>
-                    <td className="py-3 px-4 text-white flex items-center gap-2.5">
-                      <span className="w-2 h-4 shrink-0" style={{ backgroundColor: ts.teamColor }} />
+                    <td className="py-3 px-4 font-data-mono font-bold text-emerald-700">{idx + 1}º</td>
+                    <td className="py-3 px-4 text-slate-900 flex items-center gap-2.5">
+                      <span className="w-2 h-4 rounded-sm shrink-0" style={{ backgroundColor: ts.teamColor }} />
                       <span>{ts.teamName}</span>
                     </td>
-                    <td className="py-3 px-4 text-right font-data-mono text-white">{ts.wins}</td>
-                    <td className="py-3 px-4 text-right font-data-mono text-emerald-400 font-bold">
+                    <td className="py-3 px-4 text-right font-data-mono text-slate-900">{ts.wins}</td>
+                    <td className="py-3 px-4 text-right font-data-mono text-emerald-700 font-bold">
                       {ts.points}
                     </td>
                   </tr>
@@ -3385,15 +3392,19 @@ export function WeekendManagerView({
                 return (
                   <div
                     key={step.id}
-                    className={`p-2 sm:p-2.5 border ${
+                    className={`p-2 sm:p-2.5 rounded-xl border backdrop-blur-md transition-colors ${
                       active
-                        ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 text-primary-fixed-dim'
-                        : 'border-outline-variant/25 bg-surface-container-low text-on-surface-variant'
+                        ? 'border-sky-500 bg-sky-600 text-white shadow-[0_6px_18px_rgba(2,132,199,0.28)]'
+                        : 'border-white/90 bg-white/80 text-slate-600'
                     }`}
                   >
-                    <span className="block truncate">{step.label}</span>
+                    <span className="block truncate font-bold">{step.label}</span>
                     {step.score !== null && (
-                      <span className="font-data-mono text-[11px] sm:text-xs text-primary mt-0.5 block">
+                      <span
+                        className={`font-data-mono text-[11px] sm:text-xs font-bold mt-0.5 block ${
+                          active ? 'text-white' : 'text-sky-700'
+                        }`}
+                      >
                         {typeof step.score === 'number' ? `${step.score}%` : step.score}
                       </span>
                     )}
@@ -3413,7 +3424,7 @@ export function WeekendManagerView({
                   setPracticeCompound(isGTDiv1 ? 'H' : null);
                   setShowSetupUI(true);
                 }}
-                className="w-full sm:w-auto px-6 py-3.5 bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer shrink-0"
+                className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white shadow-[0_8px_20px_rgba(2,132,199,0.3)] font-headline-md text-xs font-bold tracking-widest transition-all cursor-pointer shrink-0"
               >
                 {practiceLabel}
               </button>
@@ -3423,7 +3434,7 @@ export function WeekendManagerView({
               <button
                 type="button"
                 onClick={startQualySession}
-                className="w-full sm:w-auto px-6 py-3.5 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer shrink-0"
+                className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-[0_8px_20px_rgba(245,158,11,0.32)] font-headline-md text-xs font-bold tracking-widest transition-all cursor-pointer shrink-0"
               >
                 EMPEZAR QUALY (3:00)
               </button>
@@ -3436,30 +3447,30 @@ export function WeekendManagerView({
                   setRaceFinishedInfo(null);
                   setWeekendPhase('race');
                 }}
-                className="w-full sm:w-auto px-6 py-3.5 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer shrink-0"
+                className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_8px_20px_rgba(5,150,105,0.32)] font-headline-md text-xs font-bold tracking-widest transition-all cursor-pointer shrink-0"
               >
                 EMPEZAR CARRERA (P{story.weekend.gridPosition})
               </button>
             )}
           </div>
 
-          <div className="glass-panel p-4 border border-outline-variant/40 space-y-3">
+          <div className="bg-white/85 backdrop-blur-md rounded-2xl p-4 border border-white/95 shadow-[0_10px_28px_rgba(14,116,144,0.1)] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <span className="font-label-caps text-[10px] text-primary-fixed-dim">
+                <span className="font-label-caps text-[10px] font-bold text-sky-700">
                   PRÓXIMO GRAN PREMIO · {circuit.country.toUpperCase()}
                 </span>
-                <h3 className="font-headline-md text-lg sm:text-xl text-primary mt-0.5">
+                <h3 className="font-headline-md text-lg sm:text-xl text-slate-900 mt-0.5">
                   {circuit.name}
                 </h3>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs font-data-mono">
                 {isMulticlassWeekend && (
-                  <span className="px-3 py-1 bg-amber-500/15 border border-amber-400/50 text-amber-300 font-bold">
+                  <span className="px-3 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-800 font-bold">
                     MULTICLASE 40 COCHES (HYP + GT)
                   </span>
                 )}
-                <span className="px-3 py-1 bg-surface-container-lowest border border-outline-variant/30 text-primary">
+                <span className="px-3 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-800 font-bold">
                   {isResistencia
                     ? `${Math.round(enduranceDurationSec / 60)} MIN · CRONOMETRADA`
                     : `${getActualRaceLaps(circuit, story.discipline, story.seriesTierIndex)} VUELTAS`}
@@ -3468,19 +3479,19 @@ export function WeekendManagerView({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-              <div className="lg:col-span-8 bg-surface-container-lowest p-3 sm:p-4 border border-outline-variant/30 flex flex-col justify-between gap-2.5">
+              <div className="lg:col-span-8 bg-slate-900/95 rounded-xl p-3 sm:p-4 border border-slate-700/50 flex flex-col justify-between gap-2.5 shadow-inner">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-label-caps text-[10px] text-on-surface-variant">
+                  <span className="font-label-caps text-[10px] font-bold text-sky-300">
                     {calendarViewMode === '3d' ? 'PANORÁMICA 3D DEL CIRCUITO' : 'TRAZADO 2D DEL CIRCUITO'}
                   </span>
-                  <div className="flex border border-outline-variant/40">
+                  <div className="flex rounded-lg overflow-hidden border border-white/20 bg-slate-800">
                     <button
                       type="button"
                       onClick={() => setCalendarViewMode('2d')}
-                      className={`px-3 py-1 font-label-caps text-[10px] cursor-pointer ${
+                      className={`px-3 py-1 font-label-caps text-[10px] font-bold cursor-pointer ${
                         calendarViewMode === '2d'
-                          ? 'bg-primary-fixed-dim text-on-primary'
-                          : 'text-on-surface-variant hover:text-primary'
+                          ? 'bg-sky-500 text-white'
+                          : 'text-slate-300 hover:text-white'
                       }`}
                     >
                       MAPA 2D
@@ -3488,10 +3499,10 @@ export function WeekendManagerView({
                     <button
                       type="button"
                       onClick={() => setCalendarViewMode('3d')}
-                      className={`px-3 py-1 font-label-caps text-[10px] cursor-pointer ${
+                      className={`px-3 py-1 font-label-caps text-[10px] font-bold cursor-pointer ${
                         calendarViewMode === '3d'
-                          ? 'bg-primary-fixed-dim text-on-primary'
-                          : 'text-on-surface-variant hover:text-primary'
+                          ? 'bg-sky-500 text-white'
+                          : 'text-slate-300 hover:text-white'
                       }`}
                     >
                       VISTA 3D
@@ -3502,7 +3513,7 @@ export function WeekendManagerView({
                 {calendarViewMode === '3d' ? (
                   <Suspense
                     fallback={
-                      <div className="w-full h-[240px] sm:h-[265px] bg-[#070913] border border-outline-variant/40" />
+                      <div className="w-full h-[240px] sm:h-[265px] rounded-lg bg-[#070913] border border-white/10" />
                     }
                   >
                     <RaceTrack3D
@@ -3517,7 +3528,7 @@ export function WeekendManagerView({
                       camModeOverride="panoramica"
                       hideCameraDock
                       hideTopBadge
-                      className="w-full h-[240px] sm:h-[265px]"
+                      className="w-full h-[240px] sm:h-[265px] rounded-lg overflow-hidden"
                     />
                   </Suspense>
                 ) : (
@@ -3531,31 +3542,31 @@ export function WeekendManagerView({
                 )}
               </div>
 
-              <div className="lg:col-span-4 bg-surface-container-lowest p-4 border border-outline-variant/30 flex flex-col justify-between gap-4">
+              <div className="lg:col-span-4 bg-white/92 rounded-xl p-4 border border-slate-200 flex flex-col justify-between gap-4 shadow-xs">
                 <div className="space-y-3">
                   <div>
-                    <span className="font-label-caps text-[10px] text-primary-fixed-dim block">
+                    <span className="font-label-caps text-[10px] font-bold text-sky-700 block">
                       BRIEFING DEL CIRCUITO
                     </span>
-                    <p className="text-xs sm:text-sm text-on-surface leading-relaxed mt-1.5">
+                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed mt-1.5">
                       {circuit.characteristics}
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 font-data-mono text-xs tabular-nums">
-                    <div className="p-2.5 bg-[#090d18] border border-outline-variant/25">
-                      <span className="text-[9px] text-on-surface-variant block">
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 font-data-mono text-xs tabular-nums">
+                    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                      <span className="text-[9px] font-bold text-slate-500 block">
                         {isResistencia ? 'DURACIÓN' : 'DISTANCIA'}
                       </span>
-                      <span className="text-white font-bold">
+                      <span className="text-slate-900 font-bold">
                         {isResistencia
                           ? enduranceDurationLabel
                           : `${getActualRaceLaps(circuit, story.discipline, story.seriesTierIndex)} Vueltas`}
                       </span>
                     </div>
-                    <div className="p-2.5 bg-[#090d18] border border-outline-variant/25">
-                      <span className="text-[9px] text-on-surface-variant block">PARRILLA</span>
-                      <span className="text-primary-fixed-dim font-bold">
+                    <div className="p-2.5 rounded-lg bg-sky-50 border border-sky-200">
+                      <span className="text-[9px] font-bold text-sky-700 block">PARRILLA</span>
+                      <span className="text-sky-900 font-bold">
                         {story.weekend.gridPosition
                           ? isSharedCar
                             ? `P${story.weekend.gridPosition}${isMulticlassWeekend ? ' (CLASE)' : ''}`
@@ -3566,14 +3577,14 @@ export function WeekendManagerView({
                   </div>
                 </div>
 
-                <div className="p-3 bg-[#090d18] border border-outline-variant/25 space-y-1.5">
-                  <span className="font-label-caps text-[9px] text-on-surface-variant block">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <span className="font-label-caps text-[9px] font-bold text-slate-500 block">
                     PILOTOS TITULARES ({story.drivers.length})
                   </span>
                   {story.drivers.map((drv, dIdx) => (
                     <div
                       key={drv.id}
-                      className="flex items-center justify-between gap-2 text-xs text-white"
+                      className="flex items-center justify-between gap-2 text-xs text-slate-900 font-semibold"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <PersonPortrait
@@ -3585,12 +3596,12 @@ export function WeekendManagerView({
                         <span className="truncate">{drv.name}</span>
                       </div>
                       <span
-                        className={`font-data-mono tabular-nums shrink-0 ${
+                        className={`font-data-mono font-bold tabular-nums shrink-0 ${
                           dIdx === 0
-                            ? 'text-primary-fixed-dim'
+                            ? 'text-sky-700'
                             : dIdx === 1
-                              ? 'text-amber-300'
-                              : 'text-emerald-300'
+                              ? 'text-amber-600'
+                              : 'text-emerald-700'
                         }`}
                       >
                         RIT {drv.pace}

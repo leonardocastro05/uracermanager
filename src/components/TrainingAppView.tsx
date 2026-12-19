@@ -10,48 +10,48 @@ export function TrainingAppView() {
   const maxSim = story.simulatorLevel >= 5;
 
   return (
-    <div className="space-y-5 sm:space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+    <div className="space-y-5 font-store text-slate-900">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 bg-white/80 backdrop-blur-md border border-white/90 shadow-[0_10px_28px_rgba(14,116,144,0.1)] p-4 sm:p-5">
         <div>
-          <span className="font-label-caps text-primary-fixed-dim text-[10px]">
-            APP DE ENTRENAMIENTO · SIMULADOR TELEMÉTRICO
+          <span className="text-xs font-bold text-violet-700">
+            Entrenamiento · Simulador telemétrico
           </span>
-          <h2 className="font-display-lg text-2xl sm:text-4xl text-primary mt-0.5 uppercase">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">
             Centro de Rendimiento
           </h2>
         </div>
 
-        <div className="font-data-mono text-xs bg-[#0b101c] border border-outline-variant/40 px-3.5 py-2 text-primary-fixed-dim self-start md:self-auto">
-          NIVEL SIMULADOR: {story.simulatorLevel} / 5
+        <div className="text-xs font-extrabold text-violet-800 self-start md:self-auto tabular-nums">
+          Nivel simulador {story.simulatorLevel} / 5
         </div>
       </div>
 
       {/* Panel de Simulador */}
-      <div className="glass-panel p-4 sm:p-6 border border-primary-fixed-dim/45 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 sm:gap-6">
-        <div className="space-y-2 max-w-2xl">
+      <div className="bg-white/85 backdrop-blur-md p-5 sm:p-6 border border-white/90 shadow-[0_10px_28px_rgba(14,116,144,0.1)] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 sm:gap-6">
+        <div className="space-y-2.5 max-w-2xl">
           <div className="flex items-center gap-3">
-            <span className="material-symbols-outlined text-2xl sm:text-3xl text-primary-fixed-dim">
-              sports_esports
-            </span>
-            <h3 className="font-headline-md text-lg sm:text-2xl text-white">
+            <div className="w-11 h-11 bg-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <span className="material-symbols-outlined text-2xl">sports_esports</span>
+            </div>
+            <h3 className="text-lg sm:text-2xl font-extrabold text-slate-900">
               Sesión de Telemetría y Reflejos
             </h3>
           </div>
-          <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
+          <p className="text-sm text-slate-700 leading-relaxed">
             Entrena a tus pilotos en frenada límite, defensa y ritmo hasta alcanzar su{' '}
             <strong>Potencial</strong>. Las prácticas en pista también aportan XP al simulador y al
             potencial.
           </p>
-          <div className="space-y-1 pt-1">
-            <div className="flex justify-between font-data-mono text-[11px] tabular-nums">
-              <span className="text-on-surface-variant">XP PRÁCTICAS → SIGUIENTE NIVEL SIMULADOR</span>
-              <span className="text-primary-fixed-dim font-bold">
-                {maxSim ? 'NIVEL MÁXIMO' : `${story.simulatorXpPct ?? 0}%`}
+          <div className="space-y-1.5 pt-1">
+            <div className="flex justify-between text-xs font-semibold tabular-nums">
+              <span className="text-slate-600">XP prácticas → Siguiente nivel simulador</span>
+              <span className="text-violet-700 font-extrabold">
+                {maxSim ? 'Nivel máximo' : `${story.simulatorXpPct ?? 0}%`}
               </span>
             </div>
-            <div className="h-1.5 bg-white/10">
+            <div className="h-2 bg-slate-200/90 overflow-hidden">
               <div
-                className="h-full bg-primary-fixed-dim transition-all"
+                className="h-full bg-gradient-to-r from-violet-600 to-sky-500 transition-all"
                 style={{ width: `${maxSim ? 100 : story.simulatorXpPct ?? 0}%` }}
               />
             </div>
@@ -62,17 +62,17 @@ export function TrainingAppView() {
           <button
             type="button"
             onClick={runSimulatorTraining}
-            className="px-5 py-3 min-h-[44px] bg-primary-fixed-dim text-on-primary font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer"
+            className="px-5 py-3 min-h-[44px] bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-xs tracking-wide cursor-pointer whitespace-nowrap shadow-sm transition-colors"
           >
-            ENTRENAR PILOTOS (€0.60M)
+            Entrenar pilotos (€0.60M)
           </button>
           <button
             type="button"
             disabled={maxSim}
             onClick={upgradeSimulator}
-            className="px-5 py-3 min-h-[44px] border border-primary-fixed-dim/50 text-primary-fixed-dim font-headline-md text-xs tracking-wider hover:bg-primary-fixed-dim/15 cursor-pointer disabled:opacity-45"
+            className="px-5 py-3 min-h-[44px] bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs tracking-wide cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
           >
-            {maxSim ? 'SIMULADOR AL MÁXIMO' : `MEJORAR (€${nextCost.toFixed(1)}M)`}
+            {maxSim ? 'Simulador al máximo' : `Mejorar (€${nextCost.toFixed(1)}M)`}
           </button>
         </div>
       </div>
@@ -80,7 +80,7 @@ export function TrainingAppView() {
       {/* Progreso de OVR vs Potencial de los pilotos */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
         {story.drivers.length === 0 ? (
-          <div className="md:col-span-2 glass-panel p-6 sm:p-8 border border-dashed border-outline-variant/45 text-center text-on-surface-variant text-sm">
+          <div className="md:col-span-2 bg-white/80 backdrop-blur-md p-6 sm:p-8 border border-dashed border-slate-300 text-center text-slate-600 text-sm">
             No tienes pilotos contratados todavía. Ficha en el Mercado para iniciar sesiones de
             entrenamiento.
           </div>
@@ -90,7 +90,7 @@ export function TrainingAppView() {
             return (
               <div
                 key={drv.id}
-                className="glass-panel p-4 sm:p-6 border border-outline-variant/40 space-y-4"
+                className="bg-white/85 backdrop-blur-md p-5 sm:p-6 border border-white/90 shadow-[0_10px_28px_rgba(14,116,144,0.1)] space-y-4"
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -99,48 +99,46 @@ export function TrainingAppView() {
                       role="driver"
                       teamColor={story.livery.primaryColor}
                       size={48}
-                      className="w-12 h-12 border border-primary-fixed-dim/40 shrink-0"
+                      className="w-12 h-12 border border-slate-300 shrink-0"
                     />
                     <div className="min-w-0">
-                      <span className="font-label-caps text-[10px] text-primary-fixed-dim block truncate">
+                      <span className="text-[11px] font-bold text-sky-700 block truncate">
                         {drv.importance}
                       </span>
-                      <h4 className="font-headline-md text-lg sm:text-xl text-white truncate">
+                      <h4 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
                         {drv.name}
                       </h4>
                     </div>
                   </div>
-                  <div className="text-right font-data-mono text-xs shrink-0">
-                    <span className="text-white block">NVL {drv.level}</span>
-                    <span className="text-primary-fixed-dim">POT {drv.potential}</span>
+                  <div className="text-right text-xs font-bold shrink-0 tabular-nums">
+                    <span className="text-slate-900 block">Nvl {drv.level}</span>
+                    <span className="text-violet-700">Pot {drv.potential}</span>
                   </div>
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   <div className="space-y-1">
-                    <div className="flex justify-between font-label-caps text-[10px]">
-                      <span className="text-on-surface-variant">DESARROLLO HACIA POTENCIAL</span>
-                      <span className="font-data-mono text-primary-fixed-dim tabular-nums">
-                        {pctToCap}%
-                      </span>
+                    <div className="flex justify-between text-xs font-semibold">
+                      <span className="text-slate-600">Desarrollo hacia potencial</span>
+                      <span className="text-sky-700 font-extrabold tabular-nums">{pctToCap}%</span>
                     </div>
-                    <div className="h-2 bg-white/10">
+                    <div className="h-2 bg-slate-200 overflow-hidden">
                       <div
-                        className="h-full bg-primary-fixed-dim transition-all"
+                        className="h-full bg-sky-600 transition-all"
                         style={{ width: `${pctToCap}%` }}
                       />
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <div className="flex justify-between font-label-caps text-[10px]">
-                      <span className="text-on-surface-variant">XP PRÁCTICAS → +1 POTENCIAL</span>
-                      <span className="font-data-mono text-amber-300 tabular-nums">
-                        {drv.potential >= 99 ? 'MÁX (99)' : `${drv.practiceXpPct ?? 0}%`}
+                    <div className="flex justify-between text-xs font-semibold">
+                      <span className="text-slate-600">XP prácticas → +1 Potencial</span>
+                      <span className="text-amber-700 font-extrabold tabular-nums">
+                        {drv.potential >= 99 ? 'Máx (99)' : `${drv.practiceXpPct ?? 0}%`}
                       </span>
                     </div>
-                    <div className="h-1.5 bg-white/10">
+                    <div className="h-2 bg-slate-200 overflow-hidden">
                       <div
-                        className="h-full bg-amber-300 transition-all"
+                        className="h-full bg-amber-500 transition-all"
                         style={{
                           width: `${drv.potential >= 99 ? 100 : drv.practiceXpPct ?? 0}%`,
                         }}
@@ -149,22 +147,22 @@ export function TrainingAppView() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-2 font-data-mono text-xs text-center">
-                  <div className="p-2 bg-[#090d18] border border-outline-variant/30">
-                    <span className="block text-[9px] text-on-surface-variant">ATQ</span>
-                    <span className="text-white">{drv.attack}</span>
+                <div className="grid grid-cols-4 gap-2 text-xs text-center tabular-nums">
+                  <div className="p-2.5 bg-slate-50/90 border border-slate-200">
+                    <span className="block text-[10px] font-bold text-slate-500">Ataque</span>
+                    <span className="text-sm font-extrabold text-slate-900">{drv.attack}</span>
                   </div>
-                  <div className="p-2 bg-[#090d18] border border-outline-variant/30">
-                    <span className="block text-[9px] text-on-surface-variant">DEF</span>
-                    <span className="text-white">{drv.defense}</span>
+                  <div className="p-2.5 bg-slate-50/90 border border-slate-200">
+                    <span className="block text-[10px] font-bold text-slate-500">Defensa</span>
+                    <span className="text-sm font-extrabold text-slate-900">{drv.defense}</span>
                   </div>
-                  <div className="p-2 bg-[#090d18] border border-outline-variant/30">
-                    <span className="block text-[9px] text-on-surface-variant">PRE</span>
-                    <span className="text-white">{drv.press}</span>
+                  <div className="p-2.5 bg-slate-50/90 border border-slate-200">
+                    <span className="block text-[10px] font-bold text-slate-500">Prensa</span>
+                    <span className="text-sm font-extrabold text-slate-900">{drv.press}</span>
                   </div>
-                  <div className="p-2 bg-[#090d18] border border-outline-variant/30">
-                    <span className="block text-[9px] text-on-surface-variant">RIT</span>
-                    <span className="text-primary-fixed-dim">{drv.pace}</span>
+                  <div className="p-2.5 bg-sky-50/90 border border-sky-200">
+                    <span className="block text-[10px] font-bold text-sky-700">Ritmo</span>
+                    <span className="text-sm font-extrabold text-sky-800">{drv.pace}</span>
                   </div>
                 </div>
               </div>

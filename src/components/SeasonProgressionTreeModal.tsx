@@ -144,23 +144,23 @@ export function SeasonProgressionTreeModal({
         title={!isUnlocked ? lockHint : tierMeta.name}
         className={`w-full text-left p-3 sm:p-3.5 min-h-[44px] border transition-all duration-150 flex flex-col justify-between gap-2 ${
           !isUnlocked
-            ? 'bg-[#070a12]/80 border-outline-variant/25 opacity-45 cursor-not-allowed'
+            ? 'bg-slate-100/80 border-slate-200 opacity-55 cursor-not-allowed'
             : isSelected
-              ? 'bg-primary-fixed-dim/14 border-primary-fixed-dim ring-1 ring-primary-fixed-dim cursor-pointer'
-              : 'bg-[#0d1322] border-outline-variant/45 hover:border-primary-fixed-dim/70 cursor-pointer'
+              ? 'bg-sky-50 border-sky-600 ring-2 ring-sky-500 shadow-sm cursor-pointer'
+              : 'bg-white/95 border-slate-200 hover:border-sky-400 cursor-pointer'
         }`}
       >
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="font-data-mono text-on-surface-variant truncate">{rankLabel}</span>
+          <span className="font-semibold text-slate-500 truncate">{rankLabel}</span>
           <span
-            className={`inline-flex items-center gap-1 font-data-mono shrink-0 ${
+            className={`inline-flex items-center gap-1 font-extrabold shrink-0 ${
               !isUnlocked
-                ? 'text-on-surface-variant'
+                ? 'text-slate-400'
                 : isSelected || isCurrent
-                  ? 'text-primary-fixed-dim font-semibold'
+                  ? 'text-sky-700'
                   : isCompleted
-                    ? 'text-emerald-400'
-                    : 'text-amber-300'
+                    ? 'text-emerald-700'
+                    : 'text-amber-700'
             }`}
           >
             <span className="material-symbols-outlined text-[14px] leading-none">
@@ -171,61 +171,57 @@ export function SeasonProgressionTreeModal({
         </div>
 
         <div>
-          <h3 className="font-headline-md text-sm text-white leading-snug">{tierMeta.name}</h3>
-          <p className="font-data-mono text-[11px] text-on-surface-variant mt-1 tabular-nums">
+          <h3 className="font-extrabold text-sm text-slate-900 leading-snug">{tierMeta.name}</h3>
+          <p className="text-[11px] font-semibold text-slate-600 mt-1 tabular-nums">
             {racesCount} carreras · Premio x{tierMeta.prizeMultiplier.toFixed(2)}
           </p>
         </div>
 
         {!isUnlocked && (
-          <p className="text-[11px] text-on-surface-variant/85 leading-tight">
-            {lockHint}
-          </p>
+          <p className="text-[11px] text-slate-500 leading-tight">{lockHint}</p>
         )}
       </button>
     );
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto">
-      <div className="bg-[#090d18] border border-primary-fixed-dim/55 max-w-5xl w-full p-4 sm:p-6 space-y-5 my-auto max-h-[94vh] overflow-y-auto custom-scrollbar shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto font-store text-slate-900">
+      <div className="bg-white/95 backdrop-blur-md border border-white max-w-5xl w-full p-5 sm:p-6 space-y-5 my-auto max-h-[94vh] overflow-y-auto custom-scrollbar shadow-2xl">
         {/* Cabecera de Fin de Temporada */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-white/10 pb-4">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-slate-200 pb-4">
           <div className="space-y-1">
-            <p className="text-xs font-data-mono text-primary-fixed-dim">
+            <p className="text-xs font-extrabold text-sky-700">
               Fin de Temporada · Árbol de Categorías
             </p>
-            <h2 className="font-display-lg text-2xl sm:text-3xl text-white text-balance">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 text-balance">
               Temporada completada en {currentLeagueName}
             </h2>
-            <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
               Puedes ascender en tu disciplina o saltar a la categoría equivalente de otro modo de
               juego.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs font-data-mono tabular-nums text-on-surface shrink-0">
+          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold tabular-nums text-slate-700 shrink-0">
             <span>
-              Constructores <strong className="text-white">P{playerTeamRank}</strong>
+              Constructores <strong className="text-slate-900">P{playerTeamRank}</strong>
             </span>
-            <span aria-hidden="true" className="text-outline-variant">
+            <span aria-hidden="true" className="text-slate-300">
               ·
             </span>
             <span>
-              <strong className="text-primary-fixed-dim">{story.standingsPoints}</strong> PTS
+              <strong className="text-sky-700">{story.standingsPoints}</strong> PTS
             </span>
-            <span aria-hidden="true" className="text-outline-variant">
+            <span aria-hidden="true" className="text-slate-300">
               ·
             </span>
             <span>
-              Premio <strong className="text-emerald-400">+€{champPrize.toFixed(1)}M</strong>
+              Premio <strong className="text-emerald-700">+€{champPrize.toFixed(1)}M</strong>
             </span>
-            <span aria-hidden="true" className="text-outline-variant">
+            <span aria-hidden="true" className="text-slate-300">
               ·
             </span>
-            <span>
-              {completedRacesCount} carreras
-            </span>
+            <span>{completedRacesCount} carreras</span>
           </div>
         </div>
 
@@ -241,13 +237,13 @@ export function SeasonProgressionTreeModal({
                   key={discId}
                   className={`px-3.5 py-2.5 border ${
                     isCurrentDisc
-                      ? 'bg-[#10192d] border-primary-fixed-dim/60'
-                      : 'bg-[#0d1320] border-outline-variant/35'
+                      ? 'bg-sky-50 border-sky-400'
+                      : 'bg-slate-50 border-slate-200'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-headline-md text-sm text-white">{meta.title}</span>
-                    <span className="font-data-mono text-[11px] text-on-surface-variant tabular-nums">
+                    <span className="font-extrabold text-sm text-slate-900">{meta.title}</span>
+                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
                       {meta.tiers.length} niveles
                     </span>
                   </div>
@@ -278,16 +274,16 @@ export function SeasonProgressionTreeModal({
                               className={`w-px h-3 ${
                                 cell.tierIndex !== null &&
                                 unlockedSet.has(makeCategoryKey(cell.discipline, cell.tierIndex))
-                                  ? 'bg-primary-fixed-dim/70'
-                                  : 'bg-outline-variant/35'
+                                  ? 'bg-sky-500'
+                                  : 'bg-slate-300'
                               }`}
                             />
                             {cell.tierIndex !== null && (
                               <span
                                 className={`material-symbols-outlined text-sm leading-none -mt-1 ${
                                   unlockedSet.has(makeCategoryKey(cell.discipline, cell.tierIndex))
-                                    ? 'text-primary-fixed-dim'
-                                    : 'text-outline-variant/50'
+                                    ? 'text-sky-600'
+                                    : 'text-slate-300'
                                 }`}
                               >
                                 keyboard_arrow_down
@@ -300,14 +296,11 @@ export function SeasonProgressionTreeModal({
                   )}
 
                   <div className="relative grid grid-cols-3 gap-4 items-stretch">
-                    {/* Puente horizontal que conecta saltos equivalentes entre disciplinas */}
                     {row.hasCrossBridge && (
                       <div
                         aria-hidden="true"
                         className={`pointer-events-none absolute top-1/2 left-[16.6%] right-[16.6%] h-px -translate-y-1/2 border-t border-dashed ${
-                          rowHasCrossUnlock
-                            ? 'border-primary-fixed-dim/65'
-                            : 'border-outline-variant/35'
+                          rowHasCrossUnlock ? 'border-sky-400' : 'border-slate-300'
                         }`}
                       />
                     )}
@@ -320,7 +313,7 @@ export function SeasonProgressionTreeModal({
                             className="flex items-center justify-center min-h-[78px]"
                             aria-hidden="true"
                           >
-                            <div className="w-px h-full bg-outline-variant/35" />
+                            <div className="w-px h-full bg-slate-300" />
                           </div>
                         );
                       }
@@ -338,18 +331,15 @@ export function SeasonProgressionTreeModal({
           </div>
         </div>
 
-        {/* Árbol Móvil (carriles ordenados por disciplina) */}
+        {/* Árbol Móvil */}
         <div className="md:hidden space-y-4">
           {DISCIPLINE_ORDER.map((discId) => {
             const meta = DISCIPLINES_CONFIG[discId];
             return (
-              <div
-                key={discId}
-                className="border border-outline-variant/40 bg-[#0b101d] p-3 space-y-2.5"
-              >
-                <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                  <span className="font-headline-md text-sm text-white">{meta.title}</span>
-                  <span className="font-data-mono text-[11px] text-on-surface-variant tabular-nums">
+              <div key={discId} className="border border-slate-200 bg-slate-50/90 p-3 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                  <span className="font-extrabold text-sm text-slate-900">{meta.title}</span>
+                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
                     {meta.tiers.length} categorías
                   </span>
                 </div>
@@ -366,7 +356,7 @@ export function SeasonProgressionTreeModal({
                       <React.Fragment key={`${discId}-${idx}`}>
                         {idx > 0 && (
                           <div className="flex justify-center">
-                            <span className="material-symbols-outlined text-sm text-outline-variant">
+                            <span className="material-symbols-outlined text-sm text-slate-400">
                               keyboard_arrow_down
                             </span>
                           </div>
@@ -382,15 +372,15 @@ export function SeasonProgressionTreeModal({
         </div>
 
         {/* Barra inferior de confirmación */}
-        <div className="border-t border-white/10 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
-            <p className="text-xs text-on-surface-variant">
+            <p className="text-xs text-slate-600">
               Siguiente destino seleccionado ·{' '}
-              <span className="text-white font-semibold">{selectedDiscMeta.title}</span>
+              <span className="text-slate-900 font-bold">{selectedDiscMeta.title}</span>
             </p>
-            <p className="font-headline-md text-base text-primary-fixed-dim truncate">
+            <p className="font-extrabold text-base text-sky-700 truncate">
               {selectedTierMeta.name}{' '}
-              <span className="font-data-mono text-xs text-on-surface-variant font-normal tabular-nums">
+              <span className="text-xs text-slate-500 font-semibold tabular-nums">
                 ({selectedRacesCount} carreras ·{' '}
                 {isSameCategory
                   ? 'Repetir categoría'
@@ -405,7 +395,7 @@ export function SeasonProgressionTreeModal({
           <button
             type="button"
             onClick={() => onConfirmSelection(selected.discipline, selected.tierIndex)}
-            className="px-6 py-3 min-h-[44px] bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer whitespace-nowrap shrink-0"
+            className="px-6 py-3 min-h-[44px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white font-extrabold text-xs tracking-wide cursor-pointer whitespace-nowrap shrink-0 shadow-md"
           >
             {ctaLabel}
           </button>

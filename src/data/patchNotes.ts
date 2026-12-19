@@ -15,6 +15,27 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.18',
+    date: '19 Dic 2026',
+    title: 'Rediseño Luminoso del Modo Historia: Transparencia y Colores Vivos',
+    summary:
+      'Redecoramos por completo la interfaz del Modo Offline / Historia con la estética clara, translúcida y vibrante del Modo Online, conservando el alto contraste oscuro en la telemetría 3D en pista.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Nuevo fondo soleado de circuito y paneles de cristal esmerilado en la selección de categoría, el sistema Tablet OS, el escritorio de apps y el dock inferior del Modo Historia.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Rediseño a colores vivos y tipografía clara en Calendario, Clasificaciones, Taller de Reglajes (Setup), Plantilla, Mercado, Despacho, Patrocinadores, Correo, Entrenamiento, HQ 3D y Árbol de Progresión de Temporada.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'El botón de renovación del Despacho muestra ahora siempre el coste real dinámico calculado según el nivel del piloto.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.17',
     date: '18 Dic 2026',
     title: 'Clasificación Más Ágil: 3 Minutos en Todas las Categorías',

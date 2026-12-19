@@ -40,8 +40,8 @@ function StarRating({ stars }: { stars: number }) {
           <svg key={n} viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
             <path
               d={starPath}
-              fill={isFull ? '#facc15' : '#334155'}
-              stroke={isFull ? '#d97706' : '#64748b'}
+              fill={isFull ? '#facc15' : '#e2e8f0'}
+              stroke={isFull ? '#d97706' : '#94a3b8'}
               strokeWidth="1.2"
               strokeLinejoin="round"
             />
@@ -57,7 +57,7 @@ function StarRating({ stars }: { stars: number }) {
           </svg>
         );
       })}
-      <span className="font-data-mono text-xs text-tertiary-fixed-dim ml-1.5 tabular-nums">
+      <span className="text-xs font-extrabold text-amber-700 ml-1.5 tabular-nums">
         {stars.toFixed(1)}/5
       </span>
     </div>
@@ -121,45 +121,45 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
   ];
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div className="space-y-6 font-store text-slate-900">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 bg-white/82 backdrop-blur-md border border-white/95 shadow-[0_10px_28px_rgba(14,116,144,0.1)] p-4 sm:p-5">
         <div>
-          <span className="font-label-caps text-primary-fixed-dim">
-            PLANTILLA OFICIAL · PILOTOS Y ESPECIALISTAS
+          <span className="text-xs font-bold text-indigo-700">
+            Plantilla oficial · Pilotos y especialistas
           </span>
-          <h2 className="font-display-lg text-2xl sm:text-4xl text-primary mt-1 uppercase">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">
             Plantilla de {story.teamName}
           </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <span
-            className={`font-data-mono text-xs px-3 py-1.5 border ${
+            className={`text-xs font-extrabold px-3 py-1.5 border ${
               rosterDone
-                ? 'border-emerald-400/50 text-emerald-400 bg-emerald-500/10'
-                : 'border-secondary/50 text-secondary bg-secondary/10'
+                ? 'border-emerald-300 text-emerald-800 bg-emerald-50/90'
+                : 'border-rose-300 text-rose-800 bg-rose-50/90'
             }`}
           >
             {rosterDone
-              ? 'PLANTILLA COMPLETA · CALENDARIO ACTIVO'
-              : `FALTAN ${Math.max(0, requiredDrivers - story.drivers.length)} PILOTO(S) Y ${
+              ? 'Plantilla completa · Calendario activo'
+              : `Faltan ${Math.max(0, requiredDrivers - story.drivers.length)} piloto(s) y ${
                   Object.values(story.staff).filter((s) => s === null).length
-                } TÉCNICO(S)`}
+                } técnico(s)`}
           </span>
           <button
             type="button"
             onClick={onGoMarket}
-            className="px-4 py-2 bg-primary-fixed-dim text-on-primary font-label-caps text-[10px] cursor-pointer hover:brightness-110"
+            className="px-4 py-2 min-h-[40px] bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs cursor-pointer shadow-sm transition-colors"
           >
-            ABRIR MERCADO
+            Abrir mercado
           </button>
         </div>
       </div>
 
       {/* Pilotos Titulares (2 o 3 según disciplina) */}
-      <section className="space-y-4">
-        <h3 className="font-label-caps text-secondary tracking-widest">
-          PILOTOS TITULARES ({story.drivers.length}/{requiredDrivers})
+      <section className="space-y-3.5">
+        <h3 className="text-xs font-extrabold text-slate-800 bg-white/75 inline-block px-3 py-1 border border-white/90">
+          Pilotos titulares ({story.drivers.length}/{requiredDrivers})
         </h3>
         <div
           className={`grid grid-cols-1 ${
@@ -172,29 +172,27 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
               return (
                 <div
                   key={idx}
-                  className="glass-panel p-6 border border-dashed border-outline-variant/50 flex flex-col items-center justify-center text-center min-h-[240px] gap-3"
+                  className="bg-white/75 backdrop-blur-md p-6 border border-dashed border-slate-300 flex flex-col items-center justify-center text-center min-h-[240px] gap-3 shadow-sm"
                 >
-                  <span className="material-symbols-outlined text-4xl text-on-surface-variant/50">
+                  <span className="material-symbols-outlined text-4xl text-slate-400">
                     person_add
                   </span>
-                  <p className="font-headline-md text-lg text-on-surface-variant">
-                    Asiento #{idx + 1} Vacante
-                  </p>
+                  <p className="text-lg font-extrabold text-slate-700">Asiento #{idx + 1} vacante</p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
                       type="button"
                       onClick={onGoMarket}
-                      className="px-5 py-2.5 bg-secondary-container text-on-secondary-container font-label-caps text-[10px] cursor-pointer"
+                      className="px-5 py-2.5 min-h-[42px] bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs cursor-pointer"
                     >
-                      NEGOCIAR EN EL MERCADO
+                      Negociar en el mercado
                     </button>
                     {story.budgetM < 0.75 && (
                       <button
                         type="button"
                         onClick={hireAcademyEmergencyDriver}
-                        className="px-4 py-2.5 border border-emerald-400/55 bg-emerald-500/15 text-emerald-300 font-label-caps text-[10px] cursor-pointer hover:bg-emerald-500/25"
+                        className="px-4 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs cursor-pointer"
                       >
-                        SUBIR PILOTO CANTERA (€0.00M)
+                        Subir piloto cantera (€0.00M)
                       </button>
                     )}
                   </div>
@@ -210,7 +208,7 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
             return (
               <div
                 key={driver.id}
-                className="glass-panel p-4 sm:p-6 border border-primary-fixed-dim/35 space-y-4"
+                className="bg-white/88 backdrop-blur-md p-5 sm:p-6 border border-white/95 shadow-[0_12px_30px_rgba(14,116,144,0.12)] space-y-4"
               >
                 <div className="flex flex-wrap justify-between items-start gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -219,111 +217,105 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                       role="driver"
                       teamColor={story.livery.primaryColor}
                       size={56}
-                      className="w-12 h-12 sm:w-14 sm:h-14 border border-primary-fixed-dim/40"
+                      className="w-12 h-12 sm:w-14 sm:h-14 border border-slate-300 shrink-0"
                     />
                     <div className="min-w-0">
-                      <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block truncate">
+                      <span className="text-[11px] font-bold text-sky-700 block truncate">
                         {driver.importance} · {driver.tier.toUpperCase()} · {driver.nationality}
                       </span>
-                      <h4 className="font-headline-md text-lg sm:text-2xl text-primary mt-0.5 truncate">
+                      <h4 className="text-lg sm:text-2xl font-extrabold text-slate-900 mt-0.5 truncate">
                         {driver.name}
                       </h4>
                       <StarRating stars={driver.stars} />
                     </div>
                   </div>
-                  <div className="text-right font-data-mono text-xs space-y-0.5 ml-auto">
-                    <p className="text-primary">€{driver.salaryPerRaceM.toFixed(2)}M / carrera</p>
+                  <div className="text-right text-xs space-y-0.5 ml-auto tabular-nums">
+                    <p className="font-extrabold text-slate-900">
+                      €{driver.salaryPerRaceM.toFixed(2)}M / carrera
+                    </p>
                     <p
                       className={
                         driver.racesRemaining <= 2
-                          ? 'text-secondary font-bold'
-                          : 'text-on-surface-variant'
+                          ? 'text-rose-600 font-extrabold'
+                          : 'text-slate-600 font-semibold'
                       }
                     >
                       {driver.racesRemaining} carreras restantes
                     </p>
-                    <p className="text-tertiary-fixed-dim">
+                    <p className="text-amber-700 font-bold">
                       Bono objetivo: €{(driver.seasonGoalBonusM ?? 0).toFixed(2)}M
                     </p>
                   </div>
                 </div>
 
                 {/* Nivel Actual vs Potencial */}
-                <div className="grid grid-cols-2 gap-3 bg-[#090d18] border border-outline-variant/30 p-3">
+                <div className="grid grid-cols-2 gap-3 bg-slate-50/90 border border-slate-200 p-3">
                   <div>
-                    <span className="font-label-caps text-[9px] text-on-surface-variant block">
-                      NIVEL ACTUAL (OVR)
+                    <span className="text-[10px] font-bold text-slate-500 block">
+                      Nivel actual (OVR)
                     </span>
-                    <span className="font-data-mono text-xl font-bold text-white tabular-nums">
+                    <span className="text-xl font-extrabold text-slate-900 tabular-nums">
                       {driver.level}
                     </span>
                   </div>
                   <div>
-                    <span className="font-label-caps text-[9px] text-primary-fixed-dim block">
-                      POTENCIAL MÁXIMO
+                    <span className="text-[10px] font-bold text-violet-700 block">
+                      Potencial máximo
                     </span>
                     <div className="flex items-baseline gap-2">
-                      <span className="font-data-mono text-xl font-bold text-primary-fixed-dim tabular-nums">
+                      <span className="text-xl font-extrabold text-violet-700 tabular-nums">
                         {driver.potential}
                       </span>
-                      <span className="font-data-mono text-[10px] text-amber-300 tabular-nums">
-                        {driver.potential >= 99 ? 'MÁX' : `+XP ${driver.practiceXpPct ?? 0}%`}
+                      <span className="text-[11px] font-bold text-amber-700 tabular-nums">
+                        {driver.potential >= 99 ? 'Máx' : `+XP ${driver.practiceXpPct ?? 0}%`}
                       </span>
                     </div>
                   </div>
                 </div>
 
                 {/* Estadísticas */}
-                <div className="grid grid-cols-4 gap-2.5 text-xs">
-                  <div className="p-2.5 bg-surface-container-lowest border border-outline-variant/25">
-                    <span className="text-on-surface-variant block text-[10px]">ATAQUE</span>
-                    <span className="font-data-mono text-base text-primary tabular-nums">
-                      {driver.attack}
-                    </span>
+                <div className="grid grid-cols-4 gap-2 text-xs text-center tabular-nums">
+                  <div className="p-2.5 bg-slate-50/90 border border-slate-200">
+                    <span className="text-slate-500 font-bold block text-[10px]">Ataque</span>
+                    <span className="text-base font-extrabold text-slate-900">{driver.attack}</span>
                   </div>
-                  <div className="p-2.5 bg-surface-container-lowest border border-outline-variant/25">
-                    <span className="text-on-surface-variant block text-[10px]">DEFENSA</span>
-                    <span className="font-data-mono text-base text-primary tabular-nums">
+                  <div className="p-2.5 bg-slate-50/90 border border-slate-200">
+                    <span className="text-slate-500 font-bold block text-[10px]">Defensa</span>
+                    <span className="text-base font-extrabold text-slate-900">
                       {driver.defense}
                     </span>
                   </div>
-                  <div className="p-2.5 bg-surface-container-lowest border border-outline-variant/25">
-                    <span className="text-on-surface-variant block text-[10px]">PRENSA</span>
-                    <span className="font-data-mono text-base text-primary tabular-nums">
-                      {driver.press}
-                    </span>
+                  <div className="p-2.5 bg-slate-50/90 border border-slate-200">
+                    <span className="text-slate-500 font-bold block text-[10px]">Prensa</span>
+                    <span className="text-base font-extrabold text-slate-900">{driver.press}</span>
                   </div>
-                  <div className="p-2.5 bg-surface-container-lowest border border-outline-variant/25">
-                    <span className="text-on-surface-variant block text-[10px]">RITMO</span>
-                    <span className="font-data-mono text-base text-primary-fixed-dim tabular-nums">
-                      {driver.pace}
-                    </span>
+                  <div className="p-2.5 bg-sky-50/90 border border-sky-200">
+                    <span className="text-sky-700 font-bold block text-[10px]">Ritmo</span>
+                    <span className="text-base font-extrabold text-sky-800">{driver.pace}</span>
                   </div>
                 </div>
 
                 {/* Paciencia: renovación + impacto en pista */}
                 <div className="space-y-1.5">
-                  <div className="flex justify-between font-label-caps text-[10px]">
-                    <span className="text-on-surface-variant">
-                      PACIENCIA (RENOVACIÓN Y RENDIMIENTO)
-                    </span>
+                  <div className="flex justify-between text-xs font-bold">
+                    <span className="text-slate-600">Paciencia (renovación y rendimiento)</span>
                     <span
-                      className={`font-data-mono tabular-nums ${
-                        driver.patience < 40 ? 'text-secondary' : 'text-emerald-400'
+                      className={`tabular-nums font-extrabold ${
+                        driver.patience < 40 ? 'text-rose-600' : 'text-emerald-700'
                       }`}
                     >
                       {driver.patience}%
                     </span>
                   </div>
-                  <div className="h-2 bg-white/10">
+                  <div className="h-2 bg-slate-200 overflow-hidden">
                     <div
                       className={`h-full ${
-                        driver.patience < 40 ? 'bg-secondary-container' : 'bg-emerald-400'
+                        driver.patience < 40 ? 'bg-rose-500' : 'bg-emerald-500'
                       }`}
                       style={{ width: `${driver.patience}%` }}
                     />
                   </div>
-                  <p className="text-[11px] text-on-surface-variant">
+                  <p className="text-xs text-slate-600">
                     {driver.patience < 40
                       ? 'Alerta: baja paciencia reduce su ritmo en pista y dificultará su renovación.'
                       : 'Paciencia sólida: rinde al máximo en carrera y facilita negociar renovación.'}
@@ -336,10 +328,10 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                       type="button"
                       disabled={!renewalAllowed}
                       onClick={() => setRenewTarget(driver)}
-                      className="flex-1 min-w-[170px] py-2 px-3 border border-primary-fixed-dim/40 text-primary-fixed-dim font-label-caps text-[10px] hover:bg-primary-fixed-dim/15 cursor-pointer disabled:opacity-40"
+                      className="flex-1 min-w-[170px] py-2.5 px-3 bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
-                      RENOVAR (€{renewalFeeM.toFixed(2)}M
-                      {renewalOnCredit && renewalAllowed ? ' · CRÉDITO' : ''})
+                      Renovar (€{renewalFeeM.toFixed(2)}M
+                      {renewalOnCredit && renewalAllowed ? ' · Crédito' : ''})
                     </button>
                     {confirmReleaseId === driver.id ? (
                       <div className="flex items-center gap-1.5">
@@ -349,30 +341,30 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                             releaseDriver(driver.id);
                             setConfirmReleaseId(null);
                           }}
-                          className="px-3 py-2 bg-secondary-container text-on-secondary-container font-label-caps text-[10px] cursor-pointer"
+                          className="px-3 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs cursor-pointer"
                         >
-                          CONFIRMAR {payoutM > 0 ? `(+€${payoutM.toFixed(2)}M)` : ''}
+                          Confirmar {payoutM > 0 ? `(+€${payoutM.toFixed(2)}M)` : ''}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmReleaseId(null)}
-                          className="px-2.5 py-2 border border-outline-variant/40 text-on-surface-variant font-label-caps text-[10px] cursor-pointer"
+                          className="px-2.5 py-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
                         >
-                          NO
+                          No
                         </button>
                       </div>
                     ) : (
                       <button
                         type="button"
                         onClick={() => setConfirmReleaseId(driver.id)}
-                        className="px-3.5 py-2 border border-secondary/45 text-secondary font-label-caps text-[10px] hover:bg-secondary/15 cursor-pointer"
+                        className="px-3.5 py-2.5 bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-extrabold text-xs cursor-pointer transition-colors"
                       >
-                        RESCINDIR {payoutM > 0 ? `(+€${payoutM.toFixed(2)}M)` : ''}
+                        Rescindir {payoutM > 0 ? `(+€${payoutM.toFixed(2)}M)` : ''}
                       </button>
                     )}
                   </div>
                   {renewalOnCredit && (
-                    <p className="text-[11px] text-amber-300/90">
+                    <p className="text-xs font-semibold text-amber-800">
                       {renewalAllowed
                         ? 'Saldo corto: puedes renovar a crédito (hasta -€3.50M) o rescindir para recuperar liquidez.'
                         : 'Crédito agotado (-€3.50M): rescinde un piloto para recuperar caja y mantener el equipo.'}
@@ -386,9 +378,9 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
       </section>
 
       {/* 3 Especialistas Técnicos */}
-      <section className="space-y-4">
-        <h3 className="font-label-caps text-secondary tracking-widest">
-          ESPECIALISTAS DEL MURO ({Object.values(story.staff).filter(Boolean).length}/3)
+      <section className="space-y-3.5">
+        <h3 className="text-xs font-extrabold text-slate-800 bg-white/75 inline-block px-3 py-1 border border-white/90">
+          Especialistas del muro ({Object.values(story.staff).filter(Boolean).length}/3)
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {staffSlots.map((slot) => {
@@ -396,16 +388,12 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
             return (
               <div
                 key={slot.role}
-                className="glass-panel p-5 border border-outline-variant/35 flex flex-col justify-between gap-4"
+                className="bg-white/88 backdrop-blur-md p-5 border border-white/95 shadow-[0_10px_28px_rgba(14,116,144,0.1)] flex flex-col justify-between gap-4"
               >
                 <div className="space-y-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="material-symbols-outlined text-primary-fixed-dim">
-                      {slot.icon}
-                    </span>
-                    <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                      {slot.title}
-                    </span>
+                  <div className="flex items-center gap-2 text-sky-700">
+                    <span className="material-symbols-outlined text-xl">{slot.icon}</span>
+                    <span className="text-xs font-extrabold">{slot.title}</span>
                   </div>
                   {person ? (
                     <>
@@ -415,31 +403,29 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                           role="staff"
                           teamColor={story.livery.primaryColor}
                           size={48}
-                          className="w-12 h-12 border border-outline-variant/45 shrink-0"
+                          className="w-12 h-12 border border-slate-300 shrink-0"
                         />
                         <div className="min-w-0">
-                          <h4 className="font-headline-md text-lg sm:text-xl text-primary truncate">
+                          <h4 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
                             {person.name}
                           </h4>
-                          <span className="font-data-mono text-[10px] text-on-surface-variant block truncate">
-                            {person.importance ?? 'ESPECIALISTA TITULAR'} · {person.rating} OVR
+                          <span className="text-[11px] font-semibold text-slate-600 block truncate tabular-nums">
+                            {person.importance ?? 'Especialista titular'} · {person.rating} OVR
                           </span>
                         </div>
                       </div>
                       <StarRating stars={person.stars} />
-                      <div className="p-3 bg-[#090d18] border border-outline-variant/30 text-xs text-primary">
+                      <div className="p-3 bg-sky-50/90 border border-sky-200 text-xs font-medium text-sky-950">
                         {slot.effectDetail(person)}
                       </div>
-                      <p className="font-data-mono text-xs text-on-surface-variant">
+                      <p className="text-xs font-semibold text-slate-600 tabular-nums">
                         €{person.salaryPerRaceM.toFixed(2)}M/c · {person.racesRemaining ?? 10} carr.
                       </p>
                     </>
                   ) : (
                     <>
-                      <h4 className="font-headline-md text-lg text-on-surface-variant">
-                        Puesto Vacante
-                      </h4>
-                      <p className="text-xs text-on-surface-variant leading-relaxed">{slot.desc}</p>
+                      <h4 className="text-lg font-extrabold text-slate-500">Puesto vacante</h4>
+                      <p className="text-xs text-slate-600 leading-relaxed">{slot.desc}</p>
                     </>
                   )}
                 </div>
@@ -447,9 +433,9 @@ export function RosterView({ onGoMarket }: { onGoMarket: () => void }) {
                 <button
                   type="button"
                   onClick={onGoMarket}
-                  className="w-full py-2.5 border border-outline-variant/40 hover:border-primary-fixed-dim text-primary font-label-caps text-[10px] cursor-pointer"
+                  className="w-full py-2.5 min-h-[40px] bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs cursor-pointer transition-colors"
                 >
-                  {person ? 'NEGOCIAR REEMPLAZO' : 'NEGOCIAR EN MERCADO'}
+                  {person ? 'Negociar reemplazo' : 'Negociar en mercado'}
                 </button>
               </div>
             );
@@ -504,68 +490,67 @@ export function MarketView() {
   );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div className="space-y-5 font-store text-slate-900">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 bg-white/82 backdrop-blur-md border border-white/95 shadow-[0_10px_28px_rgba(14,116,144,0.1)] p-4 sm:p-5">
         <div>
-          <span className="font-label-caps text-primary-fixed-dim">
-            MERCADO DE FICHAJES · {currentLeagueName.toUpperCase()} · DIFICULTAD{' '}
-            {story.difficulty.toUpperCase()}
+          <span className="text-xs font-bold text-rose-700">
+            Mercado de fichajes · {currentLeagueName} · Dificultad {story.difficulty}
           </span>
-          <h2 className="font-display-lg text-2xl sm:text-4xl text-primary mt-1 uppercase">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">
             Mercado y Despacho
           </h2>
-          <p className="text-xs sm:text-sm text-on-surface-variant mt-1">
+          <p className="text-xs sm:text-sm text-slate-700 mt-1 max-w-2xl">
             El mercado rota después de cada fin de semana de carrera: algunos GPs traen perfiles
             modestos y tras 1–2 citas pueden aparecer mejores fichajes.
           </p>
         </div>
 
-        <div className="flex bg-surface-container-low p-1 border border-outline-variant/35 shrink-0">
+        <div className="flex bg-white/90 p-1 border border-slate-200 shrink-0 shadow-sm">
           <button
             type="button"
             onClick={() => setMarketTab('drivers')}
-            className={`px-4 py-2 font-label-caps text-[10px] cursor-pointer ${
+            className={`px-4 py-2 min-h-[38px] font-extrabold text-xs cursor-pointer transition-colors ${
               marketTab === 'drivers'
-                ? 'bg-primary-fixed-dim/20 text-primary-fixed-dim border border-primary-fixed-dim/40'
-                : 'text-on-surface-variant hover:text-primary'
+                ? 'bg-sky-600 text-white'
+                : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
-            PILOTOS ({marketDriversPool.length})
+            Pilotos ({marketDriversPool.length})
           </button>
           <button
             type="button"
             onClick={() => setMarketTab('staff')}
-            className={`px-4 py-2 font-label-caps text-[10px] cursor-pointer ${
+            className={`px-4 py-2 min-h-[38px] font-extrabold text-xs cursor-pointer transition-colors ${
               marketTab === 'staff'
-                ? 'bg-primary-fixed-dim/20 text-primary-fixed-dim border border-primary-fixed-dim/40'
-                : 'text-on-surface-variant hover:text-primary'
+                ? 'bg-sky-600 text-white'
+                : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
-            TRABAJADORES ({marketStaffPool.length})
+            Trabajadores ({marketStaffPool.length})
           </button>
         </div>
       </div>
 
       {marketTab === 'drivers' && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
             {(
               [
-                { id: 'all', label: `TODOS (${marketDriversPool.length})` },
-                { id: 'formativo', label: 'FORMATIVO' },
-                { id: 'novato', label: 'NOVATO' },
-                { id: 'pro', label: 'PRO' },
-                { id: 'elite', label: 'ÉLITE' },
+                { id: 'all', label: `Todos (${marketDriversPool.length})` },
+                { id: 'formativo', label: 'Formativo' },
+                { id: 'novato', label: 'Novato' },
+                { id: 'pro', label: 'Pro' },
+                { id: 'elite', label: 'Élite' },
               ] as const
             ).map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setDriverTier(t.id)}
-                className={`px-4 py-2 font-label-caps text-[10px] border cursor-pointer ${
+                className={`px-4 py-2 min-h-[36px] text-xs font-extrabold border cursor-pointer transition-colors ${
                   driverTier === t.id
-                    ? 'bg-primary-fixed-dim/20 border-primary-fixed-dim text-primary-fixed-dim'
-                    : 'border-outline-variant/30 text-on-surface-variant hover:text-primary'
+                    ? 'bg-amber-400 border-amber-400 text-slate-950 shadow-sm'
+                    : 'bg-white/80 border-white/95 text-slate-700 hover:bg-white'
                 }`}
               >
                 {t.label}
@@ -574,11 +559,11 @@ export function MarketView() {
           </div>
 
           {visibleDrivers.length === 0 ? (
-            <div className="glass-panel p-6 border border-outline-variant/35 text-center space-y-2">
-              <p className="font-headline-md text-base text-primary">
+            <div className="bg-white/82 backdrop-blur-md p-6 border border-white/95 text-center space-y-2 shadow-sm">
+              <p className="font-extrabold text-base text-slate-900">
                 Sin pilotos de esta categoría disponibles este fin de semana
               </p>
-              <p className="text-xs text-on-surface-variant">
+              <p className="text-xs text-slate-600">
                 El mercado cambia tras cada fin de semana de carrera. Prueba otro filtro o vuelve
                 después del próximo Gran Premio.
               </p>
@@ -592,7 +577,7 @@ export function MarketView() {
               return (
                 <div
                   key={drv.id}
-                  className="glass-panel p-4 sm:p-5 border border-outline-variant/35 flex flex-col justify-between gap-4"
+                  className="bg-white/88 backdrop-blur-md p-4 sm:p-5 border border-white/95 shadow-[0_8px_24px_rgba(14,116,144,0.1)] flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-start justify-between gap-2.5">
@@ -604,41 +589,39 @@ export function MarketView() {
                             drv.tier === 'elite'
                               ? '#f59e0b'
                               : drv.tier === 'pro'
-                                ? '#00dce3'
+                                ? '#0284c7'
                                 : '#64748b'
                           }
                           size={48}
-                          className="w-12 h-12 border border-white/15 shrink-0"
+                          className="w-12 h-12 border border-slate-300 shrink-0"
                         />
                         <div className="min-w-0">
-                          <span className="font-label-caps text-[9px] text-primary-fixed-dim block truncate">
-                            {drv.tier.toUpperCase()} · {drv.nationality} · {drv.age} AÑOS
+                          <span className="text-[11px] font-bold text-sky-700 block truncate">
+                            {drv.tier.toUpperCase()} · {drv.nationality} · {drv.age} años
                           </span>
-                          <h3 className="font-headline-md text-base sm:text-lg text-primary mt-0.5 truncate">
+                          <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5 truncate">
                             {drv.name}
                           </h3>
                         </div>
                       </div>
-                      <div className="text-right font-data-mono text-xs shrink-0">
-                        <span className="text-white block">NVL {drv.level}</span>
-                        <span className="text-primary-fixed-dim text-[10px]">
-                          POT {drv.potential}
-                        </span>
+                      <div className="text-right text-xs font-bold shrink-0 tabular-nums">
+                        <span className="text-slate-900 block">Nvl {drv.level}</span>
+                        <span className="text-violet-700 text-[11px]">Pot {drv.potential}</span>
                       </div>
                     </div>
 
                     <StarRating stars={drv.stars} />
-                    <p className="text-xs text-on-surface-variant">{drv.specialty}</p>
+                    <p className="text-xs text-slate-600">{drv.specialty}</p>
                   </div>
 
-                  <div className="space-y-3 pt-3 border-t border-outline-variant/20">
-                    <div className="flex justify-between font-data-mono text-xs">
-                      <span className="text-on-surface-variant">
-                        Cláusula: <strong className="text-primary">€{drv.marketPriceM}M</strong>
+                  <div className="space-y-3 pt-3 border-t border-slate-200">
+                    <div className="flex justify-between text-xs tabular-nums">
+                      <span className="text-slate-600">
+                        Cláusula: <strong className="text-slate-900">€{drv.marketPriceM}M</strong>
                       </span>
-                      <span className="text-on-surface-variant">
+                      <span className="text-slate-600">
                         Base:{' '}
-                        <strong className="text-primary-fixed-dim">€{drv.salaryPerRaceM}M/c</strong>
+                        <strong className="text-emerald-700">€{drv.salaryPerRaceM}M/c</strong>
                       </span>
                     </div>
 
@@ -646,19 +629,19 @@ export function MarketView() {
                       type="button"
                       disabled={alreadyHired}
                       onClick={() => setNegotiatingTarget({ kind: 'driver', driver: drv })}
-                      className={`w-full py-2.5 font-label-caps text-[10px] transition-all ${
+                      className={`w-full py-2.5 min-h-[40px] font-extrabold text-xs transition-colors ${
                         alreadyHired
-                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/40 cursor-default'
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
                           : categoryLocked
-                            ? 'bg-surface-container-highest border border-secondary/40 text-secondary hover:bg-secondary/15 cursor-pointer'
-                            : 'bg-secondary-container text-on-secondary-container hover:brightness-110 cursor-pointer'
+                            ? 'bg-amber-100 border border-amber-300 text-amber-900 hover:bg-amber-200 cursor-pointer'
+                            : 'bg-sky-600 hover:bg-sky-500 text-white cursor-pointer'
                       }`}
                     >
                       {alreadyHired
-                        ? 'EN TU PLANTILLA'
+                        ? 'En tu plantilla'
                         : categoryLocked
-                          ? 'LLAMAR AL DESPACHO (CATEGORÍA ÉLITE)'
-                          : 'INVITAR AL DESPACHO'}
+                          ? 'Llamar al despacho (Élite)'
+                          : 'Invitar al despacho'}
                     </button>
                   </div>
                 </div>
@@ -669,24 +652,24 @@ export function MarketView() {
       )}
 
       {marketTab === 'staff' && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
             {(
               [
-                { id: 'all', label: `TODOS (${marketStaffPool.length})` },
-                { id: 'race_engineer', label: 'ING. DE CARRERA' },
-                { id: 'tech_engineer', label: 'ING. TÉCNICO' },
-                { id: 'strategist', label: 'ESTRATEGA' },
+                { id: 'all', label: `Todos (${marketStaffPool.length})` },
+                { id: 'race_engineer', label: 'Ing. de carrera' },
+                { id: 'tech_engineer', label: 'Ing. técnico' },
+                { id: 'strategist', label: 'Estratega' },
               ] as const
             ).map((f) => (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => setStaffFilter(f.id)}
-                className={`px-4 py-2 font-label-caps text-[10px] border cursor-pointer ${
+                className={`px-4 py-2 min-h-[36px] text-xs font-extrabold border cursor-pointer transition-colors ${
                   staffFilter === f.id
-                    ? 'bg-primary-fixed-dim/20 border-primary-fixed-dim text-primary-fixed-dim'
-                    : 'border-outline-variant/30 text-on-surface-variant hover:text-primary'
+                    ? 'bg-amber-400 border-amber-400 text-slate-950 shadow-sm'
+                    : 'bg-white/80 border-white/95 text-slate-700 hover:bg-white'
                 }`}
               >
                 {f.label}
@@ -695,11 +678,11 @@ export function MarketView() {
           </div>
 
           {visibleStaff.length === 0 ? (
-            <div className="glass-panel p-6 border border-outline-variant/35 text-center space-y-2">
-              <p className="font-headline-md text-base text-primary">
+            <div className="bg-white/82 backdrop-blur-md p-6 border border-white/95 text-center space-y-2 shadow-sm">
+              <p className="font-extrabold text-base text-slate-900">
                 Sin especialistas de este rol en el mercado actual
               </p>
-              <p className="text-xs text-on-surface-variant">
+              <p className="text-xs text-slate-600">
                 El mercado de trabajadores se renueva después de cada fin de semana de carrera.
               </p>
             </div>
@@ -711,51 +694,51 @@ export function MarketView() {
               return (
                 <div
                   key={st.id}
-                  className="glass-panel p-4 sm:p-5 border border-outline-variant/35 flex flex-col justify-between gap-4"
+                  className="bg-white/88 backdrop-blur-md p-4 sm:p-5 border border-white/95 shadow-[0_8px_24px_rgba(14,116,144,0.1)] flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-2.5">
                     <div className="flex items-center gap-3">
                       <PersonPortrait
                         seedKey={st.name}
                         role="staff"
-                        teamColor="#38bdf8"
+                        teamColor="#0284c7"
                         size={48}
-                        className="w-12 h-12 border border-white/15 shrink-0"
+                        className="w-12 h-12 border border-slate-300 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
-                        <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block truncate">
+                        <span className="text-[11px] font-bold text-sky-700 block truncate">
                           {st.roleLabel}
                         </span>
                         <div className="flex justify-between items-baseline gap-2">
-                          <h3 className="font-headline-md text-base sm:text-lg text-primary truncate">
+                          <h3 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
                             {st.name}
                           </h3>
-                          <span className="font-data-mono text-xs sm:text-sm text-secondary shrink-0">
+                          <span className="text-xs font-extrabold text-indigo-700 shrink-0 tabular-nums">
                             {st.rating} OVR
                           </span>
                         </div>
                       </div>
                     </div>
                     <StarRating stars={st.stars} />
-                    <p className="text-xs text-on-surface-variant leading-relaxed">{st.specialty}</p>
+                    <p className="text-xs text-slate-600 leading-relaxed">{st.specialty}</p>
                   </div>
 
-                  <div className="space-y-3 pt-3 border-t border-outline-variant/20">
-                    <div className="flex justify-between font-data-mono text-xs">
+                  <div className="space-y-3 pt-3 border-t border-slate-200">
+                    <div className="flex justify-between text-xs font-semibold text-slate-700 tabular-nums">
                       <span>Fichaje: €{st.signingFeeM}M</span>
-                      <span>Base: €{st.salaryPerRaceM}M/c</span>
+                      <span className="text-emerald-700">Base: €{st.salaryPerRaceM}M/c</span>
                     </div>
                     <button
                       type="button"
                       disabled={hiredThis}
                       onClick={() => setNegotiatingTarget({ kind: 'staff', staff: st })}
-                      className={`w-full py-2.5 font-label-caps text-[10px] ${
+                      className={`w-full py-2.5 min-h-[40px] font-extrabold text-xs transition-colors ${
                         hiredThis
-                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/40 cursor-default'
-                          : 'bg-primary-fixed-dim text-on-primary hover:brightness-110 cursor-pointer'
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
+                          : 'bg-sky-600 hover:bg-sky-500 text-white cursor-pointer'
                       }`}
                     >
-                      {hiredThis ? 'CONTRATADO' : 'NEGOCIAR EN DESPACHO'}
+                      {hiredThis ? 'Contratado' : 'Negociar en despacho'}
                     </button>
                   </div>
                 </div>
@@ -1070,10 +1053,10 @@ function OfficeNegotiationModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="glass-panel border border-primary-fixed-dim/55 max-w-2xl w-full overflow-hidden shadow-2xl my-auto">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto font-store text-slate-900">
+      <div className="bg-white/95 backdrop-blur-md border border-white max-w-2xl w-full overflow-hidden shadow-2xl my-auto">
         {/* Escena visual de Despacho Ejecutivo */}
-        <div className="bg-gradient-to-r from-[#121622] via-[#1c2333] to-[#121622] border-b border-outline-variant/40 p-5 sm:p-6">
+        <div className="bg-gradient-to-r from-sky-50 via-white to-amber-50 border-b border-slate-200 p-5 sm:p-6">
           <div className="flex justify-between items-start gap-4">
             <div className="flex items-center gap-3 sm:gap-4 min-w-0">
               <PersonPortrait
@@ -1081,20 +1064,20 @@ function OfficeNegotiationModal({
                 role={isDriverLike ? 'driver' : 'staff'}
                 teamColor={story.livery.primaryColor}
                 size={56}
-                className="w-13 h-13 sm:w-14 sm:h-14 border border-primary-fixed-dim/50 shrink-0"
+                className="w-13 h-13 sm:w-14 sm:h-14 border border-slate-300 shrink-0"
               />
               <div className="min-w-0">
-                <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block truncate">
-                  {isRenew ? 'RENOVACIÓN' : 'DESPACHO'} · OFERTA #{attempt}
+                <span className="text-[11px] font-extrabold text-sky-700 block truncate">
+                  {isRenew ? 'Renovación' : 'Despacho'} · Oferta #{attempt}
                 </span>
-                <h3 className="font-headline-md text-lg sm:text-2xl text-white truncate">
+                <h3 className="text-lg sm:text-2xl font-extrabold text-slate-900 truncate">
                   {candidateName}
                 </h3>
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-0.5">
                   <StarRating stars={candidateStars} />
-                  <span className="font-data-mono text-[11px] sm:text-xs text-on-surface-variant">
+                  <span className="text-xs font-semibold text-slate-600 tabular-nums">
                     {isDriverLike
-                      ? `${target.driver.tier.toUpperCase()} · NVL ${target.driver.level}/${target.driver.potential}`
+                      ? `${target.driver.tier.toUpperCase()} · Nvl ${target.driver.level}/${target.driver.potential}`
                       : `${target.staff.roleLabel} · ${target.staff.rating} OVR`}
                   </span>
                 </div>
@@ -1104,47 +1087,47 @@ function OfficeNegotiationModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 border border-outline-variant/40 text-on-surface-variant hover:text-white cursor-pointer"
+              className="p-1.5 bg-white border border-slate-300 text-slate-600 hover:text-slate-900 cursor-pointer"
             >
               <span className="material-symbols-outlined text-lg block">close</span>
             </button>
           </div>
 
-          <div className="mt-4 bg-[#090c14] border border-outline-variant/35 p-3.5 text-sm text-primary italic">
+          <div className="mt-4 bg-white/90 border border-slate-200 p-3.5 text-sm text-slate-800 italic">
             {officeDialogue}
           </div>
         </div>
 
-        {/* Barra de Paciencia del Candidato (sin revelar si le gusta la oferta en curso) */}
+        {/* Barra de Paciencia del Candidato */}
         <div className="p-5 sm:p-6 space-y-5">
-          <div className="bg-[#090d18] border border-outline-variant/35 p-4 space-y-2">
-            <div className="flex justify-between font-label-caps text-[10px]">
-              <span className="text-on-surface-variant">PACIENCIA DEL CANDIDATO EN MESA</span>
+          <div className="bg-slate-50 border border-slate-200 p-4 space-y-2">
+            <div className="flex justify-between text-xs font-extrabold">
+              <span className="text-slate-600">Paciencia del candidato en mesa</span>
               <span
-                className={`font-data-mono tabular-nums ${
+                className={`tabular-nums ${
                   officePatience <= 30
-                    ? 'text-red-400'
+                    ? 'text-rose-600'
                     : officePatience <= 60
-                      ? 'text-amber-300'
-                      : 'text-emerald-400'
+                      ? 'text-amber-700'
+                      : 'text-emerald-700'
                 }`}
               >
-                {officePatience}% RESTANTE
+                {officePatience}% restante
               </span>
             </div>
-            <div className="h-3 bg-white/10">
+            <div className="h-3 bg-slate-200 overflow-hidden">
               <div
                 className={`h-full transition-all duration-300 ${
                   officePatience <= 30
-                    ? 'bg-red-500'
+                    ? 'bg-rose-500'
                     : officePatience <= 60
                       ? 'bg-amber-400'
-                      : 'bg-emerald-400'
+                      : 'bg-emerald-500'
                 }`}
                 style={{ width: `${officePatience}%` }}
               />
             </div>
-            <p className="text-[11px] text-on-surface-variant">
+            <p className="text-xs text-slate-600">
               Solo conocerás su respuesta cuando presentes formalmente la oferta. Cada rechazo consume
               su paciencia.
             </p>
@@ -1152,13 +1135,13 @@ function OfficeNegotiationModal({
 
           {/* Respuesta específica SOLO tras haber lanzado una oferta */}
           {lastOfferResult && (
-            <div className="bg-[#0b101c] border border-amber-400/40 p-4 space-y-2.5">
+            <div className="bg-amber-50 border border-amber-300 p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-label-caps text-[10px] text-amber-300">
-                  RESPUESTA A TU OFERTA #{lastOfferResult.offerNumber}
+                <span className="text-xs font-extrabold text-amber-800">
+                  Respuesta a tu oferta #{lastOfferResult.offerNumber}
                 </span>
-                <span className="font-data-mono text-xs text-red-400">
-                  -{lastOfferResult.patienceDrop}% PACIENCIA
+                <span className="text-xs font-extrabold text-rose-600 tabular-nums">
+                  -{lastOfferResult.patienceDrop}% paciencia
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1167,17 +1150,17 @@ function OfficeNegotiationModal({
                     key={c.label}
                     className={`p-2.5 border text-xs ${
                       c.ok
-                        ? 'border-emerald-500/35 bg-emerald-500/5'
-                        : 'border-red-500/40 bg-red-500/5'
+                        ? 'border-emerald-300 bg-emerald-50'
+                        : 'border-rose-300 bg-rose-50'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1 font-label-caps text-[10px]">
-                      <span className="text-white">{c.label}</span>
-                      <span className={c.ok ? 'text-emerald-400' : 'text-red-400'}>
-                        {c.ok ? 'BIEN' : 'MEJORAR'}
+                    <div className="flex items-center justify-between gap-1 font-extrabold text-xs">
+                      <span className="text-slate-900">{c.label}</span>
+                      <span className={c.ok ? 'text-emerald-700' : 'text-rose-700'}>
+                        {c.ok ? 'Bien' : 'Mejorar'}
                       </span>
                     </div>
-                    <p className="text-[11px] text-on-surface-variant mt-0.5">{c.note}</p>
+                    <p className="text-xs text-slate-700 mt-0.5">{c.note}</p>
                   </div>
                 ))}
               </div>
@@ -1188,13 +1171,9 @@ function OfficeNegotiationModal({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="font-label-caps text-[10px] text-on-surface-variant">
-                      SALARIO POR CARRERA
-                    </span>
-                    <span className="font-data-mono text-primary-fixed-dim tabular-nums">
-                      €{salaryOffer.toFixed(2)}M
-                    </span>
+                  <div className="flex justify-between text-xs mb-1 font-bold">
+                    <span className="text-slate-600">Salario por carrera</span>
+                    <span className="text-sky-700 tabular-nums">€{salaryOffer.toFixed(2)}M</span>
                   </div>
                   <input
                     type="range"
@@ -1203,16 +1182,14 @@ function OfficeNegotiationModal({
                     step={0.04}
                     value={salaryOffer}
                     onChange={(e) => setSalaryOffer(Number(e.target.value))}
-                    className="w-full telemetry-range"
+                    className="w-full accent-sky-600"
                   />
                 </div>
 
                 <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="font-label-caps text-[10px] text-on-surface-variant">
-                      BONO OBJETIVO FIN DE TEMPORADA
-                    </span>
-                    <span className="font-data-mono text-emerald-400 tabular-nums">
+                  <div className="flex justify-between text-xs mb-1 font-bold">
+                    <span className="text-slate-600">Bono objetivo fin de temporada</span>
+                    <span className="text-emerald-700 tabular-nums">
                       €{seasonBonusM.toFixed(2)}M
                     </span>
                   </div>
@@ -1223,17 +1200,17 @@ function OfficeNegotiationModal({
                     step={0.2}
                     value={seasonBonusM}
                     onChange={(e) => setSeasonBonusM(Number(e.target.value))}
-                    className="w-full telemetry-range"
+                    className="w-full accent-emerald-600"
                   />
                 </div>
               </div>
 
               <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="font-label-caps text-[10px] text-on-surface-variant">
-                    {isRenew ? 'AMPLIACIÓN DE CONTRATO' : 'DURACIÓN DEL CONTRATO'}
+                <div className="flex justify-between text-xs mb-1 font-bold">
+                  <span className="text-slate-600">
+                    {isRenew ? 'Ampliación de contrato' : 'Duración del contrato'}
                   </span>
-                  <span className="font-data-mono text-white tabular-nums">
+                  <span className="text-slate-900 tabular-nums">
                     {isRenew ? `+${durationRaces} carreras` : `${durationRaces} carreras`}
                   </span>
                 </div>
@@ -1244,13 +1221,13 @@ function OfficeNegotiationModal({
                   step={2}
                   value={durationRaces}
                   onChange={(e) => setDurationRaces(Number(e.target.value))}
-                  className="w-full telemetry-range"
+                  className="w-full accent-amber-500"
                 />
               </div>
 
               <div>
-                <span className="font-label-caps text-[10px] text-on-surface-variant block mb-2">
-                  IMPORTANCIA EN EL EQUIPO
+                <span className="text-xs font-bold text-slate-600 block mb-2">
+                  Importancia en el equipo
                 </span>
                 {isDriverLike ? (
                   <div className="grid grid-cols-3 gap-2">
@@ -1261,10 +1238,10 @@ function OfficeNegotiationModal({
                         key={imp}
                         type="button"
                         onClick={() => setDriverImp(imp)}
-                        className={`py-2 px-1 font-label-caps text-[9px] border cursor-pointer ${
+                        className={`py-2 px-1 text-[10px] font-extrabold border cursor-pointer transition-colors ${
                           driverImp === imp
-                            ? 'bg-primary-fixed-dim/20 border-primary-fixed-dim text-primary-fixed-dim'
-                            : 'border-outline-variant/30 text-on-surface-variant'
+                            ? 'bg-sky-600 border-sky-600 text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
                         {imp}
@@ -1278,10 +1255,10 @@ function OfficeNegotiationModal({
                         key={imp}
                         type="button"
                         onClick={() => setStaffImp(imp)}
-                        className={`py-2 px-2 font-label-caps text-[9px] border cursor-pointer ${
+                        className={`py-2 px-2 text-[10px] font-extrabold border cursor-pointer transition-colors ${
                           staffImp === imp
-                            ? 'bg-primary-fixed-dim/20 border-primary-fixed-dim text-primary-fixed-dim'
-                            : 'border-outline-variant/30 text-on-surface-variant'
+                            ? 'bg-sky-600 border-sky-600 text-white'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
                         {imp}
@@ -1294,20 +1271,22 @@ function OfficeNegotiationModal({
               <button
                 type="button"
                 onClick={handleSubmit}
-                className="w-full py-3.5 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer"
+                className="w-full py-3.5 min-h-[44px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white font-extrabold text-xs tracking-wide cursor-pointer shadow-md"
               >
-                {isRenew ? 'PRESENTAR OFERTA DE RENOVACIÓN (€1.1M)' : 'PRESENTAR CONTRATO EN DESPACHO'}
+                {isRenew && target.kind === 'renew'
+                  ? `Presentar oferta de renovación (€${getDriverRenewalFeeM(target.driver).toFixed(2)}M)`
+                  : 'Presentar contrato en despacho'}
               </button>
             </div>
           ) : (
             <div className="text-center space-y-3 py-2">
-              <p className="font-headline-md text-lg text-secondary">NEGOCIACIÓN CERRADA</p>
+              <p className="text-lg font-extrabold text-rose-600">Negociación cerrada</p>
               <button
                 type="button"
                 onClick={onClose}
-                className="px-6 py-2.5 border border-outline-variant/40 font-label-caps text-xs cursor-pointer"
+                className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs cursor-pointer"
               >
-                SALIR DEL DESPACHO
+                Salir del despacho
               </button>
             </div>
           )}

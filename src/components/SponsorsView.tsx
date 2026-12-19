@@ -44,17 +44,21 @@ export function SponsorsView() {
     const isRace = slotType === 'race';
     return (
       <div
-        className={`glass-panel p-5 border ${
-          active ? 'border-cyan-400/55 bg-cyan-950/20' : 'border-outline-variant/40'
-        } flex flex-col justify-between gap-4`}
+        className={`backdrop-blur-md p-5 border shadow-[0_10px_28px_rgba(14,116,144,0.1)] flex flex-col justify-between gap-4 ${
+          active
+            ? isRace
+              ? 'bg-sky-50/88 border-sky-300'
+              : 'bg-emerald-50/88 border-emerald-300'
+            : 'bg-white/82 border-white/90'
+        }`}
       >
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-label-caps text-[10px] text-cyan-300">
-              {isRace ? 'PATROCINADOR POR CARRERA' : 'PATROCINADOR POR OBJETIVOS'}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className={`font-extrabold ${isRace ? 'text-sky-700' : 'text-emerald-700'}`}>
+              {isRace ? 'Patrocinador por carrera' : 'Patrocinador por objetivos'}
             </span>
             {active && (
-              <span className="font-data-mono text-xs text-on-surface-variant tabular-nums">
+              <span className="font-semibold text-slate-600 tabular-nums">
                 {active.racesRemaining}/{active.durationRaces} carreras
               </span>
             )}
@@ -65,29 +69,27 @@ export function SponsorsView() {
               <div className="flex items-center gap-3.5">
                 <SponsorLogo brandName={active.brandName} size={48} className="w-12 h-12 shrink-0" />
                 <div className="min-w-0">
-                  <h3 className="font-headline-md text-xl sm:text-2xl text-white truncate">
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 truncate">
                     {active.brandName}
                   </h3>
-                  <p className="font-data-mono text-sm sm:text-base text-emerald-400 tabular-nums">
+                  <p className="text-sm sm:text-base font-extrabold text-emerald-700 tabular-nums">
                     {isRace
                       ? `+€${active.payPerRaceM.toFixed(2)}M garantizados por GP`
                       : `+€${active.objectiveBonusM.toFixed(2)}M al lograr ${active.objectiveLabel}`}
                   </p>
                 </div>
               </div>
-              <p className="text-xs text-on-surface-variant">
+              <p className="text-xs text-slate-700">
                 Cláusula de rescisión anticipada (3x):{' '}
-                <strong className="text-secondary">
+                <strong className="text-rose-700 tabular-nums">
                   €{getSponsorBuyoutPenaltyM(active).toFixed(2)}M
                 </strong>
               </p>
             </>
           ) : (
             <>
-              <h3 className="font-headline-md text-lg text-on-surface-variant">
-                Espacio Comercial Libre
-              </h3>
-              <p className="text-xs text-on-surface-variant">
+              <h3 className="text-lg font-extrabold text-slate-700">Espacio comercial libre</h3>
+              <p className="text-sm text-slate-600">
                 {isRace
                   ? 'Elige un patrocinador fijo por cada carrera disputada.'
                   : 'Firma un patrocinador de primas altas ligadas a objetivos en pista.'}
@@ -107,9 +109,9 @@ export function SponsorsView() {
                 currentName: active.brandName,
               })
             }
-            className="w-full py-2.5 border border-red-500/50 text-red-300 font-label-caps text-[10px] hover:bg-red-500/15 cursor-pointer"
+            className="w-full py-2.5 min-h-[42px] bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs cursor-pointer transition-colors"
           >
-            ROMPER CONTRATO (PAGAR 3X: €{getSponsorBuyoutPenaltyM(active).toFixed(2)}M)
+            Romper contrato (pagar 3x: €{getSponsorBuyoutPenaltyM(active).toFixed(2)}M)
           </button>
         )}
       </div>
@@ -125,14 +127,14 @@ export function SponsorsView() {
     return (
       <div
         key={offer.id}
-        className="bg-[#0b101c] border border-outline-variant/40 p-4 flex flex-col justify-between gap-3"
+        className="bg-white/85 backdrop-blur-md border border-white/90 shadow-[0_8px_22px_rgba(15,23,42,0.08)] p-4 flex flex-col justify-between gap-3"
       >
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-label-caps text-[9px] text-primary-fixed-dim">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className={`font-bold ${isRace ? 'text-sky-700' : 'text-amber-700'}`}>
               {offer.tierLabel}
             </span>
-            <span className="font-data-mono text-[10px] text-on-surface-variant tabular-nums">
+            <span className="font-semibold text-slate-600 tabular-nums">
               {offer.durationRaces} carreras
             </span>
           </div>
@@ -140,21 +142,21 @@ export function SponsorsView() {
           <div className="flex items-center gap-3">
             <SponsorLogo brandName={offer.brandName} size={44} className="w-11 h-11 shrink-0" />
             <div className="min-w-0">
-              <h4 className="font-headline-md text-base sm:text-lg text-white truncate">
+              <h4 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
                 {offer.brandName}
               </h4>
-              <p className="font-data-mono text-xs sm:text-sm text-emerald-400 tabular-nums">
+              <p className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums">
                 {isRace
                   ? `€${offer.payPerRaceM.toFixed(2)}M / carrera`
                   : `€${offer.objectiveBonusM.toFixed(2)}M por objetivo`}
               </p>
             </div>
           </div>
-          <p className="text-xs text-on-surface-variant">{offer.objectiveLabel}</p>
+          <p className="text-xs text-slate-700">{offer.objectiveLabel}</p>
           {offer.minReputation > 0 && (
             <p
-              className={`font-data-mono text-[10px] ${
-                repLocked ? 'text-secondary' : 'text-emerald-400'
+              className={`text-xs font-bold tabular-nums ${
+                repLocked ? 'text-rose-600' : 'text-emerald-700'
               }`}
             >
               Reputación mínima: {offer.minReputation} (tienes {story.reputacion})
@@ -166,37 +168,37 @@ export function SponsorsView() {
           type="button"
           disabled={repLocked || alreadySame}
           onClick={() => handleOfferClick(offer)}
-          className={`w-full py-2.5 min-h-[42px] font-label-caps text-[10px] transition-colors ${
+          className={`w-full py-2.5 min-h-[42px] font-extrabold text-xs transition-colors whitespace-nowrap ${
             repLocked || alreadySame
-              ? 'bg-surface-container-highest text-on-surface-variant/50 border border-outline-variant/25 cursor-not-allowed'
+              ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
               : existing
-                ? 'bg-amber-500/20 border border-amber-400 text-amber-300 hover:bg-amber-500/30 cursor-pointer'
-                : 'bg-cyan-400 text-slate-950 hover:brightness-110 cursor-pointer'
+                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                : 'bg-sky-600 hover:bg-sky-500 text-white cursor-pointer'
           }`}
         >
           {alreadySame
-            ? 'ACTIVO'
+            ? 'Activo'
             : repLocked
-              ? `BLOQUEADO (REP ${offer.minReputation}+)`
+              ? `Bloqueado (Rep ${offer.minReputation}+)`
               : existing
-                ? 'SUSTITUIR (3X PENALIZACIÓN)'
-                : 'FIRMAR PATROCINIO'}
+                ? 'Sustituir (3x penalización)'
+                : 'Firmar patrocinio'}
         </button>
       </div>
     );
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div className="space-y-6 font-store text-slate-900">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 bg-white/80 backdrop-blur-md border border-white/90 shadow-[0_10px_28px_rgba(14,116,144,0.1)] p-4 sm:p-5">
         <div>
-          <span className="font-label-caps text-primary-fixed-dim">
-            GESTIÓN COMERCIAL · PUBLICIDAD Y RESULTADOS
+          <span className="text-xs font-bold text-emerald-700">
+            Gestión comercial · Publicidad y resultados
           </span>
-          <h2 className="font-display-lg text-2xl sm:text-4xl text-primary mt-1 uppercase">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">
             Patrocinadores
           </h2>
-          <p className="text-xs sm:text-sm text-on-surface-variant mt-1">
+          <p className="text-xs sm:text-sm text-slate-700 mt-1 max-w-2xl">
             A medida que suba tu Reputación y Fama llegarán marcas más lucrativas. Romper un
             contrato vigente obliga a pagar el triple (3x) de lo acordado.
           </p>
@@ -206,26 +208,26 @@ export function SponsorsView() {
           type="button"
           disabled={story.budgetM < SPONSOR_REFRESH_COST_M}
           onClick={refreshSponsorOffers}
-          className={`px-4 py-2.5 border font-label-caps text-[10px] shrink-0 transition-colors ${
+          className={`px-4 py-2.5 min-h-[42px] font-extrabold text-xs shrink-0 whitespace-nowrap transition-colors ${
             story.budgetM < SPONSOR_REFRESH_COST_M
-              ? 'border-outline-variant/30 text-on-surface-variant/50 cursor-not-allowed'
-              : 'border-primary-fixed-dim/50 text-primary-fixed-dim hover:bg-primary-fixed-dim/15 cursor-pointer'
+              ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+              : 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer shadow-sm'
           }`}
         >
-          EXPLORAR NUEVAS OFERTAS (€{SPONSOR_REFRESH_COST_M.toFixed(2)}M)
+          Explorar nuevas ofertas (€{SPONSOR_REFRESH_COST_M.toFixed(2)}M)
         </button>
       </div>
 
       {/* Confirmación de Penalización 3x */}
       {pendingAction && (
-        <div className="p-5 bg-red-950/55 border border-red-500 space-y-3">
-          <h3 className="font-headline-md text-lg text-red-200">
-            CLÁUSULA DE PENALIZACIÓN 3X POR RESCISIÓN ANTICIPADA
+        <div className="p-5 bg-rose-50/95 backdrop-blur-md border border-rose-300 shadow-lg space-y-3">
+          <h3 className="text-lg font-extrabold text-rose-800">
+            Cláusula de penalización 3x por rescisión anticipada
           </h3>
-          <p className="text-sm text-red-100">
+          <p className="text-sm text-slate-800">
             Para romper el contrato vigente con <strong>{pendingAction.currentName}</strong> debes
             abonar el triple de su oferta:{' '}
-            <strong className="font-data-mono text-white">
+            <strong className="text-rose-700 tabular-nums">
               €{pendingAction.penaltyM.toFixed(2)}M
             </strong>
             .
@@ -241,16 +243,16 @@ export function SponsorsView() {
                 }
                 setPendingAction(null);
               }}
-              className="px-5 py-2.5 bg-red-600 text-white font-label-caps text-[10px] cursor-pointer"
+              className="px-5 py-2.5 min-h-[42px] bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs cursor-pointer"
             >
-              PAGAR €{pendingAction.penaltyM.toFixed(2)}M Y CONFIRMAR
+              Pagar €{pendingAction.penaltyM.toFixed(2)}M y confirmar
             </button>
             <button
               type="button"
               onClick={() => setPendingAction(null)}
-              className="px-5 py-2.5 border border-white/30 text-white font-label-caps text-[10px] cursor-pointer"
+              className="px-5 py-2.5 min-h-[42px] bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-xs cursor-pointer"
             >
-              MANTENER CONTRATO ACTUAL
+              Mantener contrato actual
             </button>
           </div>
         </div>
@@ -265,8 +267,8 @@ export function SponsorsView() {
       {/* Ofertas aleatorias disponibles */}
       <div className="space-y-5">
         <div className="space-y-3">
-          <h3 className="font-label-caps text-cyan-300 tracking-widest">
-            OFERTAS POR CARRERA DISPONIBLES
+          <h3 className="text-sm font-extrabold text-sky-900 bg-white/70 inline-block px-3 py-1 border border-white/90">
+            Ofertas por carrera disponibles
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {raceOffers.map(renderOfferCard)}
@@ -274,8 +276,8 @@ export function SponsorsView() {
         </div>
 
         <div className="space-y-3">
-          <h3 className="font-label-caps text-tertiary-fixed-dim tracking-widest">
-            OFERTAS POR OBJETIVO DISPONIBLES
+          <h3 className="text-sm font-extrabold text-amber-900 bg-white/70 inline-block px-3 py-1 border border-white/90">
+            Ofertas por objetivo disponibles
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {objOffers.map(renderOfferCard)}

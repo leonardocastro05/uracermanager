@@ -3,6 +3,7 @@ import { ASSETS, DISCIPLINES_CONFIG, getRequiredDriverCount } from '../data/game
 import { isRosterComplete, useGame } from '../context/GameContext';
 import { StoryTab } from '../types';
 import { HQ3DView } from './HQ3DView';
+import { ImageWithFallback } from './ImageWithFallback';
 import { InboxAndSponsorsView } from './InboxAndSponsorsView';
 import { MainHeader } from './MainHeader';
 import { MoralRepMeters } from './MoralRepMeters';
@@ -18,7 +19,9 @@ interface TabletAppMeta {
   label: string;
   subtitle: string;
   icon: string;
-  accentBg: string;
+  tileBg: string;
+  iconBg: string;
+  labelColor: string;
 }
 
 const TABLET_APPS: TabletAppMeta[] = [
@@ -27,56 +30,72 @@ const TABLET_APPS: TabletAppMeta[] = [
     label: 'Cuartel General',
     subtitle: 'Campus 3D y Piezas',
     icon: 'domain',
-    accentBg: 'from-cyan-500/35 to-blue-700/40 border-cyan-400/60 text-cyan-200',
+    tileBg: 'bg-white/82 hover:bg-white/95 border-cyan-200/90 hover:border-cyan-400',
+    iconBg: 'bg-gradient-to-br from-cyan-500 to-sky-600 text-white shadow-md',
+    labelColor: 'text-sky-900',
   },
   {
     id: 'garage',
     label: 'Garaje 3D',
     subtitle: 'Diseño y Vehículo 3D',
     icon: 'directions_car',
-    accentBg: 'from-sky-500/35 to-indigo-800/45 border-sky-400/60 text-sky-200',
+    tileBg: 'bg-white/82 hover:bg-white/95 border-sky-200/90 hover:border-sky-400',
+    iconBg: 'bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md',
+    labelColor: 'text-sky-950',
   },
   {
     id: 'market',
     label: 'Mercado',
     subtitle: 'Despacho y Fichajes',
     icon: 'storefront',
-    accentBg: 'from-rose-500/35 to-red-800/40 border-rose-400/60 text-rose-200',
+    tileBg: 'bg-white/82 hover:bg-white/95 border-rose-200/90 hover:border-rose-400',
+    iconBg: 'bg-gradient-to-br from-rose-500 to-orange-500 text-white shadow-md',
+    labelColor: 'text-rose-950',
   },
   {
     id: 'roster',
     label: 'Plantilla',
     subtitle: 'Pilotos y Especialistas',
     icon: 'groups',
-    accentBg: 'from-indigo-500/35 to-slate-800/50 border-indigo-400/60 text-indigo-200',
+    tileBg: 'bg-white/82 hover:bg-white/95 border-indigo-200/90 hover:border-indigo-400',
+    iconBg: 'bg-gradient-to-br from-indigo-500 to-blue-600 text-white shadow-md',
+    labelColor: 'text-indigo-950',
   },
   {
     id: 'sponsors',
     label: 'Patrocinadores',
     subtitle: 'Acuerdos y Cláusulas 3x',
     icon: 'handshake',
-    accentBg: 'from-emerald-500/35 to-teal-800/40 border-emerald-400/60 text-emerald-200',
+    tileBg: 'bg-white/82 hover:bg-white/95 border-emerald-200/90 hover:border-emerald-400',
+    iconBg: 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md',
+    labelColor: 'text-emerald-950',
   },
   {
     id: 'inbox',
     label: 'Email',
     subtitle: 'Notificaciones y Alertas',
     icon: 'mail',
-    accentBg: 'from-amber-500/35 to-orange-800/40 border-amber-400/60 text-amber-200',
+    tileBg: 'bg-white/82 hover:bg-white/95 border-amber-200/90 hover:border-amber-400',
+    iconBg: 'bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-md',
+    labelColor: 'text-amber-950',
   },
   {
     id: 'calendar',
     label: 'Calendario',
     subtitle: 'Temporada y Clasificación',
     icon: 'calendar_month',
-    accentBg: 'from-sky-500/35 to-cyan-900/45 border-sky-400/60 text-sky-200',
+    tileBg: 'bg-white/82 hover:bg-white/95 border-sky-200/90 hover:border-sky-500',
+    iconBg: 'bg-gradient-to-br from-sky-600 to-cyan-500 text-white shadow-md',
+    labelColor: 'text-sky-950',
   },
   {
     id: 'training',
     label: 'Entrenamiento',
     subtitle: 'Simulador de Pilotos',
     icon: 'sports_esports',
-    accentBg: 'from-violet-500/35 to-purple-900/45 border-violet-400/60 text-violet-200',
+    tileBg: 'bg-white/82 hover:bg-white/95 border-violet-200/90 hover:border-violet-400',
+    iconBg: 'bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-md',
+    labelColor: 'text-violet-950',
   },
 ];
 
@@ -101,7 +120,7 @@ export function VirtualPC() {
   const draggingRef = useRef(false);
   const trackRef = useRef<HTMLDivElement>(null);
 
-  // Animación de instalación de las 7 apps al aceptar el rescate
+  // Animación de instalación de las apps al aceptar el rescate
   const [installingPct, setInstallingPct] = useState<number | null>(null);
 
   useEffect(() => {
@@ -146,26 +165,39 @@ export function VirtualPC() {
     }
   };
 
-  // PANTALLA DE BLOQUEO DE LA TABLET (Arrastrar para desbloquear)
+  // PANTALLA DE BLOQUEO DE LA TABLET (Estilo luminoso y translúcido del Modo Online)
   if (!story.tabletUnlocked) {
     return (
-      <div className="h-screen w-full overflow-hidden flex flex-col bg-[#06080f]">
-        <MainHeader />
-        <div className="flex-1 min-h-0 flex items-center justify-center p-0 sm:p-5">
-          <div className="w-full max-w-[1040px] h-full sm:max-h-[680px] rounded-none sm:rounded-[26px] border-0 sm:border-[8px] border-[#1c2333] bg-[#0a0e18] shadow-[0_30px_90px_rgba(0,0,0,0.85)] overflow-hidden relative flex flex-col justify-between">
-            {/* Fondo de pantalla de la tablet */}
+      <div className="h-screen w-full overflow-hidden flex flex-col relative bg-sky-100 text-slate-900">
+        <div className="fixed inset-0 z-0 pointer-events-none">
+          <ImageWithFallback
+            src={ASSETS.onlineCardBg}
+            alt="Circuito al amanecer"
+            className="w-full h-full object-cover brightness-110 saturate-125"
+            fallbackIcon="public"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-sky-100/40 via-white/15 to-amber-100/45" />
+        </div>
+
+        <div className="relative z-20">
+          <MainHeader />
+        </div>
+
+        <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-0 sm:p-5 font-store">
+          <div className="w-full max-w-[1040px] h-full sm:max-h-[680px] rounded-none sm:rounded-[26px] border-0 sm:border-[6px] border-white/80 bg-white/30 backdrop-blur-md shadow-[0_28px_80px_rgba(14,116,144,0.22)] overflow-hidden relative flex flex-col justify-between">
+            {/* Fondo luminoso de pantalla de la tablet */}
             <img
-              src={ASSETS.loadingBg}
+              src={ASSETS.onlineCardBg}
               alt="Fondo de pantalla Tablet"
-              className="absolute inset-0 w-full h-full object-cover opacity-55"
+              className="absolute inset-0 w-full h-full object-cover brightness-105 saturate-125"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/40 to-black/90" />
+            <div className="absolute inset-0 bg-gradient-to-b from-sky-950/35 via-sky-900/15 to-amber-950/40" />
 
             {/* Barra superior de tablet */}
-            <div className="relative z-10 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 text-[11px] sm:text-xs font-data-mono text-white/80">
+            <div className="relative z-10 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 text-[11px] sm:text-xs font-bold text-white drop-shadow">
               <span>APEX PAD OS</span>
-              <div className="w-3 h-3 rounded-full bg-slate-800 border border-slate-600 hidden sm:block" />
-              <div className="flex items-center gap-3">
+              <div className="w-3 h-3 rounded-full bg-white/40 border border-white/70 hidden sm:block" />
+              <div className="flex items-center gap-3 tabular-nums">
                 <span>5G PADDOCK</span>
                 <span>94%</span>
               </div>
@@ -174,26 +206,26 @@ export function VirtualPC() {
             {/* Reloj central + notificación urgente */}
             <div className="relative z-10 text-center px-4 sm:px-6 space-y-5 my-auto">
               <div>
-                <p className="font-data-mono text-[10px] sm:text-xs tracking-[3px] sm:tracking-[4px] text-primary-fixed-dim">
+                <p className="text-xs font-extrabold tracking-[3px] text-amber-200 drop-shadow">
                   MIÉRCOLES · TEMPORADA 2026
                 </p>
-                <h1 className="font-display-lg text-5xl sm:text-8xl text-white tracking-tight mt-1">
+                <h1 className="text-6xl sm:text-8xl font-extrabold text-white tracking-tight mt-1 drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)] tabular-nums">
                   09:42
                 </h1>
               </div>
 
-              <div className="max-w-md mx-auto bg-[#0d1424]/92 border border-amber-400/55 p-4 text-left space-y-1 shadow-2xl">
-                <div className="flex items-center justify-between text-[10px] font-label-caps text-amber-300">
+              <div className="max-w-md mx-auto bg-white/88 backdrop-blur-md border border-white/95 p-4 text-left space-y-1 shadow-[0_18px_40px_rgba(15,23,42,0.22)]">
+                <div className="flex items-center justify-between text-[11px] font-extrabold text-amber-700">
                   <span className="flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-sm">mail</span>
-                    EMAIL · PRIORIDAD CRÍTICA
+                    <span className="material-symbols-outlined text-base">mail</span>
+                    Email · Prioridad crítica
                   </span>
-                  <span>AHORA</span>
+                  <span className="text-slate-500">Ahora</span>
                 </div>
-                <p className="font-body-bold text-sm text-white">
+                <p className="font-extrabold text-sm text-slate-900">
                   Junta Liquidadora · {story.teamName}
                 </p>
-                <p className="text-xs text-on-surface-variant">
+                <p className="text-xs text-slate-700">
                   Tienes una oferta urgente para quedarte con la escudería en bancarrota...
                 </p>
               </div>
@@ -217,9 +249,9 @@ export function VirtualPC() {
                     if (dragPct < 84) setDragPct(0);
                   }
                 }}
-                className="max-w-md mx-auto h-14 rounded-full bg-white/10 border border-white/25 relative flex items-center justify-center select-none touch-none px-1.5"
+                className="max-w-md mx-auto h-14 rounded-full bg-white/75 backdrop-blur-md border border-white/95 relative flex items-center justify-center select-none touch-none px-1.5 shadow-[0_10px_30px_rgba(15,23,42,0.2)]"
               >
-                <span className="font-label-caps text-[11px] tracking-[3px] text-white/80 pointer-events-none">
+                <span className="text-xs font-extrabold tracking-[2px] text-slate-800 pointer-events-none">
                   ARRASTRA PARA DESBLOQUEAR →
                 </span>
                 <div
@@ -239,7 +271,7 @@ export function VirtualPC() {
                   style={{
                     left: `calc(${dragPct}% * 0.84 + 6px)`,
                   }}
-                  className="absolute w-11 h-11 rounded-full bg-primary-fixed-dim text-on-primary flex items-center justify-center shadow-[0_0_20px_rgba(0,247,255,0.6)] cursor-grab active:cursor-grabbing"
+                  className="absolute w-11 h-11 rounded-full bg-gradient-to-br from-sky-500 to-amber-400 text-white flex items-center justify-center shadow-[0_6px_18px_rgba(2,132,199,0.45)] cursor-grab active:cursor-grabbing"
                 >
                   <span className="material-symbols-outlined text-xl">chevron_right</span>
                 </div>
@@ -254,101 +286,118 @@ export function VirtualPC() {
   const isFullscreenTrack = storyTab === 'calendar' && trackFullscreen;
 
   return (
-    <div className="h-screen w-full overflow-hidden flex flex-col bg-[#06080f]">
-      {!isFullscreenTrack && <MainHeader />}
+    <div className="h-screen w-full overflow-hidden flex flex-col relative bg-sky-100 text-slate-900">
+      {/* Fondo luminoso idéntico al Modo Online */}
+      {!isFullscreenTrack && (
+        <div className="fixed inset-0 z-0 pointer-events-none">
+          <ImageWithFallback
+            src={ASSETS.onlineCardBg}
+            alt="Parrilla y circuito del Modo Historia"
+            className="w-full h-full object-cover brightness-110 saturate-125"
+            fallbackIcon="public"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-sky-100/40 via-white/15 to-amber-100/45" />
+        </div>
+      )}
 
-      {/* Marco físico de Tablet OS ajustado 100% al alto de pantalla (desaparece al salir a pista) */}
+      {!isFullscreenTrack && (
+        <div className="relative z-20">
+          <MainHeader />
+        </div>
+      )}
+
+      {/* Marco translúcido de Tablet OS ajustado al alto de pantalla (desaparece al salir a pista) */}
       <div
         className={
           isFullscreenTrack
             ? 'fixed inset-0 z-40 flex flex-col bg-[#06080f]'
-            : 'flex-1 min-h-0 w-full max-w-[1480px] mx-auto px-0 sm:px-4 py-0 sm:py-2 flex flex-col'
+            : 'relative z-10 flex-1 min-h-0 w-full max-w-[1480px] mx-auto px-0 sm:px-4 py-0 sm:py-2.5 flex flex-col font-store'
         }
       >
         <div
           className={
             isFullscreenTrack
               ? 'flex-1 min-h-0 bg-[#06080f] overflow-hidden flex flex-col relative'
-              : 'flex-1 min-h-0 rounded-none sm:rounded-[22px] border-0 sm:border-[6px] border-[#1c2333] bg-[#0a0f1a] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col relative'
+              : 'flex-1 min-h-0 rounded-none sm:rounded-[20px] border-0 sm:border border-white/85 bg-white/30 backdrop-blur-sm shadow-[0_20px_60px_rgba(14,116,144,0.18)] overflow-hidden flex flex-col relative'
           }
         >
-          {/* Barra superior de estado del OS de la Tablet */}
+          {/* Barra superior de estado del OS (translúcida estilo Online) */}
           {!isFullscreenTrack && (
-          <div className="shrink-0 bg-[#0e1422] border-b border-outline-variant/35 px-2.5 sm:px-5 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 sm:gap-4 min-w-0">
-              <div className="min-w-0">
-                <span className="font-label-caps text-[8px] sm:text-[9px] text-primary-fixed-dim block truncate">
-                  {leagueName.toUpperCase()}
-                </span>
-                <span className="font-headline-md text-xs sm:text-base text-white truncate block">
-                  {story.teamName}
-                </span>
+            <div className="shrink-0 bg-white/85 backdrop-blur-md border-b border-white/95 shadow-sm px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-4 min-w-0">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-extrabold text-sky-700 block truncate">
+                    {leagueName}
+                  </span>
+                  <span className="text-sm sm:text-base font-extrabold text-slate-900 truncate block leading-tight">
+                    {story.teamName}
+                  </span>
+                </div>
+
+                {story.bankruptcyOfferAccepted && (
+                  <>
+                    <MoralRepMeters
+                      compact
+                      moral={story.moral}
+                      reputacion={story.reputacion}
+                      fama={story.fama}
+                      showFama={story.difficulty === 'estresante'}
+                    />
+
+                    <div className="px-2.5 py-1 bg-white/90 border border-emerald-200 shadow-sm">
+                      <span className="text-[9px] font-bold text-emerald-700 block leading-tight uppercase">
+                        Saldo
+                      </span>
+                      <span
+                        className={`text-xs sm:text-sm font-extrabold tabular-nums leading-tight ${
+                          story.budgetM < 2 ? 'text-rose-600' : 'text-slate-900'
+                        }`}
+                      >
+                        €{story.budgetM.toFixed(2)}M
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
 
-              {story.bankruptcyOfferAccepted && (
-                <>
-                  <MoralRepMeters
-                    compact
-                    moral={story.moral}
-                    reputacion={story.reputacion}
-                    fama={story.fama}
-                    showFama={story.difficulty === 'estresante'}
-                  />
-
-                  <div className="px-2 py-0.5 bg-[#090d18] border border-outline-variant/35">
-                    <span className="font-label-caps text-[8px] text-on-surface-variant block leading-tight">
-                      SALDO
-                    </span>
-                    <span
-                      className={`font-data-mono text-xs sm:text-sm font-bold tabular-nums leading-tight ${
-                        story.budgetM < 2 ? 'text-secondary' : 'text-emerald-400'
-                      }`}
-                    >
-                      €{story.budgetM.toFixed(2)}M
-                    </span>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 ml-auto">
-              {story.bankruptcyOfferAccepted && (
+              <div className="flex items-center gap-1.5 ml-auto">
+                {story.bankruptcyOfferAccepted && (
+                  <button
+                    type="button"
+                    onClick={() => setStoryTab(storyTab === 'garage' ? 'home' : 'garage')}
+                    className={`px-3 py-1.5 min-h-[36px] text-xs font-extrabold cursor-pointer whitespace-nowrap transition-colors ${
+                      storyTab === 'garage'
+                        ? 'bg-sky-600 text-white shadow-sm'
+                        : 'bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800'
+                    }`}
+                  >
+                    Diseño 3D
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setStoryTab(storyTab === 'garage' ? 'home' : 'garage')}
-                  className={`px-2.5 sm:px-3 py-1.5 min-h-[34px] border font-label-caps text-[9px] sm:text-[10px] cursor-pointer whitespace-nowrap transition-colors ${
-                    storyTab === 'garage'
-                      ? 'border-primary-fixed-dim bg-primary-fixed-dim text-on-primary'
-                      : 'border-primary-fixed-dim/40 text-primary-fixed-dim hover:bg-primary-fixed-dim/10'
-                  }`}
+                  onClick={saveAndExitStory}
+                  className="px-3 py-1.5 min-h-[36px] bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
                 >
-                  DISEÑO 3D
+                  Salir
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={saveAndExitStory}
-                className="px-2.5 sm:px-3 py-1.5 min-h-[34px] bg-primary-fixed-dim/15 border border-primary-fixed-dim/50 text-primary-fixed-dim font-label-caps text-[9px] sm:text-[10px] hover:bg-primary-fixed-dim hover:text-on-primary transition-colors cursor-pointer whitespace-nowrap"
-              >
-                SALIR
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="px-2.5 sm:px-3 py-1.5 min-h-[34px] border border-secondary/50 text-secondary font-label-caps text-[9px] sm:text-[10px] hover:bg-secondary/15 cursor-pointer whitespace-nowrap"
-              >
-                REINICIAR
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="px-3 py-1.5 min-h-[36px] bg-white/85 hover:bg-rose-50 border border-rose-300 text-rose-700 text-xs font-extrabold cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  Reiniciar
+                </button>
+              </div>
             </div>
-          </div>
           )}
 
           {/* Aviso de Bancarrota */}
           {!isFullscreenTrack && story.bankrupt && (
-            <div className="p-4 sm:p-6 bg-red-950/80 border-b border-red-500 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="p-4 sm:p-5 bg-rose-50/95 backdrop-blur-md border-b border-rose-300 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div>
-                <h3 className="font-display-lg text-xl text-red-200">ESCUDERÍA EN BANCARROTA</h3>
-                <p className="text-xs sm:text-sm text-red-100 mt-0.5">
+                <h3 className="text-xl font-extrabold text-rose-800">Escudería en bancarrota</h3>
+                <p className="text-xs sm:text-sm text-rose-900/85 mt-0.5">
                   La liquidez, moral o reputación han caído al umbral crítico. Elimina la partida
                   para empezar de nuevo.
                 </p>
@@ -356,14 +405,14 @@ export function VirtualPC() {
               <button
                 type="button"
                 onClick={deleteStoryAndRestart}
-                className="px-5 py-2.5 bg-red-600 text-white font-label-caps text-xs cursor-pointer shrink-0"
+                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs cursor-pointer shrink-0 whitespace-nowrap"
               >
-                ELIMINAR Y REINTENTAR
+                Eliminar y reintentar
               </button>
             </div>
           )}
 
-          {/* Área de Pantalla Principal de la Tablet */}
+          {/* Área de Pantalla Principal */}
           <div
             className={`flex-1 min-h-0 relative custom-scrollbar ${
               storyTab === 'hq' || storyTab === 'garage'
@@ -371,22 +420,18 @@ export function VirtualPC() {
                 : 'overflow-y-auto'
             }`}
           >
-            {/* ESCRITORIO DE LA TABLET CON FONDO DE PANTALLA Y APPS */}
+            {/* ESCRITORIO LUMINOSO Y TRANSLÚCIDO CON APPS */}
             {storyTab === 'home' && (
-              <div className="min-h-full relative p-4 sm:p-6 flex flex-col justify-between gap-4">
-                <img
-                  src={ASSETS.loadingBg}
-                  alt="Wallpaper Tablet"
-                  className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
-                />
-                <div className="absolute inset-0 bg-gradient-to-b from-[#080c16]/80 via-[#080c16]/75 to-[#080c16]/95 pointer-events-none" />
-
-                <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-h-full relative p-4 sm:p-7 flex flex-col justify-between gap-5">
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 bg-white/80 backdrop-blur-md border border-white/90 shadow-[0_10px_28px_rgba(14,116,144,0.12)] px-5 py-4">
                   <div>
-                    <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                      APEX PAD OS · {story.bankruptcyOfferAccepted ? 'TODAS LAS APPS INSTALADAS' : 'MODO RECEPCIÓN INICIAL'}
+                    <span className="text-[11px] font-extrabold text-sky-700">
+                      Apex Pad OS ·{' '}
+                      {story.bankruptcyOfferAccepted
+                        ? 'Todas las apps instaladas'
+                        : 'Modo recepción inicial'}
                     </span>
-                    <h1 className="font-display-lg text-2xl sm:text-3xl text-white mt-0.5">
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">
                       {story.bankruptcyOfferAccepted
                         ? `Panel de Control · ${story.teamName}`
                         : 'Tienes 1 correo urgente pendiente'}
@@ -394,10 +439,20 @@ export function VirtualPC() {
                   </div>
 
                   {story.bankruptcyOfferAccepted && (
-                    <div className="bg-[#0c1220]/90 border border-outline-variant/40 px-4 py-2 font-data-mono text-xs text-primary">
-                      NVL CUENTA: <strong className="text-primary-fixed-dim">{account.level}</strong>{' '}
-                      · TEMPORADAS COMPLETAS:{' '}
-                      <strong className="text-amber-300">{story.seasonsCompleted}</strong>
+                    <div className="flex items-center gap-4 text-xs font-semibold text-slate-700 tabular-nums">
+                      <span>
+                        Nivel cuenta{' '}
+                        <strong className="text-sky-700 font-extrabold">{account.level}</strong>
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300">
+                        ·
+                      </span>
+                      <span>
+                        Temporadas completas{' '}
+                        <strong className="text-amber-700 font-extrabold">
+                          {story.seasonsCompleted}
+                        </strong>
+                      </span>
                     </div>
                   )}
                 </div>
@@ -405,8 +460,7 @@ export function VirtualPC() {
                 {/* Cuadrícula de Iconos de Apps de la Tablet */}
                 <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 max-w-5xl mx-auto w-full">
                   {TABLET_APPS.map((app) => {
-                    const installed =
-                      story.bankruptcyOfferAccepted || app.id === 'inbox';
+                    const installed = story.bankruptcyOfferAccepted || app.id === 'inbox';
                     const isCalLocked = app.id === 'calendar' && !rosterDone;
                     const badgeCount = app.id === 'inbox' ? unreadCount : 0;
 
@@ -416,30 +470,34 @@ export function VirtualPC() {
                         type="button"
                         disabled={!installed}
                         onClick={() => installed && setStoryTab(app.id)}
-                        className={`group p-4 text-left border transition-all relative flex flex-col justify-between min-h-[112px] ${
+                        className={`group p-4 sm:p-5 text-left border backdrop-blur-md transition-all relative flex flex-col justify-between min-h-[124px] shadow-[0_10px_28px_rgba(14,116,144,0.12)] ${
                           installed
-                            ? `bg-gradient-to-br ${app.accentBg} hover:-translate-y-0.5 hover:shadow-[0_12px_30px_rgba(0,0,0,0.5)] cursor-pointer`
-                            : 'bg-white/[0.02] border-dashed border-white/15 opacity-45 cursor-not-allowed'
+                            ? `${app.tileBg} hover:-translate-y-0.5 hover:shadow-[0_16px_36px_rgba(14,116,144,0.2)] cursor-pointer`
+                            : 'bg-white/45 border-dashed border-white/70 opacity-60 cursor-not-allowed'
                         }`}
                       >
                         <div className="flex items-start justify-between">
-                          <div className="w-10 h-10 rounded-xl bg-black/45 border border-white/15 flex items-center justify-center">
+                          <div
+                            className={`w-11 h-11 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${
+                              installed ? app.iconBg : 'bg-slate-200 text-slate-500'
+                            }`}
+                          >
                             <span className="material-symbols-outlined text-2xl">
                               {!installed ? 'downloading' : isCalLocked ? 'lock' : app.icon}
                             </span>
                           </div>
                           {badgeCount > 0 && (
-                            <span className="w-6 h-6 rounded-full bg-red-600 text-white font-data-mono text-xs font-bold flex items-center justify-center shadow">
+                            <span className="w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-extrabold flex items-center justify-center shadow tabular-nums">
                               {badgeCount}
                             </span>
                           )}
                         </div>
 
                         <div className="mt-4">
-                          <h3 className="font-headline-md text-base sm:text-lg text-white">
+                          <h3 className={`text-base sm:text-lg font-extrabold ${app.labelColor}`}>
                             {app.label}
                           </h3>
-                          <p className="text-[11px] text-white/75 mt-0.5">
+                          <p className="text-xs text-slate-600 mt-0.5 font-medium">
                             {!installed
                               ? 'Se instala al aceptar oferta'
                               : isCalLocked
@@ -453,17 +511,17 @@ export function VirtualPC() {
                 </div>
 
                 {!story.bankruptcyOfferAccepted && (
-                  <div className="relative z-10 max-w-2xl mx-auto w-full bg-amber-950/75 border border-amber-400/60 p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <p className="text-xs sm:text-sm text-amber-100">
+                  <div className="relative z-10 max-w-2xl mx-auto w-full bg-amber-50/92 backdrop-blur-md border border-amber-300 shadow-lg p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <p className="text-xs sm:text-sm text-amber-950 font-medium">
                       Abre la app <strong>Email</strong> para leer la propuesta de adquisición del
                       equipo en bancarrota e instalar el resto de aplicaciones en tu tablet.
                     </p>
                     <button
                       type="button"
                       onClick={() => setStoryTab('inbox')}
-                      className="px-5 py-2.5 bg-amber-400 text-slate-950 font-label-caps text-[10px] shrink-0 cursor-pointer"
+                      className="px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs shrink-0 cursor-pointer whitespace-nowrap shadow-sm"
                     >
-                      ABRIR EMAIL →
+                      Abrir Email →
                     </button>
                   </div>
                 )}
@@ -489,9 +547,7 @@ export function VirtualPC() {
                 {storyTab === 'market' && <MarketView />}
                 {storyTab === 'sponsors' && <SponsorsView />}
                 {storyTab === 'inbox' && (
-                  <InboxAndSponsorsView
-                    onOfferAcceptedInstall={() => setInstallingPct(8)}
-                  />
+                  <InboxAndSponsorsView onOfferAcceptedInstall={() => setInstallingPct(8)} />
                 )}
                 {storyTab === 'training' && <TrainingAppView />}
                 {storyTab === 'calendar' && (
@@ -504,79 +560,79 @@ export function VirtualPC() {
             )}
           </div>
 
-          {/* Dock inferior de navegación rápida de la Tablet */}
+          {/* Dock inferior translúcido de navegación rápida */}
           {!isFullscreenTrack && (
-          <nav className="shrink-0 bg-[#0d1320] border-t border-outline-variant/35 px-2 sm:px-5 py-1 flex items-center justify-between gap-1.5 overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setStoryTab('home')}
-              className={`px-3 py-2 min-h-[42px] font-label-caps text-[10px] flex items-center gap-1.5 border shrink-0 cursor-pointer ${
-                storyTab === 'home'
-                  ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
-                  : 'border-outline-variant/35 text-on-surface hover:text-white'
-              }`}
-            >
-              <span className="material-symbols-outlined text-base">apps</span>
-              <span className="hidden sm:inline">ESCRITORIO</span>
-            </button>
+            <nav className="shrink-0 bg-white/85 backdrop-blur-md border-t border-white/95 shadow-[0_-6px_24px_rgba(14,116,144,0.1)] px-2 sm:px-5 py-1.5 flex items-center justify-between gap-1.5 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setStoryTab('home')}
+                className={`px-3.5 py-2 min-h-[42px] text-xs font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap transition-all ${
+                  storyTab === 'home'
+                    ? 'bg-sky-600 text-white shadow-sm'
+                    : 'bg-white/75 hover:bg-white border border-slate-200/80 text-slate-800'
+                }`}
+              >
+                <span className="material-symbols-outlined text-base">apps</span>
+                <span className="hidden sm:inline">Escritorio</span>
+              </button>
 
-            <div className="flex items-center gap-1">
-              {TABLET_APPS.map((app) => {
-                const enabled = story.bankruptcyOfferAccepted || app.id === 'inbox';
-                const active = storyTab === app.id;
-                return (
-                  <button
-                    key={app.id}
-                    type="button"
-                    disabled={!enabled}
-                    onClick={() => enabled && setStoryTab(app.id)}
-                    className={`px-2.5 sm:px-3 py-2 min-h-[42px] font-label-caps text-[10px] flex items-center gap-1.5 border shrink-0 transition-colors ${
-                      !enabled
-                        ? 'opacity-30 border-transparent cursor-not-allowed'
-                        : active
-                          ? 'border-primary-fixed-dim bg-primary-fixed-dim/15 text-primary-fixed-dim cursor-pointer'
-                          : 'border-transparent text-on-surface-variant hover:text-white cursor-pointer'
-                    }`}
-                    title={app.label}
-                  >
-                    <span className="material-symbols-outlined text-base">{app.icon}</span>
-                    <span className="hidden lg:inline">{app.label}</span>
-                    {app.id === 'inbox' && unreadCount > 0 && (
-                      <span className="w-4 h-4 rounded-full bg-red-600 text-white font-data-mono text-[9px] flex items-center justify-center">
-                        {unreadCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
+              <div className="flex items-center gap-1">
+                {TABLET_APPS.map((app) => {
+                  const enabled = story.bankruptcyOfferAccepted || app.id === 'inbox';
+                  const active = storyTab === app.id;
+                  return (
+                    <button
+                      key={app.id}
+                      type="button"
+                      disabled={!enabled}
+                      onClick={() => enabled && setStoryTab(app.id)}
+                      className={`px-2.5 sm:px-3 py-2 min-h-[42px] text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all ${
+                        !enabled
+                          ? 'opacity-35 text-slate-400 cursor-not-allowed'
+                          : active
+                            ? 'bg-sky-600 text-white shadow-sm cursor-pointer'
+                            : 'text-slate-700 hover:bg-white hover:text-slate-950 cursor-pointer'
+                      }`}
+                      title={app.label}
+                    >
+                      <span className="material-symbols-outlined text-base">{app.icon}</span>
+                      <span className="hidden lg:inline">{app.label}</span>
+                      {app.id === 'inbox' && unreadCount > 0 && (
+                        <span className="w-4 h-4 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                          {unreadCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
           )}
 
           {/* Overlay de Instalación de Apps tras aceptar el equipo en bancarrota */}
           {installingPct !== null && (
-            <div className="absolute inset-0 z-50 bg-[#060911]/95 flex items-center justify-center p-6">
-              <div className="max-w-lg w-full border border-primary-fixed-dim/55 bg-[#0c1220] p-6 sm:p-8 space-y-5 text-center shadow-2xl">
-                <span className="material-symbols-outlined text-5xl text-primary-fixed-dim">
-                  system_update
-                </span>
+            <div className="absolute inset-0 z-50 bg-sky-950/35 backdrop-blur-md flex items-center justify-center p-6">
+              <div className="max-w-lg w-full border border-white/95 bg-white/92 backdrop-blur-md p-6 sm:p-8 space-y-5 text-center shadow-2xl">
+                <div className="w-16 h-16 mx-auto bg-gradient-to-br from-sky-500 to-cyan-500 text-white flex items-center justify-center shadow-lg">
+                  <span className="material-symbols-outlined text-4xl">system_update</span>
+                </div>
                 <div>
-                  <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                    ADQUISICIÓN FIRMADA · APEX PAD OS
+                  <span className="text-xs font-extrabold text-sky-700">
+                    Adquisición firmada · Apex Pad OS
                   </span>
-                  <h2 className="font-display-lg text-2xl text-white mt-1">
-                    INSTALANDO APLICACIONES...
+                  <h2 className="text-2xl font-extrabold text-slate-900 mt-1">
+                    Instalando aplicaciones...
                   </h2>
                 </div>
 
                 <div className="space-y-2">
-                  <div className="h-3 bg-white/10 overflow-hidden">
+                  <div className="h-3 bg-slate-200 overflow-hidden">
                     <div
-                      className="h-full bg-primary-fixed-dim transition-all duration-200"
+                      className="h-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all duration-200"
                       style={{ width: `${installingPct}%` }}
                     />
                   </div>
-                  <p className="font-data-mono text-xs text-primary-fixed-dim tabular-nums">
+                  <p className="text-xs font-semibold text-slate-700 tabular-nums">
                     {installingPct}% · Cuartel General 3D, Mercado, Plantilla, Patrocinadores,
                     Calendario y Entrenamiento
                   </p>
@@ -600,32 +656,32 @@ export function VirtualPC() {
 
       {/* Tutorial inicial tras instalar las apps */}
       {story.bankruptcyOfferAccepted && !story.tutorialDismissed && (
-        <div className="fixed inset-0 z-50 bg-surface-container-lowest/95 flex items-center justify-center p-4">
-          <div className="glass-panel border border-primary-fixed-dim/50 max-w-2xl w-full p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto custom-scrollbar">
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 font-store">
+          <div className="bg-white/95 backdrop-blur-md border border-white max-w-2xl w-full p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto custom-scrollbar shadow-2xl text-slate-900">
             <div>
-              <span className="font-label-caps text-[10px] text-primary-fixed-dim">
-                GUÍA INICIAL DEL MÁNAGER · TABLET OS
+              <span className="text-xs font-extrabold text-sky-700">
+                Guía inicial del mánager · Tablet OS
               </span>
-              <h2 className="font-display-lg text-2xl sm:text-3xl text-primary mt-1">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">
                 Bienvenido a tu Tablet de Escudería
               </h2>
             </div>
 
-            <div className="space-y-3 text-sm text-on-surface-variant leading-relaxed">
+            <div className="space-y-3 text-sm text-slate-700 leading-relaxed">
               <p>
-                <strong className="text-primary">Cuartel General 3D:</strong> Cámara satélite
+                <strong className="text-slate-900">Cuartel General 3D:</strong> Cámara satélite
                 interactiva con Motor, Tecnología (Batería y DRS por separado), Alerones (Delantero
                 y Trasero por separado), Zona de Fiabilidad (vida y sustitución de piezas) y
                 Neumáticos (se abre tras completar 1 temporada y ser Nivel 10 de cuenta).
               </p>
               <p>
-                <strong className="text-primary">Plantilla y Mercado:</strong> Contrata{' '}
+                <strong className="text-slate-900">Plantilla y Mercado:</strong> Contrata{' '}
                 {getRequiredDriverCount(story.discipline)} Pilotos y 3 Especialistas en el Despacho
                 negociando salario, importancia, bono de objetivos y duración. Al empezar en la
                 división base, las estrellas Élite rechazarán bajar.
               </p>
               <p>
-                <strong className="text-primary">Patrocinadores y Email:</strong> Firma patrocinio
+                <strong className="text-slate-900">Patrocinadores y Email:</strong> Firma patrocinio
                 por carrera y por objetivo. Romper un contrato antes de tiempo cuesta el{' '}
                 <strong>triple (3x)</strong>. Revisa Email para alertas de piezas, contratos y
                 ofertas.
@@ -636,9 +692,9 @@ export function VirtualPC() {
               <button
                 type="button"
                 onClick={dismissTutorial}
-                className="px-8 py-3 bg-red-600 hover:bg-red-500 text-white font-headline-md text-xs tracking-widest cursor-pointer"
+                className="px-8 py-3 min-h-[44px] bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs tracking-wide cursor-pointer shadow-sm"
               >
-                CERRAR
+                Cerrar y empezar
               </button>
             </div>
           </div>
@@ -647,12 +703,12 @@ export function VirtualPC() {
 
       {/* Confirmación de Reiniciar */}
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 bg-surface-container-lowest/95 flex items-center justify-center p-4">
-          <div className="glass-panel border border-secondary/60 max-w-md w-full p-6 space-y-5">
-            <h3 className="font-headline-md text-xl text-secondary">
-              ¿ELIMINAR PROGRESO DE LA HISTORIA?
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4 font-store">
+          <div className="bg-white/95 backdrop-blur-md border border-rose-200 max-w-md w-full p-6 space-y-5 shadow-2xl text-slate-900">
+            <h3 className="text-xl font-extrabold text-rose-700">
+              ¿Eliminar progreso de la historia?
             </h3>
-            <p className="text-sm text-on-surface-variant">
+            <p className="text-sm text-slate-700">
               Se borrará la campaña actual y regresarás al selector de disciplina. Tu Nivel y XP de
               cuenta se conservan.
             </p>
@@ -660,9 +716,9 @@ export function VirtualPC() {
               <button
                 type="button"
                 onClick={() => setConfirmDelete(false)}
-                className="px-4 py-2 border border-outline-variant/40 font-label-caps text-[10px] cursor-pointer"
+                className="px-4 py-2 min-h-[40px] bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs cursor-pointer"
               >
-                CANCELAR
+                Cancelar
               </button>
               <button
                 type="button"
@@ -670,9 +726,9 @@ export function VirtualPC() {
                   setConfirmDelete(false);
                   deleteStoryAndRestart();
                 }}
-                className="px-5 py-2 bg-red-600 text-white font-label-caps text-[10px] cursor-pointer"
+                className="px-5 py-2 min-h-[40px] bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs cursor-pointer"
               >
-                SÍ, ELIMINAR
+                Sí, eliminar
               </button>
             </div>
           </div>

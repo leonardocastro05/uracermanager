@@ -436,21 +436,21 @@ export function HQ3DView() {
     return (
       <div
         key={mod.id}
-        className="bg-[#0b101c] border border-outline-variant/40 p-3.5 flex flex-col justify-between gap-3"
+        className="bg-white/90 border border-slate-200 shadow-sm p-3.5 flex flex-col justify-between gap-3"
       >
         <div className="space-y-2">
           <div className="flex items-start justify-between gap-2">
-            <h4 className="font-headline-md text-sm sm:text-base text-white leading-tight">
+            <h4 className="text-sm sm:text-base font-extrabold text-slate-900 leading-tight">
               {mod.name}
             </h4>
-            <span className="font-data-mono text-[11px] text-primary-fixed-dim whitespace-nowrap tabular-nums">
-              {unlocked ? `NVL ${mod.level}/${mod.maxLevel}` : 'BLOQ.'}
+            <span className="text-xs font-extrabold text-sky-700 whitespace-nowrap tabular-nums">
+              {unlocked ? `Nvl ${mod.level}/${mod.maxLevel}` : 'Bloq.'}
             </span>
           </div>
 
-          <p className="text-xs text-on-surface-variant leading-snug">{mod.description}</p>
+          <p className="text-xs text-slate-600 leading-snug">{mod.description}</p>
 
-          <div className="p-2 bg-white/[0.03] border border-outline-variant/25 text-[11px] text-primary leading-snug">
+          <div className="p-2 bg-sky-50/90 border border-sky-200 text-xs font-semibold text-sky-900 leading-snug">
             {mod.bonusText}
           </div>
 
@@ -459,7 +459,7 @@ export function HQ3DView() {
               <div
                 key={i}
                 className={`h-1.5 flex-1 ${
-                  i < mod.level ? 'bg-primary-fixed-dim' : 'bg-white/10'
+                  i < mod.level ? 'bg-sky-600' : 'bg-slate-200'
                 }`}
               />
             ))}
@@ -471,13 +471,13 @@ export function HQ3DView() {
             type="button"
             disabled={atMax}
             onClick={() => upgradeHQModule(mod.id)}
-            className="w-full py-2.5 min-h-[42px] bg-secondary-container text-on-secondary-container font-headline-md text-[11px] tracking-wider hover:brightness-110 cursor-pointer disabled:opacity-45"
+            className="w-full py-2.5 min-h-[42px] bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs tracking-wide cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
           >
-            {atMax ? 'NIVEL MÁXIMO' : `MEJORAR (€${mod.upgradeCostM.toFixed(2)}M)`}
+            {atMax ? 'Nivel máximo' : `Mejorar (€${mod.upgradeCostM.toFixed(2)}M)`}
           </button>
         ) : (
-          <div className="p-2.5 bg-red-950/35 border border-red-500/40 text-[11px] font-data-mono text-red-300 space-y-0.5">
-            <p>REQUISITOS:</p>
+          <div className="p-2.5 bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 space-y-0.5">
+            <p className="font-extrabold">Requisitos:</p>
             <p>
               · 1 temporada: {story.seasonsCompleted}/1 {story.seasonsCompleted >= 1 ? '✓' : ''}
             </p>
@@ -491,32 +491,32 @@ export function HQ3DView() {
   };
 
   return (
-    <div className="flex flex-col lg:h-full lg:min-h-0 gap-2.5 sm:gap-3">
-      {/* Cabecera compacta unificada */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-2">
+    <div className="flex flex-col lg:h-full lg:min-h-0 gap-2.5 sm:gap-3 font-store text-slate-900">
+      {/* Cabecera compacta translúcida */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white/85 backdrop-blur-md border border-white/95 shadow-sm px-4 py-2.5">
         <div className="min-w-0">
-          <span className="font-label-caps text-[9px] sm:text-[10px] text-primary-fixed-dim block">
-            CUARTEL GENERAL 3D · {story.teamName.toUpperCase()}
+          <span className="text-[11px] font-extrabold text-sky-700 block">
+            Cuartel General 3D · {story.teamName}
           </span>
-          <h2 className="font-display-lg text-lg sm:text-2xl text-primary truncate uppercase">
+          <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 truncate leading-tight">
             Campus Técnico
           </h2>
         </div>
-        <div className="font-data-mono text-[11px] sm:text-xs text-on-surface-variant flex flex-wrap items-center gap-3 sm:gap-4 tabular-nums">
+        <div className="text-xs font-semibold text-slate-600 flex flex-wrap items-center gap-3 sm:gap-4 tabular-nums">
           <span>
-            PRESUPUESTO:{' '}
-            <strong className="text-emerald-400">€{story.budgetM.toFixed(2)}M</strong>
+            Presupuesto{' '}
+            <strong className="text-emerald-700 font-extrabold">€{story.budgetM.toFixed(2)}M</strong>
           </span>
           <span>
-            PIEZAS:{' '}
+            Piezas{' '}
             <strong
-              className={
+              className={`font-extrabold ${
                 avgPartHealth < 45
-                  ? 'text-secondary'
+                  ? 'text-rose-600'
                   : avgPartHealth < 72
-                    ? 'text-amber-300'
-                    : 'text-emerald-400'
-              }
+                    ? 'text-amber-700'
+                    : 'text-emerald-700'
+              }`}
             >
               {Math.round(avgPartHealth)}%
             </strong>
@@ -527,18 +527,18 @@ export function HQ3DView() {
       {/* Campus 3D + Panel del Edificio conectados en la misma pantalla */}
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
         {/* Visor 3D Satélite */}
-        <div className="lg:col-span-7 xl:col-span-8 relative border border-outline-variant/45 bg-[#0b101b] overflow-hidden min-h-[250px] sm:min-h-[320px] lg:min-h-0">
+        <div className="lg:col-span-7 xl:col-span-8 relative border border-white/90 bg-sky-100 shadow-[0_12px_32px_rgba(14,116,144,0.14)] overflow-hidden min-h-[250px] sm:min-h-[320px] lg:min-h-0">
           <div ref={mountRef} className="w-full h-full min-h-[250px] sm:min-h-[320px] lg:min-h-0" />
 
-          {/* Controles mínimos en esquina: solo Satélite y Sol/Luna (sin texto ni scroll) */}
-          <div className="absolute bottom-2.5 right-2.5 z-10 bg-[#0e1422]/92 border border-outline-variant/50 p-1 flex items-center gap-1 shadow-xl">
+          {/* Controles mínimos en esquina: solo Satélite y Sol/Luna */}
+          <div className="absolute bottom-2.5 right-2.5 z-10 bg-white/88 backdrop-blur-md border border-white p-1 flex items-center gap-1 shadow-lg">
             <button
               type="button"
               onClick={() => setCameraFocus('satellite')}
               className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-colors ${
                 cameraFocus === 'satellite'
-                  ? 'bg-primary-fixed-dim text-on-primary'
-                  : 'text-on-surface-variant hover:text-white'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
               title="Vista satélite"
               aria-label="Vista satélite"
@@ -546,7 +546,7 @@ export function HQ3DView() {
               <span className="material-symbols-outlined text-[18px]">public</span>
             </button>
 
-            <div className="w-px h-5 bg-white/15" />
+            <div className="w-px h-5 bg-slate-300" />
 
             <button
               type="button"
@@ -554,7 +554,7 @@ export function HQ3DView() {
               className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-colors ${
                 skyMode === 'day'
                   ? 'bg-amber-400 text-slate-950'
-                  : 'text-on-surface-variant hover:text-amber-300'
+                  : 'text-slate-600 hover:text-amber-700 hover:bg-amber-50'
               }`}
               title="Día"
               aria-label="Día"
@@ -567,8 +567,8 @@ export function HQ3DView() {
               onClick={() => setSkyMode('night')}
               className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-colors ${
                 skyMode === 'night'
-                  ? 'bg-indigo-500 text-white'
-                  : 'text-on-surface-variant hover:text-indigo-300'
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-600 hover:text-indigo-700 hover:bg-indigo-50'
               }`}
               title="Noche"
               aria-label="Noche"
@@ -579,9 +579,9 @@ export function HQ3DView() {
         </div>
 
         {/* Panel del Edificio conectado al instante en la misma pantalla */}
-        <section className="lg:col-span-5 xl:col-span-4 glass-panel border border-outline-variant/45 p-3.5 sm:p-4 flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto custom-scrollbar">
+        <section className="lg:col-span-5 xl:col-span-4 bg-white/85 backdrop-blur-md border border-white/95 shadow-[0_12px_32px_rgba(14,116,144,0.12)] p-3.5 sm:p-4 flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto custom-scrollbar">
           {/* Selector rápido de edificio conectado con la vista 3D */}
-          <div className="grid grid-cols-5 gap-1 border-b border-outline-variant/25 pb-2.5 shrink-0">
+          <div className="grid grid-cols-5 gap-1 border-b border-slate-200 pb-2.5 shrink-0">
             {BUILDING_LABELS.map((b) => {
               const active = selectedBuilding === b.id;
               const locked = b.id === 'tyres' && !tyresUnlocked;
@@ -593,10 +593,10 @@ export function HQ3DView() {
                     setSelectedBuilding(b.id);
                     setCameraFocus(b.id);
                   }}
-                  className={`py-2 px-0.5 min-h-[46px] flex flex-col items-center justify-center gap-1 border uppercase font-semibold tracking-[0.02em] text-[8.5px] sm:text-[9px] cursor-pointer transition-colors ${
+                  className={`py-2 px-0.5 min-h-[46px] flex flex-col items-center justify-center gap-1 border font-bold text-[9.5px] cursor-pointer transition-colors ${
                     active
-                      ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
-                      : 'border-outline-variant/30 bg-[#090e1a] text-on-surface-variant hover:text-white'
+                      ? 'border-sky-600 bg-sky-600 text-white shadow-sm'
+                      : 'border-slate-200 bg-white/80 text-slate-700 hover:bg-white'
                   }`}
                 >
                   <span className="material-symbols-outlined text-base leading-none">
@@ -611,8 +611,8 @@ export function HQ3DView() {
           <div key={selectedBuilding} className="animate-msg-slide space-y-3">
             {selectedBuilding === 'engine' && (
               <div className="space-y-2.5">
-                <span className="font-label-caps text-[10px] text-secondary block">
-                  EDIFICIO 01 · MOTOR Y PROPULSIÓN
+                <span className="text-xs font-extrabold text-rose-700 block">
+                  Edificio 01 · Motor y propulsión
                 </span>
                 {renderModuleCard('engine')}
               </div>
@@ -620,8 +620,8 @@ export function HQ3DView() {
 
             {selectedBuilding === 'technology' && (
               <div className="space-y-2.5">
-                <span className="font-label-caps text-[10px] text-primary-fixed-dim block">
-                  EDIFICIO 02 · TECNOLOGÍA (ERS Y DRS)
+                <span className="text-xs font-extrabold text-sky-700 block">
+                  Edificio 02 · Tecnología (ERS y DRS)
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
                   {renderModuleCard('battery')}
@@ -632,8 +632,8 @@ export function HQ3DView() {
 
             {selectedBuilding === 'wings' && (
               <div className="space-y-2.5">
-                <span className="font-label-caps text-[10px] text-primary-fixed-dim block">
-                  EDIFICIO 03 · AERODINÁMICA
+                <span className="text-xs font-extrabold text-indigo-700 block">
+                  Edificio 03 · Aerodinámica
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
                   {renderModuleCard('front_wing')}
@@ -644,8 +644,8 @@ export function HQ3DView() {
 
             {selectedBuilding === 'reliability' && (
               <div className="space-y-3">
-                <span className="font-label-caps text-[10px] text-emerald-400 block">
-                  EDIFICIO 04 · FIABILIDAD Y PIEZAS
+                <span className="text-xs font-extrabold text-emerald-700 block">
+                  Edificio 04 · Fiabilidad y piezas
                 </span>
 
                 {renderModuleCard('reliability')}
@@ -657,46 +657,46 @@ export function HQ3DView() {
                     return (
                       <div
                         key={part.id}
-                        className={`bg-[#0b101c] border p-3 flex flex-col justify-between gap-2 ${
+                        className={`bg-white/95 border p-3 flex flex-col justify-between gap-2 shadow-sm ${
                           critical
-                            ? 'border-red-500/70'
+                            ? 'border-rose-400'
                             : worn
-                              ? 'border-amber-400/50'
-                              : 'border-outline-variant/35'
+                              ? 'border-amber-400'
+                              : 'border-slate-200'
                         }`}
                       >
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-1.5">
-                            <h4 className="font-headline-md text-xs text-white truncate">
+                            <h4 className="font-extrabold text-xs text-slate-900 truncate">
                               {part.name}
                             </h4>
                             <span
-                              className={`font-data-mono text-xs font-bold tabular-nums shrink-0 ${
+                              className={`text-xs font-extrabold tabular-nums shrink-0 ${
                                 critical
-                                  ? 'text-red-400'
+                                  ? 'text-rose-600'
                                   : worn
-                                    ? 'text-amber-300'
-                                    : 'text-emerald-400'
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
                               }`}
                             >
                               {Math.round(part.health)}%
                             </span>
                           </div>
 
-                          <div className="h-1.5 bg-white/10">
+                          <div className="h-2 bg-slate-200 overflow-hidden">
                             <div
                               className={`h-full transition-all ${
                                 critical
-                                  ? 'bg-red-500'
+                                  ? 'bg-rose-500'
                                   : worn
                                     ? 'bg-amber-400'
-                                    : 'bg-emerald-400'
+                                    : 'bg-emerald-500'
                               }`}
                               style={{ width: `${part.health}%` }}
                             />
                           </div>
 
-                          <p className="text-[11px] text-on-surface-variant leading-tight">
+                          <p className="text-[11px] text-slate-600 leading-tight">
                             {part.performanceImpact}
                           </p>
                         </div>
@@ -705,11 +705,11 @@ export function HQ3DView() {
                           type="button"
                           disabled={part.health >= 98}
                           onClick={() => replaceCarPart(part.id)}
-                          className="w-full py-2 min-h-[36px] bg-primary-fixed-dim text-on-primary font-label-caps text-[9px] hover:brightness-110 cursor-pointer disabled:opacity-40"
+                          className="w-full py-2 min-h-[36px] bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[10px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                         >
                           {part.health >= 98
-                            ? 'AL 100%'
-                            : `SUSTITUIR (€${part.replaceCostM.toFixed(2)}M)`}
+                            ? 'Al 100%'
+                            : `Sustituir (€${part.replaceCostM.toFixed(2)}M)`}
                         </button>
                       </div>
                     );
@@ -720,20 +720,20 @@ export function HQ3DView() {
 
             {selectedBuilding === 'tyres' && (
               <div className="space-y-3">
-                <span className="font-label-caps text-[10px] text-primary-fixed-dim block">
-                  EDIFICIO 05 · FÁBRICA DE NEUMÁTICOS
+                <span className="text-xs font-extrabold text-amber-700 block">
+                  Edificio 05 · Fábrica de neumáticos
                 </span>
                 {renderModuleCard('tyres')}
 
-                <div className="bg-[#0b101c] border border-outline-variant/40 p-3.5 space-y-2.5">
-                  <h4 className="font-headline-md text-sm text-white">Marca Comercial Propia</h4>
+                <div className="bg-white/95 border border-slate-200 shadow-sm p-3.5 space-y-2.5">
+                  <h4 className="font-extrabold text-sm text-slate-900">Marca Comercial Propia</h4>
                   {tyresUnlocked ? (
                     story.tyreBrandName ? (
                       <div className="space-y-1">
-                        <p className="font-headline-md text-xl text-primary-fixed-dim">
+                        <p className="font-extrabold text-xl text-sky-700">
                           {story.tyreBrandName}
                         </p>
-                        <p className="font-data-mono text-xs text-emerald-400">
+                        <p className="text-xs font-extrabold text-emerald-700 tabular-nums">
                           +€{(story.tyreBrandPriceM * (1 + tyresLvl * 0.28)).toFixed(2)}M / carrera
                         </p>
                       </div>
@@ -744,19 +744,19 @@ export function HQ3DView() {
                           value={brandInput}
                           onChange={(e) => setBrandInput(e.target.value)}
                           placeholder="Nombre de tu marca..."
-                          className="w-full bg-surface-container-lowest border border-outline-variant/50 px-3 py-2 text-xs text-white"
+                          className="w-full bg-white border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-sky-600"
                         />
                         <button
                           type="button"
                           onClick={() => createTyreBrand(brandInput)}
-                          className="w-full py-2.5 min-h-[40px] bg-primary-fixed-dim text-on-primary font-label-caps text-[10px] cursor-pointer"
+                          className="w-full py-2.5 min-h-[40px] bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs cursor-pointer"
                         >
-                          FUNDAR MARCA
+                          Fundar marca
                         </button>
                       </div>
                     )
                   ) : (
-                    <p className="text-xs text-on-surface-variant leading-relaxed">
+                    <p className="text-xs text-slate-600 leading-relaxed">
                       Requiere 1 temporada completa y Nivel 10 de cuenta.
                     </p>
                   )}
