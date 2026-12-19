@@ -66,7 +66,7 @@ function createCampusSkyDome(mode: 'day' | 'night'): THREE.Mesh {
   );
 }
 
-export function HQ3DView() {
+export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {}) {
   const {
     story,
     account,
@@ -502,29 +502,41 @@ export function HQ3DView() {
             Campus Técnico
           </h2>
         </div>
-        <div className="text-xs font-semibold text-slate-600 flex flex-wrap items-center gap-3 sm:gap-4 tabular-nums">
-          <span>
-            Presupuesto{' '}
-            <strong className="text-emerald-700 font-extrabold">€{story.budgetM.toFixed(2)}M</strong>
-          </span>
-          <span>
-            Piezas{' '}
-            <strong
-              className={`font-extrabold ${
-                avgPartHealth < 45
-                  ? 'text-rose-600'
-                  : avgPartHealth < 72
-                    ? 'text-amber-700'
-                    : 'text-emerald-700'
-              }`}
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+          <div className="text-xs font-semibold text-slate-600 flex flex-wrap items-center gap-3 sm:gap-4 tabular-nums">
+            <span>
+              Presupuesto{' '}
+              <strong className="text-emerald-700 font-extrabold">€{story.budgetM.toFixed(2)}M</strong>
+            </span>
+            <span>
+              Piezas{' '}
+              <strong
+                className={`font-extrabold ${
+                  avgPartHealth < 45
+                    ? 'text-rose-600'
+                    : avgPartHealth < 72
+                      ? 'text-amber-700'
+                      : 'text-emerald-700'
+                }`}
+              >
+                {Math.round(avgPartHealth)}%
+              </strong>
+            </span>
+          </div>
+          {onBackToCampus && (
+            <button
+              type="button"
+              onClick={onBackToCampus}
+              className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors whitespace-nowrap"
             >
-              {Math.round(avgPartHealth)}%
-            </strong>
-          </span>
+              <span className="material-symbols-outlined text-base">west</span>
+              Volver al Campus
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Campus 3D + Panel del Edificio conectados en la misma pantalla */}
+      {/* Panel del Edificio conectados en la misma pantalla */}
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
         {/* Visor 3D Satélite */}
         <div className="lg:col-span-7 xl:col-span-8 relative border border-white/90 bg-sky-100 shadow-[0_12px_32px_rgba(14,116,144,0.14)] overflow-hidden min-h-[250px] sm:min-h-[320px] lg:min-h-0">

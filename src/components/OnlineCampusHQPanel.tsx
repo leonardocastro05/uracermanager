@@ -383,7 +383,7 @@ export function OnlineCampusHQPanel() {
             onClick={() => setViewMode('campus3d')}
             className="px-4 py-2.5 min-h-[40px] bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
           >
-            Volver al Campus 3D
+            Volver al Campus
           </button>
         </div>
 

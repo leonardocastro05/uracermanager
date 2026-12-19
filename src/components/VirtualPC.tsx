@@ -2,101 +2,39 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ASSETS, DISCIPLINES_CONFIG, getRequiredDriverCount } from '../data/gameData';
 import { isRosterComplete, useGame } from '../context/GameContext';
 import { StoryTab } from '../types';
+import { CampusTransitionOverlay } from './CampusTransitionOverlay';
 import { HQ3DView } from './HQ3DView';
 import { ImageWithFallback } from './ImageWithFallback';
 import { InboxAndSponsorsView } from './InboxAndSponsorsView';
 import { MainHeader } from './MainHeader';
 import { MoralRepMeters } from './MoralRepMeters';
 import { SponsorsView } from './SponsorsView';
-import { MarketView, RosterView } from './StaffAndMarketView';
 import { SeasonProgressionTreeModal } from './SeasonProgressionTreeModal';
 import { StoryGarage3DView } from './StoryGarage3DView';
+import { StoryHub3DView } from './StoryHub3DView';
+import { TeamAndMarketHubView } from './TeamAndMarketHubView';
 import { TrainingAppView } from './TrainingAppView';
 import { WeekendManagerView } from './WeekendManagerView';
 
-interface TabletAppMeta {
-  id: Exclude<StoryTab, 'home'>;
+interface FooterNavItem {
+  id: 'team_hub' | 'garage' | 'sponsors' | 'training' | 'hq' | 'inbox' | 'calendar';
   label: string;
-  subtitle: string;
   icon: string;
-  tileBg: string;
-  iconBg: string;
-  labelColor: string;
+  targetTab: Exclude<StoryTab, 'home'>;
 }
 
-const TABLET_APPS: TabletAppMeta[] = [
-  {
-    id: 'hq',
-    label: 'Cuartel General',
-    subtitle: 'Campus 3D y Piezas',
-    icon: 'domain',
-    tileBg: 'bg-white/82 hover:bg-white/95 border-cyan-200/90 hover:border-cyan-400',
-    iconBg: 'bg-gradient-to-br from-cyan-500 to-sky-600 text-white shadow-md',
-    labelColor: 'text-sky-900',
-  },
-  {
-    id: 'garage',
-    label: 'Garaje 3D',
-    subtitle: 'Diseño y Vehículo 3D',
-    icon: 'directions_car',
-    tileBg: 'bg-white/82 hover:bg-white/95 border-sky-200/90 hover:border-sky-400',
-    iconBg: 'bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md',
-    labelColor: 'text-sky-950',
-  },
-  {
-    id: 'market',
-    label: 'Mercado',
-    subtitle: 'Despacho y Fichajes',
-    icon: 'storefront',
-    tileBg: 'bg-white/82 hover:bg-white/95 border-rose-200/90 hover:border-rose-400',
-    iconBg: 'bg-gradient-to-br from-rose-500 to-orange-500 text-white shadow-md',
-    labelColor: 'text-rose-950',
-  },
-  {
-    id: 'roster',
-    label: 'Plantilla',
-    subtitle: 'Pilotos y Especialistas',
-    icon: 'groups',
-    tileBg: 'bg-white/82 hover:bg-white/95 border-indigo-200/90 hover:border-indigo-400',
-    iconBg: 'bg-gradient-to-br from-indigo-500 to-blue-600 text-white shadow-md',
-    labelColor: 'text-indigo-950',
-  },
-  {
-    id: 'sponsors',
-    label: 'Patrocinadores',
-    subtitle: 'Acuerdos y Cláusulas 3x',
-    icon: 'handshake',
-    tileBg: 'bg-white/82 hover:bg-white/95 border-emerald-200/90 hover:border-emerald-400',
-    iconBg: 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md',
-    labelColor: 'text-emerald-950',
-  },
-  {
-    id: 'inbox',
-    label: 'Email',
-    subtitle: 'Notificaciones y Alertas',
-    icon: 'mail',
-    tileBg: 'bg-white/82 hover:bg-white/95 border-amber-200/90 hover:border-amber-400',
-    iconBg: 'bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-md',
-    labelColor: 'text-amber-950',
-  },
-  {
-    id: 'calendar',
-    label: 'Calendario',
-    subtitle: 'Temporada y Clasificación',
-    icon: 'calendar_month',
-    tileBg: 'bg-white/82 hover:bg-white/95 border-sky-200/90 hover:border-sky-500',
-    iconBg: 'bg-gradient-to-br from-sky-600 to-cyan-500 text-white shadow-md',
-    labelColor: 'text-sky-950',
-  },
-  {
-    id: 'training',
-    label: 'Entrenamiento',
-    subtitle: 'Simulador de Pilotos',
-    icon: 'sports_esports',
-    tileBg: 'bg-white/82 hover:bg-white/95 border-violet-200/90 hover:border-violet-400',
-    iconBg: 'bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-md',
-    labelColor: 'text-violet-950',
-  },
+// Email y Calendario viven exclusivamente en el footer (no como edificios del campus).
+const CAMPUS_FOOTER_BUILDINGS: FooterNavItem[] = [
+  { id: 'team_hub', label: 'Plantilla y Mercado', icon: 'apartment', targetTab: 'roster' },
+  { id: 'garage', label: 'Garaje 3D', icon: 'directions_car', targetTab: 'garage' },
+  { id: 'sponsors', label: 'Patrocinadores', icon: 'handshake', targetTab: 'sponsors' },
+  { id: 'training', label: 'Entrenamiento', icon: 'sports_esports', targetTab: 'training' },
+  { id: 'hq', label: 'Cuartel (Este)', icon: 'explore', targetTab: 'hq' },
+];
+
+const FOOTER_ONLY_APPS: FooterNavItem[] = [
+  { id: 'inbox', label: 'Email', icon: 'mail', targetTab: 'inbox' },
+  { id: 'calendar', label: 'Calendario', icon: 'calendar_month', targetTab: 'calendar' },
 ];
 
 export function VirtualPC() {
@@ -114,6 +52,7 @@ export function VirtualPC() {
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [trackFullscreen, setTrackFullscreen] = useState(false);
+  const [campusTransition, setCampusTransition] = useState<'to_hq' | 'to_campus' | null>(null);
 
   // Estado para deslizar y desbloquear la tablet
   const [dragPct, setDragPct] = useState(0);
@@ -122,6 +61,16 @@ export function VirtualPC() {
 
   // Animación de instalación de las apps al aceptar el rescate
   const [installingPct, setInstallingPct] = useState<number | null>(null);
+
+  const travelToHQ = () => {
+    if (storyTab === 'hq' || campusTransition) return;
+    setCampusTransition('to_hq');
+  };
+
+  const travelToCampus = () => {
+    if (storyTab === 'home' || campusTransition) return;
+    setCampusTransition('to_campus');
+  };
 
   useEffect(() => {
     if (storyTab !== 'calendar') {
@@ -415,136 +364,43 @@ export function VirtualPC() {
           {/* Área de Pantalla Principal */}
           <div
             className={`flex-1 min-h-0 relative custom-scrollbar ${
-              storyTab === 'hq' || storyTab === 'garage'
-                ? 'overflow-y-auto lg:overflow-hidden'
+              storyTab === 'home' || storyTab === 'hq' || storyTab === 'garage'
+                ? 'overflow-hidden'
                 : 'overflow-y-auto'
             }`}
           >
-            {/* ESCRITORIO LUMINOSO Y TRANSLÚCIDO CON APPS */}
+            {/* INFRAESTRUCTURA 3D COMPLETA DEL CAMPUS (EDIFICIOS + BUZÓN DEL ESTE) */}
             {storyTab === 'home' && (
-              <div className="min-h-full relative p-4 sm:p-7 flex flex-col justify-between gap-5">
-                <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 bg-white/80 backdrop-blur-md border border-white/90 shadow-[0_10px_28px_rgba(14,116,144,0.12)] px-5 py-4">
-                  <div>
-                    <span className="text-[11px] font-extrabold text-sky-700">
-                      Apex Pad OS ·{' '}
-                      {story.bankruptcyOfferAccepted
-                        ? 'Todas las apps instaladas'
-                        : 'Modo recepción inicial'}
-                    </span>
-                    <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">
-                      {story.bankruptcyOfferAccepted
-                        ? `Panel de Control · ${story.teamName}`
-                        : 'Tienes 1 correo urgente pendiente'}
-                    </h1>
-                  </div>
-
-                  {story.bankruptcyOfferAccepted && (
-                    <div className="flex items-center gap-4 text-xs font-semibold text-slate-700 tabular-nums">
-                      <span>
-                        Nivel cuenta{' '}
-                        <strong className="text-sky-700 font-extrabold">{account.level}</strong>
-                      </span>
-                      <span aria-hidden="true" className="text-slate-300">
-                        ·
-                      </span>
-                      <span>
-                        Temporadas completas{' '}
-                        <strong className="text-amber-700 font-extrabold">
-                          {story.seasonsCompleted}
-                        </strong>
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Cuadrícula de Iconos de Apps de la Tablet */}
-                <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 max-w-5xl mx-auto w-full">
-                  {TABLET_APPS.map((app) => {
-                    const installed = story.bankruptcyOfferAccepted || app.id === 'inbox';
-                    const isCalLocked = app.id === 'calendar' && !rosterDone;
-                    const badgeCount = app.id === 'inbox' ? unreadCount : 0;
-
-                    return (
-                      <button
-                        key={app.id}
-                        type="button"
-                        disabled={!installed}
-                        onClick={() => installed && setStoryTab(app.id)}
-                        className={`group p-4 sm:p-5 text-left border backdrop-blur-md transition-all relative flex flex-col justify-between min-h-[124px] shadow-[0_10px_28px_rgba(14,116,144,0.12)] ${
-                          installed
-                            ? `${app.tileBg} hover:-translate-y-0.5 hover:shadow-[0_16px_36px_rgba(14,116,144,0.2)] cursor-pointer`
-                            : 'bg-white/45 border-dashed border-white/70 opacity-60 cursor-not-allowed'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between">
-                          <div
-                            className={`w-11 h-11 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${
-                              installed ? app.iconBg : 'bg-slate-200 text-slate-500'
-                            }`}
-                          >
-                            <span className="material-symbols-outlined text-2xl">
-                              {!installed ? 'downloading' : isCalLocked ? 'lock' : app.icon}
-                            </span>
-                          </div>
-                          {badgeCount > 0 && (
-                            <span className="w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-extrabold flex items-center justify-center shadow tabular-nums">
-                              {badgeCount}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="mt-4">
-                          <h3 className={`text-base sm:text-lg font-extrabold ${app.labelColor}`}>
-                            {app.label}
-                          </h3>
-                          <p className="text-xs text-slate-600 mt-0.5 font-medium">
-                            {!installed
-                              ? 'Se instala al aceptar oferta'
-                              : isCalLocked
-                                ? `Requiere ${getRequiredDriverCount(story.discipline)} pilotos y 3 técnicos`
-                                : app.subtitle}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {!story.bankruptcyOfferAccepted && (
-                  <div className="relative z-10 max-w-2xl mx-auto w-full bg-amber-50/92 backdrop-blur-md border border-amber-300 shadow-lg p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-                    <p className="text-xs sm:text-sm text-amber-950 font-medium">
-                      Abre la app <strong>Email</strong> para leer la propuesta de adquisición del
-                      equipo en bancarrota e instalar el resto de aplicaciones en tu tablet.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setStoryTab('inbox')}
-                      className="px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs shrink-0 cursor-pointer whitespace-nowrap shadow-sm"
-                    >
-                      Abrir Email →
-                    </button>
-                  </div>
-                )}
-              </div>
+              <StoryHub3DView
+                unlocked={story.bankruptcyOfferAccepted}
+                onSelectBuilding={(target) => {
+                  if (target === 'team_hub') setStoryTab('roster');
+                  else setStoryTab(target);
+                }}
+                onTravelEastToHQ={travelToHQ}
+                onOpenInbox={() => setStoryTab('inbox')}
+              />
             )}
 
-            {/* CONTENIDO DE CADA APP ABIERTA */}
+            {/* CONTENIDO DE CADA EDIFICIO / APP ABIERTA */}
             {storyTab !== 'home' && (
               <div
                 className={
                   isFullscreenTrack || storyTab === 'garage'
                     ? 'w-full h-full min-h-full'
                     : storyTab === 'hq'
-                      ? 'max-w-[1440px] mx-auto px-2.5 sm:px-5 py-2 sm:py-3 lg:h-full lg:min-h-0 flex flex-col'
+                      ? 'max-w-[1440px] mx-auto px-2.5 sm:px-5 py-2 sm:py-3 h-full min-h-0 flex flex-col'
                       : 'max-w-[1400px] mx-auto px-2.5 sm:px-6 py-3 sm:py-4'
                 }
               >
-                {storyTab === 'hq' && <HQ3DView />}
-                {storyTab === 'garage' && (
-                  <StoryGarage3DView onOpenHq={() => setStoryTab('hq')} />
+                {storyTab === 'hq' && <HQ3DView onBackToCampus={travelToCampus} />}
+                {storyTab === 'garage' && <StoryGarage3DView onOpenHq={travelToHQ} />}
+                {(storyTab === 'roster' || storyTab === 'market') && (
+                  <TeamAndMarketHubView
+                    activeSubTab={storyTab === 'market' ? 'market' : 'roster'}
+                    onChangeSubTab={(sub) => setStoryTab(sub)}
+                  />
                 )}
-                {storyTab === 'roster' && <RosterView onGoMarket={() => setStoryTab('market')} />}
-                {storyTab === 'market' && <MarketView />}
                 {storyTab === 'sponsors' && <SponsorsView />}
                 {storyTab === 'inbox' && (
                   <InboxAndSponsorsView onOfferAcceptedInstall={() => setInstallingPct(8)} />
@@ -560,45 +416,95 @@ export function VirtualPC() {
             )}
           </div>
 
-          {/* Dock inferior translúcido de navegación rápida */}
+          {/* Dock inferior: Campus + Edificios + Email y Calendario EXCLUSIVOS del footer */}
           {!isFullscreenTrack && (
-            <nav className="shrink-0 bg-white/85 backdrop-blur-md border-t border-white/95 shadow-[0_-6px_24px_rgba(14,116,144,0.1)] px-2 sm:px-5 py-1.5 flex items-center justify-between gap-1.5 overflow-x-auto">
-              <button
-                type="button"
-                onClick={() => setStoryTab('home')}
-                className={`px-3.5 py-2 min-h-[42px] text-xs font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap transition-all ${
-                  storyTab === 'home'
-                    ? 'bg-sky-600 text-white shadow-sm'
-                    : 'bg-white/75 hover:bg-white border border-slate-200/80 text-slate-800'
-                }`}
-              >
-                <span className="material-symbols-outlined text-base">apps</span>
-                <span className="hidden sm:inline">Escritorio</span>
-              </button>
+            <nav className="shrink-0 bg-white/90 border-t border-white shadow-[0_-6px_24px_rgba(14,116,144,0.1)] px-2 sm:px-4 py-1.5 flex items-center justify-between gap-2 overflow-x-auto">
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => (storyTab === 'hq' ? travelToCampus() : setStoryTab('home'))}
+                  className={`px-3 sm:px-3.5 py-2 min-h-[42px] rounded-xl text-xs font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap transition-all ${
+                    storyTab === 'home'
+                      ? 'bg-sky-600 text-white shadow-sm'
+                      : 'bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-base">domain</span>
+                  <span className="hidden sm:inline">Campus</span>
+                </button>
 
-              <div className="flex items-center gap-1">
-                {TABLET_APPS.map((app) => {
+                <span className="h-6 w-px bg-slate-200 mx-1 hidden md:block" />
+
+                {CAMPUS_FOOTER_BUILDINGS.map((item) => {
+                  const enabled = story.bankruptcyOfferAccepted;
+                  const active =
+                    item.id === 'team_hub'
+                      ? storyTab === 'roster' || storyTab === 'market'
+                      : storyTab === item.targetTab;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!enabled}
+                      onClick={() => {
+                        if (!enabled) return;
+                        if (item.id === 'hq') travelToHQ();
+                        else setStoryTab(item.targetTab);
+                      }}
+                      className={`px-2.5 sm:px-3 py-2 min-h-[42px] rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all ${
+                        !enabled
+                          ? 'opacity-35 text-slate-400 cursor-not-allowed'
+                          : active
+                            ? item.id === 'hq'
+                              ? 'bg-sky-700 text-white shadow-sm cursor-pointer'
+                              : 'bg-slate-900 text-white shadow-sm cursor-pointer'
+                            : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950 cursor-pointer'
+                      }`}
+                      title={item.label}
+                    >
+                      <span className="material-symbols-outlined text-base">{item.icon}</span>
+                      <span className="hidden xl:inline">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Sección exclusiva del footer: Email y Calendario */}
+              <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-slate-200">
+                {FOOTER_ONLY_APPS.map((app) => {
+                  const isCal = app.id === 'calendar';
                   const enabled = story.bankruptcyOfferAccepted || app.id === 'inbox';
-                  const active = storyTab === app.id;
+                  const active = storyTab === app.targetTab;
+                  const lockedCal = isCal && !rosterDone;
                   return (
                     <button
                       key={app.id}
                       type="button"
                       disabled={!enabled}
-                      onClick={() => enabled && setStoryTab(app.id)}
-                      className={`px-2.5 sm:px-3 py-2 min-h-[42px] text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all ${
+                      onClick={() => enabled && setStoryTab(app.targetTab)}
+                      className={`px-3 py-2 min-h-[42px] rounded-xl text-xs font-extrabold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all ${
                         !enabled
                           ? 'opacity-35 text-slate-400 cursor-not-allowed'
                           : active
-                            ? 'bg-sky-600 text-white shadow-sm cursor-pointer'
-                            : 'text-slate-700 hover:bg-white hover:text-slate-950 cursor-pointer'
+                            ? isCal
+                              ? 'bg-sky-600 text-white shadow-sm cursor-pointer'
+                              : 'bg-amber-500 text-slate-950 shadow-sm cursor-pointer'
+                            : isCal
+                              ? 'bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 cursor-pointer'
+                              : 'bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 cursor-pointer'
                       }`}
-                      title={app.label}
+                      title={
+                        lockedCal
+                          ? `Requiere ${getRequiredDriverCount(story.discipline)} pilotos y 3 técnicos`
+                          : app.label
+                      }
                     >
-                      <span className="material-symbols-outlined text-base">{app.icon}</span>
-                      <span className="hidden lg:inline">{app.label}</span>
+                      <span className="material-symbols-outlined text-base">
+                        {lockedCal ? 'lock' : app.icon}
+                      </span>
+                      <span className="hidden sm:inline">{app.label}</span>
                       {app.id === 'inbox' && unreadCount > 0 && (
-                        <span className="w-4 h-4 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                        <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
                           {unreadCount}
                         </span>
                       )}
@@ -733,6 +639,14 @@ export function VirtualPC() {
             </div>
           </div>
         </div>
+      )}
+      {/* Transición animada de viento y nieve rumbo al Cuartel General (Este) */}
+      {campusTransition && (
+        <CampusTransitionOverlay
+          direction={campusTransition}
+          onMidpoint={() => setStoryTab(campusTransition === 'to_hq' ? 'hq' : 'home')}
+          onComplete={() => setCampusTransition(null)}
+        />
       )}
     </div>
   );

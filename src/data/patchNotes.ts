@@ -15,6 +15,31 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.19',
+    date: '19 Dic 2026',
+    title: 'Campus 3D Interactivo del Modo Historia y Viaje al Este',
+    summary:
+      'Sustituimos el escritorio plano de tarjetas por una infraestructura completa en 3D con edificios navegables, Plantilla y Mercado unidos, Email y Calendario en el footer, y un buzón/señal al Este con transición de viento y nieve hacia el Cuartel General.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'Nuevo Campus 3D interactivo en el Modo Historia con rotación libre, selección directa sobre cada edificio y tu coche de competición real aparcado frente al Garaje 3D con tu decoración actual.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Edificios dedicados: Plantilla y Mercado unidos en el Edificio Central (con pestañas internas), Garaje 3D, Pabellón de Patrocinadores y Cúpula de Entrenamiento.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Buzón y señal «ESTE → Cuartel General» en la salida oriental nevada: al pulsarlo se dispara una transición animada de viento y nieve que carga el Cuartel General 3D (y permite regresar del mismo modo).',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Email y Calendario retirados del mapa principal y situados únicamente en la barra inferior (footer) para despejar el campus 3D.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.18',
     date: '19 Dic 2026',
     title: 'Rediseño Luminoso del Modo Historia: Transparencia y Colores Vivos',
