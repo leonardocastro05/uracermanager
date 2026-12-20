@@ -4,11 +4,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { useGame } from '../context/GameContext';
-import {
-  ONLINE_CAR_STAT_META,
-  ONLINE_FUEL_SUPPLIERS,
-  ONLINE_TYRE_SUPPLIERS,
-} from '../data/onlineData';
+import { useTranslation } from '../i18n/translations';
+import { ONLINE_CAR_STAT_META } from '../data/onlineData';
 import { afterDraw, detectSoftwareGl, disposeObject3D } from '../three/f1Builder';
 import { buildOnlineGarage3D, OnlineGarage3DBuild } from '../three/onlineGarage3DBuilder';
 import { CarLivery, DisciplineId, OnlineCarPartId, OnlineCarStatId } from '../types';
@@ -42,8 +39,10 @@ export function OnlineCarPanel() {
     repairOnlineCarPart,
     updateOnlineCarConfig,
   } = useGame();
+  const { t } = useTranslation();
 
-  const [sideTab, setSideTab] = useState<'stats' | 'repair' | 'design' | 'suppliers'>('stats');
+  const [sideTab, setSideTab] = useState<'stats' | 'repair' | 'design'>('stats');
+  const hasActiveLeague = Boolean(onlineProfile.activeLeagueId);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('isometrico');
   const [autoRotate, setAutoRotate] = useState(true);
   const [hudHidden, setHudHidden] = useState(false);
@@ -344,7 +343,7 @@ export function OnlineCarPanel() {
           <div className="p-4 border-b border-slate-200 bg-sky-50/75 flex items-center justify-between gap-3 shrink-0">
             <div>
               <span className="text-[11px] font-bold text-sky-700 block">
-                Puntos de Inteligencia
+                {t('onlineCarIntelLabel')}
               </span>
               <span className="text-2xl font-extrabold text-slate-900 tabular-nums leading-tight">
                 {onlineProfile.intelligencePoints}
@@ -368,7 +367,7 @@ export function OnlineCarPanel() {
           </div>
 
           {/* Sub-pestañas del Garaje */}
-          <div className="grid grid-cols-4 border-b border-slate-200 bg-slate-100/80 shrink-0">
+          <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-100/80 shrink-0">
             <button
               type="button"
               onClick={() => setSideTab('stats')}
@@ -402,32 +401,29 @@ export function OnlineCarPanel() {
             >
               Diseño 3D
             </button>
-            <button
-              type="button"
-              onClick={() => setSideTab('suppliers')}
-              className={`py-2.5 text-[11px] font-extrabold cursor-pointer transition-colors whitespace-nowrap ${
-                sideTab === 'suppliers'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-700 hover:bg-white'
-              }`}
-            >
-              Proveedores
-            </button>
           </div>
 
           {/* Contenido scrollable del panel lateral */}
           <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
             {sideTab === 'stats' && (
               <>
-                <p className="text-[11px] text-slate-600 pb-0.5">
-                  Invierte tus Puntos de Inteligencia para mejorar el rendimiento de tu{' '}
-                  <strong>{activeClassMeta.label}</strong>.
-                </p>
+                {hasActiveLeague ? (
+                  <p className="text-[11px] text-slate-600 pb-0.5">
+                    {t('onlineCarIntelLeagueHint')}
+                  </p>
+                ) : (
+                  <div className="p-2.5 bg-amber-50 border border-amber-300 text-[11px] text-amber-900 font-medium">
+                    {t('onlineCarNoLeagueBanner')}
+                  </div>
+                )}
 
                 {ONLINE_CAR_STAT_META.map((meta) => {
                   const value = onlineProfile.carStats[meta.id];
                   const canUpgrade =
-                    onlineProfile.intelligencePoints >= 1 && value < 100 && busyKey === null;
+                    hasActiveLeague &&
+                    onlineProfile.intelligencePoints >= 1 &&
+                    value < 100 &&
+                    busyKey === null;
                   const busy = busyKey === `stat-${meta.id}`;
                   return (
                     <div
@@ -572,56 +568,6 @@ export function OnlineCarPanel() {
                 onPulse={(hex) => sceneApiRef.current?.pulse(hex)}
                 onAppliedToast={() => showToast('Diseño 3D guardado correctamente.')}
               />
-            )}
-
-            {sideTab === 'suppliers' && (
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <span className="text-xs font-extrabold text-slate-800 block">
-                    Proveedor de Neumáticos
-                  </span>
-                  {ONLINE_TYRE_SUPPLIERS.map((sup) => {
-                    const active = onlineProfile.suppliers.tyreSupplier === sup;
-                    return (
-                      <button
-                        key={sup}
-                        type="button"
-                        onClick={() => void updateOnlineCarConfig({ tyreSupplier: sup })}
-                        className={`w-full px-3 py-2 text-left text-xs font-semibold border cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-sky-600 border-sky-700 text-white'
-                            : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {sup}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="text-xs font-extrabold text-slate-800 block">
-                    Proveedor de Combustible
-                  </span>
-                  {ONLINE_FUEL_SUPPLIERS.map((sup) => {
-                    const active = onlineProfile.suppliers.fuelSupplier === sup;
-                    return (
-                      <button
-                        key={sup}
-                        type="button"
-                        onClick={() => void updateOnlineCarConfig({ fuelSupplier: sup })}
-                        className={`w-full px-3 py-2 text-left text-xs font-semibold border cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-amber-400 border-amber-500 text-slate-950'
-                            : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {sup}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             )}
           </div>
         </aside>

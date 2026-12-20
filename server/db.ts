@@ -14,6 +14,7 @@ import {
   generateInitialRankedPlayers,
   generateOnlineAuctionRound,
   hydrateOnlineProfile,
+  INITIAL_ONLINE_CAR_STATS,
   INITIAL_PUBLIC_LEAGUES,
 } from '../src/data/onlineData';
 import type {
@@ -916,12 +917,19 @@ export async function deletePublicLeagueAndClean(
       s.online_profile.activeLeagueId === leagueId
         ? nextJoined[0] ?? null
         : s.online_profile.activeLeagueId;
+    const lostActive = s.online_profile.activeLeagueId === leagueId || nextJoined.length === 0;
     await gameSaves.updateOne(
       { user_id: s.user_id },
       {
         $set: {
           'online_profile.joinedLeagueIds': nextJoined,
           'online_profile.activeLeagueId': nextActive,
+          ...(lostActive
+            ? {
+                'online_profile.intelligencePoints': 0,
+                'online_profile.carStats': { ...INITIAL_ONLINE_CAR_STATS },
+              }
+            : {}),
           updated_at: now,
         },
       },

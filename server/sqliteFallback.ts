@@ -6,6 +6,7 @@ import {
   generateInitialRankedPlayers,
   generateOnlineAuctionRound,
   hydrateOnlineProfile,
+  INITIAL_ONLINE_CAR_STATS,
   INITIAL_PUBLIC_LEAGUES,
 } from '../src/data/onlineData';
 import type {
@@ -589,6 +590,9 @@ export function sqliteDeletePublicLeagueAndClean(leagueId: string): void {
         ...prof,
         joinedLeagueIds: nextJoined,
         activeLeagueId: hadActive ? nextJoined[0] ?? null : prof.activeLeagueId,
+        ...(hadActive || nextJoined.length === 0
+          ? { intelligencePoints: 0, carStats: { ...INITIAL_ONLINE_CAR_STATS } }
+          : {}),
       };
       updateStmt.run(JSON.stringify(nextProf), now, s.user_id);
     } catch {

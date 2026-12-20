@@ -292,6 +292,7 @@ export interface GameSettings {
   musicSource: 'rock_synth' | 'synth';
   quality3D: 'auto' | 'alta' | 'rendimiento';
   defaultRaceCamera: 'satelite' | 'seguir';
+  language: 'es' | 'en';
 }
 
 export interface StandingsDriverEntry {

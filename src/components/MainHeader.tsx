@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ASSETS } from '../data/gameData';
 import { LATEST_PATCH_VERSION } from '../data/patchNotes';
 import { useGame } from '../context/GameContext';
+import { useTranslation } from '../i18n/translations';
 import { ImageWithFallback } from './ImageWithFallback';
 import { PatchNotesModal } from './PatchNotesModal';
 
@@ -17,6 +18,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
     logoutAccount,
     setView,
   } = useGame();
+  const { t } = useTranslation();
   const xpInLevel = account.xp % 100;
 
   const [patchOpen, setPatchOpen] = useState(false);
@@ -47,7 +49,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
             type="button"
             onClick={onBack}
             className="p-1.5 sm:p-2 min-w-[36px] min-h-[36px] flex items-center justify-center border border-outline-variant/30 text-on-surface-variant hover:text-primary hover:border-primary-fixed-dim transition-colors cursor-pointer shrink-0"
-            aria-label="Volver"
+            aria-label={t('headerBack')}
           >
             <span className="material-symbols-outlined text-lg block">arrow_back</span>
           </button>
@@ -106,7 +108,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
                 {account.username}
               </span>
               <span className="font-data-mono text-[10px] sm:text-xs text-tertiary-fixed-dim font-bold whitespace-nowrap">
-                NVL {account.level}
+                {t('headerLevel')} {account.level}
               </span>
             </div>
             <div className="h-1 sm:h-1.5 w-full bg-white/10 mt-0.5 sm:mt-1 overflow-hidden">
@@ -127,8 +129,8 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
               ? 'border-primary-fixed-dim/70 bg-primary-fixed-dim/10 text-primary-fixed-dim hover:bg-primary-fixed-dim/20'
               : 'border-outline-variant/40 text-on-surface-variant hover:text-primary-fixed-dim hover:border-primary-fixed-dim'
           }`}
-          title={`Notas del parche (${LATEST_PATCH_VERSION})`}
-          aria-label={`Abrir notas del parche ${LATEST_PATCH_VERSION}`}
+          title={`${t('headerPatchNotes')} (${LATEST_PATCH_VERSION})`}
+          aria-label={`${t('headerPatchNotes')} ${LATEST_PATCH_VERSION}`}
         >
           <span className="material-symbols-outlined text-lg block">
             {hasUnreadPatch ? 'mark_email_unread' : 'mail'}
@@ -152,8 +154,8 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
               ? 'border-outline-variant/40 text-primary-fixed-dim hover:border-primary-fixed-dim'
               : 'border-secondary/45 text-secondary hover:bg-secondary/10'
           }`}
-          title={settings.audioEnabled ? 'Silenciar audio' : 'Activar audio'}
-          aria-label={settings.audioEnabled ? 'Silenciar audio' : 'Activar audio'}
+          title={settings.audioEnabled ? t('headerMute') : t('headerUnmute')}
+          aria-label={settings.audioEnabled ? t('headerMute') : t('headerUnmute')}
         >
           <span className="material-symbols-outlined text-lg block">
             {settings.audioEnabled ? 'volume_up' : 'volume_off'}
@@ -165,11 +167,11 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
           type="button"
           onClick={() => setSettingsOpen(true)}
           className="px-2 sm:px-2.5 py-1.5 sm:py-2 min-w-[36px] min-h-[36px] border border-outline-variant/40 text-on-surface hover:text-primary-fixed-dim hover:border-primary-fixed-dim transition-colors cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
-          title="Abrir ajustes"
-          aria-label="Abrir ajustes"
+          title={t('headerSettings')}
+          aria-label={t('headerSettings')}
         >
           <span className="material-symbols-outlined text-lg block">settings</span>
-          <span className="hidden md:inline font-label-caps text-[10px]">AJUSTES</span>
+          <span className="hidden md:inline font-label-caps text-[10px]">{t('headerSettings')}</span>
         </button>
 
         {/* Botón Cerrar Sesión */}
@@ -177,12 +179,12 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
           type="button"
           onClick={logoutAccount}
           className="px-2 sm:px-2.5 py-1.5 sm:py-2 min-w-[36px] min-h-[36px] border border-secondary/45 text-secondary hover:bg-secondary/15 transition-colors cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
-          title="Cerrar sesión y volver al acceso"
-          aria-label="Cerrar sesión"
+          title={t('headerLogout')}
+          aria-label={t('headerLogout')}
         >
           <span className="material-symbols-outlined text-lg block">logout</span>
           <span className="hidden sm:inline font-label-caps text-[10px] whitespace-nowrap">
-            SALIR
+            {t('headerLogout')}
           </span>
         </button>
       </div>

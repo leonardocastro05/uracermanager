@@ -42,6 +42,7 @@ import {
   computeDrsZoneRange,
   computePitLaneAnchor,
   didCrossTrackProgress,
+  enforceNoGhostSeparation,
   getCircuitLateralLimit,
   isProgressInDrsZone,
   resolveWheelToWheelStep,
@@ -1783,7 +1784,9 @@ export function LiveRaceView({
           car.condition = Math.max(25, car.condition - staminaLoss);
 
           if (w2w) {
-            const latBlend = Math.min(0.68, 1 - Math.exp(-5.4 * dtSim));
+            const steerSpeed =
+              w2w.isYieldingBlueFlag || w2w.isPassingLappedGT ? 9.2 : 5.6;
+            const latBlend = Math.min(0.82, 1 - Math.exp(-steerSpeed * dtSim));
             car.lateralOffset =
               car.lateralOffset * (1 - latBlend) + w2w.targetLateralOffset * latBlend;
           }
@@ -1836,6 +1839,9 @@ export function LiveRaceView({
             car.isBattling = false;
           }
         }
+
+        // Red de seguridad anti-fantasma post-paso (también en 2x/4x y doblajes multiclase HYP vs GT)
+        enforceNoGhostSeparation(next, trackLateralLimit, curvatureProfile.worldLength);
 
         // Bandera a cuadros: en Resistencia al llegar el reloj a 00:00; en GT/F1 por vueltas
         const chequeredTriggered = isEndurance

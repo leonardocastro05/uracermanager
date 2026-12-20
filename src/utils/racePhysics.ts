@@ -287,14 +287,29 @@ export interface W2WCarAdjustment {
   inSlipstream: boolean;
   inDirtyAir: boolean;
   blockedByAhead: boolean;
+  isYieldingBlueFlag: boolean;
+  isPassingLappedGT: boolean;
+}
+
+/**
+ * Distancia longitudinal firmada sobre el circuito cerrado [-0.5, +0.5):
+ * > 0 si `toDist` está físicamente DELANTE de `fromDist` (funciona al doblar coches y cruzar meta).
+ * < 0 si `toDist` está físicamente DETRÁS de `fromDist`.
+ */
+export function signedTrackDelta(fromDist: number, toDist: number): number {
+  let d = (toDist - fromDist) % 1;
+  if (d >= 0.5) d -= 1;
+  if (d < -0.5) d += 1;
+  return d;
 }
 
 /**
  * Motor Wheel-to-Wheel (W2W) realista:
- * - Todos los coches trazan líneas reales (exterior -> vértice interior -> exterior) y frenan en curva.
+ * - Usa distancia circular real del trazado para detectar tráfico doblado y multiclase (HYP vs GT).
+ * - Los GT detectan con antelación a los Hypercars que se acercan por detrás y se apartan con claridad.
+ * - Los Hypercars eligen el lado opuesto al del GT que cede paso y nunca los atraviesan como fantasmas.
  * - Calzada dimensionada para 2-3 coches máximo (2 máximo en urbanos estrechos).
- * - Solo se adelanta cuando existe un hueco lateral real (sin traspasar coches ni salirse de pista).
- * - Si no hay hueco, el perseguidor queda bloqueado sufriendo atrás en aire sucio y desgaste adicional.
+ * - Si no hay hueco lateral real, el perseguidor queda bloqueado sufriendo atrás en aire sucio.
  */
 export function resolveWheelToWheelStep(
   sortedCars: W2WCarInput[],
@@ -309,20 +324,107 @@ export function resolveWheelToWheelStep(
   const worldLen = Math.max(920, profile.worldLength);
 
   // Ventanas físicas convertidas a fracción de vuelta exacta según la longitud real del circuito
-  const minBumperDist = 6.25 / worldLen; // ~1.4m entre morro y difusor al ir pegado atrás
-  const overlapDist = 6.85 / worldLen; // Solapamiento paralelo rueda con rueda
-  const attackDist = (trackLateralLimit > 4.0 ? 31.0 : 26.0) / worldLen; // Distancia de ataque y lectura de huecos
-  const slipstreamDist = 46.0 / worldLen; // Zona real de rebufo aerodinámico en recta
-  const dirtyAirDist = 21.0 / worldLen; // Zona de aire sucio turbulento detrás de otro coche
+  const minBumperDist = 6.35 / worldLen; // ~1.5m entre morro y difusor al ir pegado atrás
+  const overlapDist = 7.1 / worldLen; // Solapamiento paralelo rueda con rueda
+  const attackDist = (trackLateralLimit > 4.0 ? 31.0 : 26.0) / worldLen;
+  const hypYieldLookahead = 72.0 / worldLen; // El GT vigila espejos desde ~72m antes de ser alcanzado
+  const hypYieldLiftDist = 36.0 / worldLen; // El GT levanta ligeramente al estar el HYP a <36m
+  const hypPassLookahead = 54.0 / worldLen; // El HYP prepara la maniobra con antelación
+  const hypClearance = CAR_LATERAL_CLEARANCE * 1.14; // Margen limpio extra entre prototipo y GT
+  const slipstreamDist = 46.0 / worldLen;
+  const dirtyAirDist = 21.0 / worldLen;
 
+  const n = sortedCars.length;
+  const activeMask = sortedCars.map((c) => !c.inPit && !c.finished && !isCarDeadDNF(c));
   const targetLat = sortedCars.map((c) => c.lateralOffset);
   const adjSpeed = sortedCars.map((c) => c.intendedSpeedFactor);
   const battling = sortedCars.map(() => false);
   const slipstream = sortedCars.map(() => false);
   const dirtyAir = sortedCars.map(() => false);
   const blocked = sortedCars.map(() => false);
+  const yielding = sortedCars.map(() => false);
+  const passingGT = sortedCars.map(() => false);
 
-  for (let i = 0; i < sortedCars.length; i++) {
+  // Pre-paso cooperativo multiclase: decidir hacia qué lado se aparta cada GT ante un Hypercar
+  const gtYieldTarget = new Array<number | null>(n).fill(null);
+  const gtYieldUrgency = new Array<number>(n).fill(0);
+  const gtYieldSide = new Array<number>(n).fill(0);
+
+  if (discipline === 'resistencia') {
+    const yieldEdge = Math.min(trackLateralLimit * 0.94, trackLateralLimit - 0.12);
+    for (let i = 0; i < n; i++) {
+      if (!activeMask[i]) continue;
+      const gt = sortedCars[i];
+      if (gt.carClass !== 'GT') continue;
+
+      let closestHypIdx = -1;
+      let closestHypGap = 99; // positivo = distancia por detrás del GT
+
+      for (let k = 0; k < n; k++) {
+        if (!activeMask[k] || k === i) continue;
+        const other = sortedCars[k];
+        if (other.carClass !== 'HYP') continue;
+        // dBack > 0 significa que el HYP está físicamente detrás del GT acercándose
+        const dBack = signedTrackDelta(other.totalDist, gt.totalDist);
+        if (dBack >= -overlapDist * 0.95 && dBack < hypYieldLookahead) {
+          if (dBack < closestHypGap) {
+            closestHypGap = dBack;
+            closestHypIdx = k;
+          }
+        }
+      }
+
+      if (closestHypIdx >= 0) {
+        const hyp = sortedCars[closestHypIdx];
+        const latDiff = gt.lateralOffset - hyp.lateralOffset;
+
+        // Si el GT ya está desplazado a un lado respecto al HYP, mantenerse en ese lado (no cruzarse!)
+        let preferredSide: number;
+        if (Math.abs(latDiff) > 0.55) {
+          preferredSide = latDiff > 0 ? 1 : -1;
+        } else {
+          // Si van en línea, apartarse hacia el borde opuesto al lado actual/ideal del HYP
+          const gtCurv = sampleTrackCurvature(profile, gt.totalDist);
+          const idealNorm = gtCurv.racingLineNorm;
+          if (Math.abs(idealNorm) > 0.25) {
+            preferredSide = idealNorm > 0 ? -1 : 1; // dejar libre la trazada ideal
+          } else {
+            preferredSide = hyp.lateralOffset >= 0 ? -1 : 1;
+          }
+        }
+
+        const isEdgeClear = (sideSign: number): boolean => {
+          const edgeX = sideSign * yieldEdge;
+          for (let j = 0; j < n; j++) {
+            if (!activeMask[j] || j === i || j === closestHypIdx) continue;
+            const other = sortedCars[j];
+            if (other.carClass !== 'GT') continue;
+            const dLong = Math.abs(signedTrackDelta(gt.totalDist, other.totalDist));
+            if (dLong < overlapDist * 1.65 && Math.abs(other.lateralOffset - edgeX) < CAR_LATERAL_CLEARANCE * 0.9) {
+              return false;
+            }
+          }
+          return true;
+        };
+
+        const chosenSide = isEdgeClear(preferredSide)
+          ? preferredSide
+          : isEdgeClear(-preferredSide)
+            ? -preferredSide
+            : preferredSide;
+
+        gtYieldSide[i] = chosenSide;
+        gtYieldTarget[i] = chosenSide * yieldEdge;
+        gtYieldUrgency[i] =
+          closestHypGap <= 0
+            ? 1
+            : Math.max(0.35, Math.min(1, 1 - closestHypGap / hypYieldLookahead));
+        yielding[i] = true;
+      }
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
     const car = sortedCars[i];
     if (car.inPit) continue;
 
@@ -335,6 +437,8 @@ export function resolveWheelToWheelStep(
         inSlipstream: false,
         inDirtyAir: false,
         blockedByAhead: false,
+        isYieldingBlueFlag: false,
+        isPassingLappedGT: false,
       });
       continue;
     }
@@ -358,26 +462,26 @@ export function resolveWheelToWheelStep(
       }
     }
 
-    // Buscar coche activo justo delante y detrás
+    // Buscar coche activo físicamente delante y detrás usando distancia circular real
     let aheadIdx = -1;
-    for (let k = i - 1; k >= 0; k--) {
-      if (!sortedCars[k].inPit && !sortedCars[k].finished && !isCarDeadDNF(sortedCars[k])) {
-        aheadIdx = k;
-        break;
-      }
-    }
+    let distAhead = 99;
     let behindIdx = -1;
-    for (let k = i + 1; k < sortedCars.length; k++) {
-      if (!sortedCars[k].inPit && !sortedCars[k].finished && !isCarDeadDNF(sortedCars[k])) {
+    let distBehind = 99;
+
+    for (let k = 0; k < n; k++) {
+      if (!activeMask[k] || k === i) continue;
+      const d = signedTrackDelta(car.totalDist, sortedCars[k].totalDist);
+      if (d > 0 && d < distAhead) {
+        distAhead = d;
+        aheadIdx = k;
+      } else if (d < 0 && -d < distBehind) {
+        distBehind = -d;
         behindIdx = k;
-        break;
       }
     }
 
     const ahead = aheadIdx >= 0 ? sortedCars[aheadIdx] : null;
     const behind = behindIdx >= 0 ? sortedCars[behindIdx] : null;
-    const distAhead = ahead ? ahead.totalDist - car.totalDist : 99;
-    const distBehind = behind ? car.totalDist - behind.totalDist : 99;
 
     // 1. Trazada ideal real en solitario (exterior -> vértice -> exterior)
     const subtlePilotTrim = ((car.startGrid % 3) - 1) * 0.08;
@@ -388,13 +492,20 @@ export function resolveWheelToWheelStep(
 
     let desiredLane = idealSoloLane;
 
-    // 2. Bandera azul multiclase (GT facilita paso limpio a Hypercar) vs defensa táctica en misma clase
-    const behindIsFasterClass =
-      car.carClass === 'GT' && behind?.carClass === 'HYP' && distBehind < attackDist * 1.45;
-    if (behindIsFasterClass) {
-      const yieldSide = idealSoloLane >= 0 ? -1 : 1;
-      const yieldLane = yieldSide * Math.min(trackLateralLimit * 0.72, 2.55);
-      desiredLane = desiredLane * 0.25 + yieldLane * 0.75;
+    // 2. Bandera azul multiclase (GT se aparta decisivamente) vs defensa táctica en misma clase
+    if (yielding[i] && gtYieldTarget[i] !== null) {
+      const yTarget = gtYieldTarget[i] as number;
+      const urgency = gtYieldUrgency[i];
+      // Desplazamiento claro hacia el borde exterior/interior para dejar pasillo total al HYP
+      desiredLane = yTarget * (0.78 + 0.22 * urgency) + idealSoloLane * (0.22 * (1 - urgency));
+
+      // Buscar la distancia real al HYP más cercano por detrás para levantar ligeramente
+      if (behind && behind.carClass === 'HYP' && distBehind < hypYieldLiftDist) {
+        const liftIntensity = Math.max(0, 1 - distBehind / hypYieldLiftDist);
+        adjSpeed[i] -= 0.022 + liftIntensity * 0.028;
+      } else if (urgency >= 0.72) {
+        adjSpeed[i] -= 0.018;
+      }
     } else if (behind && distBehind < 24 / worldLen && distBehind > overlapDist * 1.12 && !inCorner) {
       const defPull = Math.max(0, Math.min(1, (car.defense - 58) / 38));
       if (defPull > 0.12 || car.paceMode === 'empujar') {
@@ -409,10 +520,14 @@ export function resolveWheelToWheelStep(
       }
     }
 
-    // 3. Rebufo, aire sucio y detección estricta de hueco para adelantar
+    // 3. Rebufo, aire sucio y detección estricta de hueco para adelantar (incl. HYP doblando GT)
     if (ahead && aheadIdx >= 0) {
-      const aheadLat = targetLat[aheadIdx];
-      const latGapToAhead = Math.abs(car.lateralOffset - aheadLat);
+      const aheadIsGtBeingYielded =
+        car.carClass === 'HYP' && ahead.carClass === 'GT' && gtYieldTarget[aheadIdx] !== null;
+      const aheadRefLat = aheadIsGtBeingYielded
+        ? (gtYieldTarget[aheadIdx] as number)
+        : targetLat[aheadIdx];
+      const latGapToAhead = Math.abs(car.lateralOffset - targetLat[aheadIdx]);
 
       // Rebufo aerodinámico real al alinearse detrás en recta
       if (
@@ -429,7 +544,7 @@ export function resolveWheelToWheelStep(
       }
 
       // Aire sucio al ir pegado atrás sin aire limpio (pierde agarre en curva y sufre atrás)
-      if (distAhead < dirtyAirDist && latGapToAhead < CAR_LATERAL_CLEARANCE * 0.92) {
+      if (distAhead < dirtyAirDist && latGapToAhead < CAR_LATERAL_CLEARANCE * 0.94) {
         if (distAhead < 14.5 / worldLen) {
           dirtyAir[i] = true;
         }
@@ -438,11 +553,11 @@ export function resolveWheelToWheelStep(
         }
       }
 
-      // Evaluar si quiere atacar y si existe un hueco lateral REAL sin salirse ni chocar con nadie
+      // Evaluar si quiere atacar / rebasar tráfico y si existe hueco lateral REAL
       const paceAdvantage = adjSpeed[i] - adjSpeed[aheadIdx];
       const hypLappingGt = car.carClass === 'HYP' && ahead.carClass === 'GT';
       const wantsAttack =
-        distAhead < (hypLappingGt ? attackDist * 1.35 : attackDist) &&
+        distAhead < (hypLappingGt ? hypPassLookahead : attackDist) &&
         (hypLappingGt ||
           paceAdvantage > -0.003 ||
           car.drsActive ||
@@ -451,66 +566,73 @@ export function resolveWheelToWheelStep(
           distAhead < overlapDist);
 
       if (wantsAttack) {
+        const reqClearance = hypLappingGt ? hypClearance : CAR_LATERAL_CLEARANCE;
         const nearbyBlockers: number[] = [];
-        for (let j = 0; j < sortedCars.length; j++) {
-          if (j === i || sortedCars[j].inPit || sortedCars[j].finished || isCarDeadDNF(sortedCars[j])) {
-            continue;
-          }
-          const dForward = sortedCars[j].totalDist - car.totalDist;
+        for (let j = 0; j < n; j++) {
+          if (!activeMask[j] || j === i) continue;
+          const dForward = signedTrackDelta(car.totalDist, sortedCars[j].totalDist);
           if (
-            Math.abs(dForward) < overlapDist * 1.2 ||
-            (dForward >= 0 && dForward < minBumperDist * 1.95)
+            Math.abs(dForward) < overlapDist * 1.3 ||
+            (dForward >= 0 && dForward < (hypLappingGt ? minBumperDist * 2.6 : minBumperDist * 1.95))
           ) {
             nearbyBlockers.push(j);
           }
         }
 
-        const isLaneOpen = (candLat: number): boolean => {
+        const isLaneOpen = (candLat: number, clearanceMult = 0.96): boolean => {
           if (Math.abs(candLat) > trackLateralLimit) return false;
           for (let b = 0; b < nearbyBlockers.length; b++) {
             const bIdx = nearbyBlockers[b];
-            if (Math.abs(candLat - targetLat[bIdx]) < CAR_LATERAL_CLEARANCE * 0.96) {
+            const bLat =
+              car.carClass === 'HYP' && sortedCars[bIdx].carClass === 'GT' && gtYieldTarget[bIdx] !== null
+                ? (gtYieldTarget[bIdx] as number) * 0.65 + sortedCars[bIdx].lateralOffset * 0.35
+                : targetLat[bIdx];
+            if (Math.abs(candLat - bLat) < reqClearance * clearanceMult) {
               return false;
             }
           }
           return true;
         };
 
-        const leftLane = aheadLat - CAR_LATERAL_CLEARANCE;
-        const leftWide = Math.max(-trackLateralLimit, aheadLat - CAR_LATERAL_CLEARANCE * 1.12);
-        const rightLane = aheadLat + CAR_LATERAL_CLEARANCE;
-        const rightWide = Math.min(trackLateralLimit, aheadLat + CAR_LATERAL_CLEARANCE * 1.12);
+        const leftLane = aheadRefLat - reqClearance;
+        const leftWide = Math.max(-trackLateralLimit, aheadRefLat - reqClearance * 1.15);
+        const rightLane = aheadRefLat + reqClearance;
+        const rightWide = Math.min(trackLateralLimit, aheadRefLat + reqClearance * 1.15);
 
-        const leftCandidates = [leftLane, leftWide];
-        const rightCandidates = [rightLane, rightWide];
+        const leftCandidates = [leftLane, leftWide, -trackLateralLimit * 0.88];
+        const rightCandidates = [rightLane, rightWide, trackLateralLimit * 0.88];
 
-        // Mantener lado si ya está abierto lateralmente para evitar bandazos
-        const alreadyLeft = car.lateralOffset <= aheadLat - 0.85;
-        const alreadyRight = car.lateralOffset >= aheadLat + 0.85;
-
+        // Si el GT ya está cediendo hacia un lado, el Hypercar toma SIEMPRE el carril opuesto
         let orderedCandidates: number[];
-        if (alreadyLeft) {
-          orderedCandidates = [...leftCandidates, ...rightCandidates];
-        } else if (alreadyRight) {
-          orderedCandidates = [...rightCandidates, ...leftCandidates];
-        } else if (upcomingTurnSign !== 0 && (isBrakingZone || upcomingCurvature > 0.24)) {
-          // Intentar primero el hueco interior de la próxima curva
+        if (aheadIsGtBeingYielded && gtYieldSide[aheadIdx] !== 0) {
           orderedCandidates =
-            upcomingTurnSign > 0
-              ? [...rightCandidates, ...leftCandidates]
-              : [...leftCandidates, ...rightCandidates];
-        } else {
-          // Elegir el lado con más asfalto libre respecto al coche precedente
-          orderedCandidates =
-            aheadLat >= 0
+            gtYieldSide[aheadIdx] > 0
               ? [...leftCandidates, ...rightCandidates]
               : [...rightCandidates, ...leftCandidates];
+        } else {
+          const alreadyLeft = car.lateralOffset <= aheadRefLat - 0.85;
+          const alreadyRight = car.lateralOffset >= aheadRefLat + 0.85;
+          if (alreadyLeft) {
+            orderedCandidates = [...leftCandidates, ...rightCandidates];
+          } else if (alreadyRight) {
+            orderedCandidates = [...rightCandidates, ...leftCandidates];
+          } else if (upcomingTurnSign !== 0 && (isBrakingZone || upcomingCurvature > 0.24)) {
+            orderedCandidates =
+              upcomingTurnSign > 0
+                ? [...rightCandidates, ...leftCandidates]
+                : [...leftCandidates, ...rightCandidates];
+          } else {
+            orderedCandidates =
+              aheadRefLat >= 0
+                ? [...leftCandidates, ...rightCandidates]
+                : [...rightCandidates, ...leftCandidates];
+          }
         }
 
         let openPassLat: number | null = null;
         for (let c = 0; c < orderedCandidates.length; c++) {
           const cand = orderedCandidates[c];
-          if (isLaneOpen(cand)) {
+          if (isLaneOpen(cand, hypLappingGt ? 0.92 : 0.96)) {
             openPassLat = cand;
             break;
           }
@@ -519,53 +641,68 @@ export function resolveWheelToWheelStep(
         if (openPassLat !== null) {
           desiredLane = openPassLat;
           battling[i] = true;
+          if (hypLappingGt) passingGT[i] = true;
 
           // Apurada de frenada ("divebomb") solo si ya abrió el hueco y va en paralelo
-          if (isBrakingZone && Math.abs(car.lateralOffset - aheadLat) >= CAR_LATERAL_CLEARANCE * 0.84) {
+          if (
+            !hypLappingGt &&
+            isBrakingZone &&
+            Math.abs(car.lateralOffset - targetLat[aheadIdx]) >= CAR_LATERAL_CLEARANCE * 0.84
+          ) {
             const diveGain =
               Math.max(0, (car.attack - 64) * 0.00045) +
               (car.paceMode === 'empujar' ? 0.009 : 0);
             adjSpeed[i] += diveGain;
           }
         } else {
-          // No hay hueco: queda encerrado sufriendo atrás esperando oportunidad
-          const peekSign = aheadLat >= 0 ? -1 : 1;
+          // No hay hueco real: se alinea esperando sin traspasar al coche de delante
+          const peekSign = aheadRefLat >= 0 ? -1 : 1;
           const peekTarget = Math.max(
             -trackLateralLimit,
-            Math.min(trackLateralLimit, aheadLat + peekSign * 0.34)
+            Math.min(trackLateralLimit, aheadRefLat + peekSign * 0.55)
           );
-          desiredLane = aheadLat * 0.65 + peekTarget * 0.35;
-          battling[i] = distAhead < minBumperDist * 1.8;
+          desiredLane = aheadRefLat * 0.4 + peekTarget * 0.6;
+          battling[i] = distAhead < minBumperDist * 1.9;
           dirtyAir[i] = true;
           blocked[i] = true;
+          if (hypLappingGt) passingGT[i] = true;
         }
       }
     }
 
-    // 4. Duelo paralelo con coches emparejados (máximo 2-3 en ancho, sin solapamiento)
-    for (let j = Math.max(0, i - 4); j < Math.min(sortedCars.length, i + 4); j++) {
-      if (i === j || sortedCars[j].inPit || sortedCars[j].finished || isCarDeadDNF(sortedCars[j])) {
-        continue;
-      }
+    // 4. Duelo paralelo con coches emparejados (circular, sin solapamiento)
+    for (let j = 0; j < n; j++) {
+      if (!activeMask[j] || i === j) continue;
       const other = sortedCars[j];
-      const dLong = Math.abs(car.totalDist - other.totalDist);
-      if (dLong >= overlapDist) continue;
+      const dLong = Math.abs(signedTrackDelta(car.totalDist, other.totalDist));
+      if (dLong >= overlapDist * 1.05) continue;
+
+      const isHypGtPair =
+        (car.carClass === 'HYP' && other.carClass === 'GT') ||
+        (car.carClass === 'GT' && other.carClass === 'HYP');
+      const pairClearance = isHypGtPair ? hypClearance * 0.96 : CAR_LATERAL_CLEARANCE;
 
       battling[i] = true;
       const dLat = desiredLane - targetLat[j];
       const absDLat = Math.abs(dLat);
 
-      if (absDLat < CAR_LATERAL_CLEARANCE) {
+      if (absDLat < pairClearance) {
         let pushDir = dLat >= 0 ? 1 : -1;
         if (Math.abs(dLat) < 0.06) {
           pushDir = targetLat[j] >= 0 ? -1 : 1;
         }
-        const needed = CAR_LATERAL_CLEARANCE - absDLat;
-        desiredLane += pushDir * needed * 0.82;
+        const needed = pairClearance - absDLat;
+        const pushShare =
+          car.carClass === 'GT' && other.carClass === 'HYP'
+            ? 0.95
+            : car.carClass === 'HYP' && other.carClass === 'GT'
+              ? 0.55
+              : 0.82;
+        desiredLane += pushDir * needed * pushShare;
       }
 
-      // Penalización en curva al rodar en paralelo (no puedes usar toda la trazada ideal)
-      if (inCorner) {
+      // Penalización en curva al rodar en paralelo
+      if (inCorner && !yielding[i]) {
         const insideWeight =
           turnSign !== 0
             ? desiredLane * turnSign > targetLat[j] * turnSign
@@ -580,21 +717,26 @@ export function resolveWheelToWheelStep(
     // Limitar estrictamente dentro de la calzada real (2-3 coches máx)
     targetLat[i] = Math.max(-trackLateralLimit, Math.min(trackLateralLimit, desiredLane));
 
-    // 5. Bloqueo longitudinal estricto: si delante hay un coche tapando tu carril, no puedes atravesarlo
-    for (let k = i - 1; k >= 0; k--) {
+    // 5. Bloqueo longitudinal estricto circular: si delante hay cualquier coche tapando el carril
+    //    (incluido un GT doblado delante de un Hypercar), NO se puede atravesar hasta abrir hueco real.
+    for (let k = 0; k < n; k++) {
+      if (!activeMask[k] || k === i) continue;
       const blocker = sortedCars[k];
-      if (blocker.inPit || blocker.finished || isCarDeadDNF(blocker)) continue;
-      const gap = blocker.totalDist - car.totalDist;
-      if (gap <= 0) continue;
-      if (gap > minBumperDist * 1.45) break;
+      const gap = signedTrackDelta(car.totalDist, blocker.totalDist);
+      if (gap <= 0 || gap > minBumperDist * 1.6) continue;
 
-      const curLatBlocked = Math.abs(car.lateralOffset - targetLat[k]) < CAR_LATERAL_CLEARANCE * 0.88;
-      const destLatBlocked = Math.abs(targetLat[i] - targetLat[k]) < CAR_LATERAL_CLEARANCE * 0.88;
+      const latClearReq =
+        car.carClass === 'HYP' && blocker.carClass === 'GT'
+          ? CAR_LATERAL_CLEARANCE * 0.95
+          : CAR_LATERAL_CLEARANCE * 0.88;
 
-      if (curLatBlocked || destLatBlocked) {
-        if (gap <= minBumperDist * 1.1) {
+      const curLatBlocked = Math.abs(car.lateralOffset - blocker.lateralOffset) < latClearReq;
+      const targetLatBlocked = Math.abs(targetLat[i] - targetLat[k]) < latClearReq * 0.94;
+
+      if (curLatBlocked || (targetLatBlocked && gap < minBumperDist * 1.25)) {
+        if (gap <= minBumperDist * 1.28) {
           const catchRate =
-            (gap - minBumperDist) / Math.max(0.0001, baseLapRate * dtSim * 2.1);
+            (gap - minBumperDist) / Math.max(0.0001, baseLapRate * dtSim * 1.8);
           const maxSafeSpeed = adjSpeed[k] + catchRate;
           if (adjSpeed[i] > maxSafeSpeed) {
             adjSpeed[i] = Math.max(0.28, maxSafeSpeed);
@@ -612,10 +754,100 @@ export function resolveWheelToWheelStep(
       inSlipstream: slipstream[i],
       inDirtyAir: dirtyAir[i],
       blockedByAhead: blocked[i],
+      isYieldingBlueFlag: yielding[i],
+      isPassingLappedGT: passingGT[i],
     });
   }
 
   return results;
+}
+
+export interface NoGhostCarRef {
+  totalDist: number;
+  lateralOffset: number;
+  carClass?: 'HYP' | 'GT';
+  inPit: boolean;
+  finished?: boolean;
+  dnf?: boolean;
+}
+
+/**
+ * Red de seguridad física post-paso (inmune a saltos de dtSim en velocidad 2x y 4x):
+ * Garantiza que dos coches activos en pista NUNCA se superpongan ni se atraviesen como fantasmas,
+ * ni en la misma vuelta ni al doblar tráfico multiclase (HYP vs GT).
+ */
+export function enforceNoGhostSeparation(
+  cars: NoGhostCarRef[],
+  trackLateralLimit: number,
+  worldLength: number
+): void {
+  const worldLen = Math.max(920, worldLength);
+  const minLongGap = 5.45 / worldLen; // ~4.85m coche + ~0.6m margen físico
+  const minLatClear = CAR_LATERAL_CLEARANCE * 0.92;
+  const hardLatOverlap = CAR_LATERAL_CLEARANCE * 0.85;
+
+  const active: NoGhostCarRef[] = [];
+  for (let i = 0; i < cars.length; i++) {
+    const c = cars[i];
+    if (!c.inPit && !c.finished && !c.dnf) {
+      active.push(c);
+    }
+  }
+
+  // Dos pasadas cortas para resolver trenes de 3 coches sin solapamientos residuales
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < active.length; i++) {
+      const a = active[i];
+      for (let j = i + 1; j < active.length; j++) {
+        const b = active[j];
+        const dForward = signedTrackDelta(a.totalDist, b.totalDist); // >0 => b está delante de a
+        if (Math.abs(dForward) >= minLongGap) continue;
+
+        const dLat = a.lateralOffset - b.lateralOffset;
+        if (Math.abs(dLat) >= minLatClear) continue;
+
+        const aIsGt = a.carClass === 'GT';
+        const bIsGt = b.carClass === 'GT';
+        const aIsHyp = a.carClass === 'HYP';
+        const bIsHyp = b.carClass === 'HYP';
+
+        // 1. Separar lateralmente primero (si es par HYP/GT, el GT cede el 82% del desplazamiento)
+        const needLat = minLatClear - Math.abs(dLat);
+        let pushSign = dLat >= 0 ? 1 : -1;
+        if (Math.abs(dLat) < 0.05) {
+          pushSign = aIsGt && bIsHyp
+            ? b.lateralOffset >= 0 ? -1 : 1
+            : aIsHyp && bIsGt
+              ? a.lateralOffset >= 0 ? 1 : -1
+              : b.lateralOffset >= 0 ? -1 : 1;
+        }
+
+        const shareA = aIsGt && bIsHyp ? 0.82 : aIsHyp && bIsGt ? 0.18 : 0.5;
+        const shareB = 1 - shareA;
+
+        a.lateralOffset = Math.max(
+          -trackLateralLimit,
+          Math.min(trackLateralLimit, a.lateralOffset + pushSign * needLat * shareA)
+        );
+        b.lateralOffset = Math.max(
+          -trackLateralLimit,
+          Math.min(trackLateralLimit, b.lateralOffset - pushSign * needLat * shareB)
+        );
+
+        // 2. Si aún tras pegar al borde de la pista siguen solapados lateralmente,
+        //    frenar/retrasar físicamente al coche perseguidor (cero atravesar fantasmas).
+        if (Math.abs(a.lateralOffset - b.lateralOffset) < hardLatOverlap) {
+          if (dForward >= 0) {
+            // b va delante, a va detrás: atrasar a respecto a b manteniendo la vuelta real de a
+            a.totalDist -= minLongGap - dForward;
+          } else {
+            // a va delante, b va detrás: atrasar b respecto a a manteniendo la vuelta real de b
+            b.totalDist -= minLongGap - (-dForward);
+          }
+        }
+      }
+    }
+  }
 }
 
 function isCarDeadDNF(car: W2WCarInput): boolean {

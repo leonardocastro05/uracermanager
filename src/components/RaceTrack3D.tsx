@@ -1261,12 +1261,12 @@ export function RaceTrack3D({
 
         if (s.camMode === 'satelite') {
             let duoZoom = 1;
-            if (useMulti && p1Entry) {
+            if (useMulti && (p1Entry || p2Entry)) {
               if (s.focusDriver === 2 && p2Entry) {
                 _satAnchor.copy(p2Entry.container.position);
-              } else if (s.focusDriver === 1) {
+              } else if (s.focusDriver === 1 && p1Entry) {
                 _satAnchor.copy(p1Entry.container.position);
-              } else if (p2Entry) {
+              } else if (p1Entry && p2Entry) {
                 // Modo 'ambos': encuadra punto medio si los dos coches van dentro del radio proporcional
                 const dist = p1Entry.container.position.distanceTo(p2Entry.container.position);
                 if (dist <= duoFrameDist) {
@@ -1278,8 +1278,17 @@ export function RaceTrack3D({
                 } else {
                   _satAnchor.copy(p1Entry.container.position);
                 }
-              } else {
+              } else if (p2Entry) {
+                _satAnchor.copy(p2Entry.container.position);
+              } else if (p1Entry) {
                 _satAnchor.copy(p1Entry.container.position);
+              }
+            } else if (useMulti && multiCars && multiCars[0]) {
+              const firstEntry = carPool.get(multiCars[0].id);
+              if (firstEntry) {
+                _satAnchor.copy(firstEntry.container.position);
+              } else {
+                built.curve.getPointAt(smoothPlayerProgress, _satAnchor);
               }
             } else {
               built.curve.getPointAt(smoothPlayerProgress, _satAnchor);

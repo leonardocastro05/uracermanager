@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ASSETS } from '../data/gameData';
 import { useGame } from '../context/GameContext';
+import { useTranslation } from '../i18n/translations';
 import { CustomStoryModal } from './CustomStoryModal';
 import { DonationModal } from './DonationModal';
 import { ImageWithFallback } from './ImageWithFallback';
@@ -16,6 +17,7 @@ export function MainMenuScreen() {
     deleteStoryAndRestart,
     showToast,
   } = useGame();
+  const { t, lang } = useTranslation();
 
   const [customStoryOpen, setCustomStoryOpen] = useState(false);
   const [donationOpen, setDonationOpen] = useState(false);
@@ -23,34 +25,27 @@ export function MainMenuScreen() {
   const customStoryUnlocked = Boolean(account.customStoryUnlocked);
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface telemetry-grid relative">
+    <div className="min-h-screen flex flex-col bg-[#07080d] relative overflow-x-hidden">
       <MainHeader />
 
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-8 py-5 sm:py-12 flex flex-col justify-center gap-5 sm:gap-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
-          <div>
-            <p className="font-label-caps text-[10px] sm:text-xs text-primary-fixed-dim tracking-[3px] mb-1.5 sm:mb-2">
-              SELECCIÓN PRINCIPAL DEL PADDOCK
-            </p>
-            <h1 className="font-display-lg text-2xl sm:text-5xl text-primary uppercase">
-              Elige tu modalidad
-            </h1>
-          </div>
-
+      {/* División a pantalla completa: Modo Historia (izquierda) y Modo Online (derecha) */}
+      <main className="relative flex-1 w-full grid grid-cols-1 lg:grid-cols-2 min-h-[calc(100vh-3.5rem)] sm:min-h-[calc(100vh-4rem)]">
+        {/* Botón flotante superior derecho: Diseña tu historia */}
+        <div className="pointer-events-none fixed lg:absolute top-16 sm:top-20 lg:top-6 right-4 sm:right-6 z-30 flex justify-end">
           <button
             type="button"
             onClick={() => setCustomStoryOpen(true)}
-            className={`self-start md:self-auto px-4 py-2.5 min-h-[42px] border flex items-center gap-2.5 cursor-pointer transition-all shadow-sm ${
+            className={`pointer-events-auto px-4 py-2.5 min-h-[42px] border backdrop-blur-md flex items-center gap-2.5 cursor-pointer transition-all shadow-[0_12px_32px_rgba(0,0,0,0.45)] ${
               customStoryUnlocked
-                ? 'bg-emerald-500/15 border-emerald-400/70 text-emerald-200 hover:bg-emerald-500/25'
-                : 'bg-[#121624]/90 border-amber-400/70 text-amber-200 hover:bg-amber-500/20'
+                ? 'bg-emerald-950/75 border-emerald-400/80 text-emerald-100 hover:bg-emerald-900/80'
+                : 'bg-[#0e1220]/85 border-amber-400/80 text-amber-200 hover:bg-amber-500/25'
             }`}
           >
             <span className="material-symbols-outlined text-lg text-amber-300">
               {customStoryUnlocked ? 'auto_stories' : 'lock'}
             </span>
             <span className="font-headline-md text-xs tracking-wider uppercase whitespace-nowrap">
-              Diseña tu historia
+              {t('menuCustomStory')}
             </span>
             <span
               className={`font-data-mono text-[10px] px-1.5 py-0.5 border whitespace-nowrap ${
@@ -59,174 +54,163 @@ export function MainMenuScreen() {
                   : 'border-amber-400/60 text-amber-300'
               }`}
             >
-              {customStoryUnlocked ? 'ACTIVO' : '3,99 €'}
+              {customStoryUnlocked ? t('menuCustomActive') : '3,99 €'}
             </span>
           </button>
         </div>
 
-        {/* Dos tarjetas principales: Modo Historia (Offline) y Modo Online */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-          {/* MODO HISTORIA / OFFLINE */}
-          <section className="glass-panel relative overflow-hidden min-h-[320px] sm:min-h-[440px] flex flex-col justify-end border border-outline-variant/50 hover:border-primary-fixed-dim/80 transition-all group">
-            <div className="absolute inset-0 z-0 transition-transform duration-700 group-hover:scale-105">
-              <ImageWithFallback
-                src={ASSETS.storyCardBg}
-                alt="Modo Historia - Bandera roja al atardecer"
-                className="w-full h-full object-cover"
-                fallbackIcon="history_edu"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#090a0f] via-[#0f1016]/82 to-[#0f1016]/25" />
+        {/* MITAD IZQUIERDA: MODO HISTORIA / OFFLINE */}
+        <section className="relative overflow-hidden min-h-[48vh] lg:min-h-full flex flex-col justify-end border-b lg:border-b-0 lg:border-r border-white/15 group">
+          <div className="absolute inset-0 z-0 transition-transform duration-700 group-hover:scale-105">
+            <ImageWithFallback
+              src={ASSETS.storyCardBg}
+              alt={t('menuStoryTitle')}
+              className="w-full h-full object-cover"
+              fallbackIcon="history_edu"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#08090f] via-[#0c0e16]/72 to-[#0b0d14]/25" />
+          </div>
+
+          <div className="relative z-10 p-6 sm:p-10 lg:p-14 xl:p-16 space-y-4 sm:space-y-6 max-w-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 pb-3">
+              <span className="font-label-caps text-[10px] tracking-[0.22em] text-primary-fixed-dim">
+                {t('menuStoryKicker')}
+              </span>
+              {story && (
+                <span className="font-data-mono text-[11px] sm:text-xs text-primary">
+                  {t('menuStoryActive')} · €{story.budgetM.toFixed(1)}M · {story.racesCompleted} GP
+                </span>
+              )}
             </div>
 
-            <div className="relative z-10 p-5 sm:p-8 space-y-4 sm:space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
-                <span className="font-label-caps text-[10px] tracking-[0.2em] text-primary-fixed-dim">
-                  CAMPAÑA OFFLINE · GESTIÓN DE ESCUDERÍA
-                </span>
-                {story && (
-                  <span className="font-data-mono text-[11px] sm:text-xs text-primary">
-                    ACTIVA · €{story.budgetM.toFixed(1)}M · {story.racesCompleted} GP
-                  </span>
-                )}
-              </div>
+            <div>
+              <h2 className="font-display-lg text-3xl sm:text-5xl xl:text-6xl text-white uppercase leading-none drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]">
+                {t('menuStoryTitle')}
+              </h2>
+              <p className="font-body-base text-slate-200/90 text-sm sm:text-base mt-3 max-w-xl leading-relaxed">
+                {t('menuStoryDesc')}
+              </p>
+            </div>
 
-              <div>
-                <h2 className="font-display-lg text-2xl sm:text-4xl text-white uppercase">
-                  Modo Historia
-                </h2>
-                <p className="font-body-base text-on-surface-variant text-sm sm:text-base mt-1.5 sm:mt-2 max-w-xl">
-                  Revive el peor día de un piloto y compite para volver a lo alto. Lo que pase después es cosa tuya...
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-2.5 sm:gap-3 pt-1">
-                {story ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={continueStory}
-                      className="flex-1 min-w-[180px] min-h-[44px] py-3 sm:py-3.5 px-5 sm:px-6 bg-primary-fixed-dim text-on-primary font-headline-md text-xs sm:text-sm tracking-widest hover:brightness-110 transition-all cursor-pointer"
-                    >
-                      CARGAR HISTORIA GUARDADA
-                    </button>
-                    <button
-                      type="button"
-                      onClick={deleteStoryAndRestart}
-                      className="w-full sm:w-auto min-h-[44px] py-3 sm:py-3.5 px-5 bg-[#090a0f]/85 border border-secondary-container/70 text-secondary font-label-caps text-xs hover:bg-secondary-container/20 transition-colors cursor-pointer"
-                    >
-                      ELIMINAR Y REINICIAR
-                    </button>
-                  </>
-                ) : (
+            <div className="flex flex-wrap gap-3 pt-1">
+              {story ? (
+                <>
                   <button
                     type="button"
-                    onClick={() => setView('category_select')}
-                    className="w-full sm:w-auto min-h-[44px] py-3.5 px-8 bg-secondary-container text-on-secondary-container font-headline-md text-sm tracking-widest hover:brightness-110 transition-all cursor-pointer"
+                    onClick={continueStory}
+                    className="flex-1 min-w-[200px] min-h-[48px] py-3.5 px-6 bg-primary-fixed-dim text-on-primary font-headline-md text-xs sm:text-sm tracking-widest hover:brightness-110 transition-all cursor-pointer shadow-lg"
                   >
-                    COMENZAR MODO HISTORIA
+                    {t('menuStoryLoad')}
                   </button>
-                )}
-              </div>
-            </div>
-          </section>
-
-          {/* MODO ONLINE (CANDADO ACTIVO · EN REMODELACIÓN, SOLO ADMIN) */}
-          <section
-            className={`glass-panel relative overflow-hidden min-h-[320px] sm:min-h-[440px] flex flex-col justify-end border transition-all group ${
-              onlineLocked
-                ? 'border-secondary-container/60'
-                : 'border-primary-fixed-dim/55 hover:border-primary-fixed-dim'
-            }`}
-          >
-            <div className="absolute inset-0 z-0 transition-transform duration-700 group-hover:scale-105">
-              <ImageWithFallback
-                src={ASSETS.onlineCardBg}
-                alt="Modo Online - Parrilla mojada al atardecer"
-                className={`w-full h-full object-cover ${onlineLocked ? 'grayscale opacity-55' : ''}`}
-                fallbackIcon="public"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#090a0f] via-[#0f1016]/85 to-[#0f1016]/35" />
-            </div>
-
-            {onlineLocked && (
-              <div className="relative z-10 m-4 sm:m-6 self-start inline-flex items-center gap-2 px-3 py-1.5 bg-[#0b0e17]/90 border border-secondary/60 text-secondary">
-                <span className="material-symbols-outlined text-base">lock</span>
-                <span className="font-label-caps text-[10px] tracking-widest">
-                  BLOQUEADO EN REMODELACIÓN · SOLO ADMIN
-                </span>
-              </div>
-            )}
-
-            <div className="relative z-10 p-5 sm:p-8 space-y-4 sm:space-y-5 mt-auto">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
-                <span className="font-label-caps text-[10px] tracking-[0.2em] text-primary-fixed-dim">
-                  {onlineLocked
-                    ? 'MODO EN REMODELACIÓN · PRÓXIMAMENTE'
-                    : 'LIGAS L–V · COMUNIDAD 24/7 · RANKED'}
-                </span>
-                <span
-                  className={`font-data-mono text-[11px] sm:text-xs flex items-center gap-1.5 ${
-                    onlineLocked ? 'text-secondary' : 'text-emerald-300'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-sm">
-                    {onlineLocked ? 'lock' : 'public'}
-                  </span>
-                  {onlineLocked
-                    ? 'ACCESO CERRADO'
-                    : `NVL ONLINE ${onlineProfile.onlineLevel} · ${account.onlineWins}W / ${account.onlineRaces}R`}
-                </span>
-              </div>
-
-              <div>
-                <h2 className="font-display-lg text-2xl sm:text-4xl text-white uppercase">
-                  Modo Online
-                </h2>
-                <p className="font-body-base text-on-surface-variant text-sm sm:text-base mt-1.5 sm:mt-2 max-w-xl">
-                  {onlineLocked
-                    ? 'Estamos rediseñando y limpiando el modo multijugador Online para ofrecer una experiencia mucho más pulida. Disponible solo para administración.'
-                    : 'Compite en ligas diarias con horarios reales, carreras infinitas de comunidad, foro en vivo, práctica, clasificación y podio.'}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={deleteStoryAndRestart}
+                    className="w-full sm:w-auto min-h-[48px] py-3.5 px-5 bg-[#090a0f]/85 border border-secondary-container/70 text-secondary font-label-caps text-xs hover:bg-secondary-container/20 transition-colors cursor-pointer"
+                  >
+                    {t('menuStoryReset')}
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    if (onlineLocked) {
-                      showToast('Modo Online cerrado por remodelación. Solo disponible para la cuenta Admin.');
-                      return;
-                    }
-                    setView('online_mode');
-                  }}
-                  className={`w-full sm:w-auto min-h-[44px] py-3.5 px-8 font-headline-md text-xs sm:text-sm tracking-widest transition-all flex items-center justify-center gap-2 ${
-                    onlineLocked
-                      ? 'bg-[#121622] border border-secondary/60 text-secondary hover:bg-secondary/10 cursor-not-allowed'
-                      : 'bg-primary-fixed-dim text-on-primary hover:brightness-110 cursor-pointer'
-                  }`}
+                  onClick={() => setView('category_select')}
+                  className="w-full sm:w-auto min-h-[48px] py-3.5 px-8 bg-secondary-container text-on-secondary-container font-headline-md text-xs sm:text-sm tracking-widest hover:brightness-110 transition-all cursor-pointer shadow-lg"
                 >
-                  <span className="material-symbols-outlined text-base">
-                    {onlineLocked ? 'lock' : 'public'}
-                  </span>
-                  {onlineLocked ? 'MODO ONLINE BLOQUEADO' : 'ENTRAR AL MODO ONLINE'}
+                  {t('menuStoryStart')}
                 </button>
-              </div>
+              )}
             </div>
-          </section>
-        </div>
+          </div>
+        </section>
 
-        {/* Botón discreto de Donaciones (EXCLUSIVO del menú principal, abajo a la derecha) */}
-        <div className="flex justify-end pt-1 pb-8 sm:pb-6">
-          <button
-            type="button"
-            onClick={() => setDonationOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0b101d]/85 hover:bg-rose-950/80 border border-rose-400/45 text-rose-200 hover:text-white text-[11px] font-semibold tracking-wide transition-colors cursor-pointer shadow-md"
-            title="Apoyo voluntario para mantener vivo uRacerManager"
-          >
-            <span className="material-symbols-outlined text-sm text-rose-400">favorite</span>
-            <span>Donaciones</span>
-          </button>
-        </div>
+        {/* MITAD DERECHA: MODO ONLINE */}
+        <section className="relative overflow-hidden min-h-[48vh] lg:min-h-full flex flex-col justify-end group">
+          <div className="absolute inset-0 z-0 transition-transform duration-700 group-hover:scale-105">
+            <ImageWithFallback
+              src={ASSETS.onlineCardBg}
+              alt={t('menuOnlineTitle')}
+              className={`w-full h-full object-cover ${onlineLocked ? 'grayscale opacity-55' : ''}`}
+              fallbackIcon="public"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#08090f] via-[#0c0e16]/72 to-[#0b0d14]/25" />
+          </div>
+
+          {onlineLocked && (
+            <div className="relative z-10 m-6 sm:m-10 self-start inline-flex items-center gap-2 px-3 py-1.5 bg-[#0b0e17]/90 border border-secondary/60 text-secondary">
+              <span className="material-symbols-outlined text-base">lock</span>
+              <span className="font-label-caps text-[10px] tracking-widest">
+                {t('menuOnlineLockedBadge')}
+              </span>
+            </div>
+          )}
+
+          <div className="relative z-10 p-6 sm:p-10 lg:p-14 xl:p-16 pb-20 lg:pb-16 space-y-4 sm:space-y-6 mt-auto max-w-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 pb-3">
+              <span className="font-label-caps text-[10px] tracking-[0.22em] text-primary-fixed-dim">
+                {onlineLocked ? t('menuOnlineKickerLocked') : t('menuOnlineKickerOpen')}
+              </span>
+              <span
+                className={`font-data-mono text-[11px] sm:text-xs flex items-center gap-1.5 ${
+                  onlineLocked ? 'text-secondary' : 'text-emerald-300'
+                }`}
+              >
+                <span className="material-symbols-outlined text-sm">
+                  {onlineLocked ? 'lock' : 'public'}
+                </span>
+                {onlineLocked
+                  ? t('menuOnlineClosed')
+                  : `${t('menuOnlineLevel')} ${onlineProfile.onlineLevel} · ${account.onlineWins}W / ${account.onlineRaces}R`}
+              </span>
+            </div>
+
+            <div>
+              <h2 className="font-display-lg text-3xl sm:text-5xl xl:text-6xl text-white uppercase leading-none drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]">
+                {t('menuOnlineTitle')}
+              </h2>
+              <p className="font-body-base text-slate-200/90 text-sm sm:text-base mt-3 max-w-xl leading-relaxed">
+                {onlineLocked ? t('menuOnlineDescLocked') : t('menuOnlineDescOpen')}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onlineLocked) {
+                    showToast(
+                      lang === 'en'
+                        ? 'Online Mode is locked for rework. Admin account only.'
+                        : 'Modo Online cerrado por remodelación. Solo disponible para la cuenta Admin.'
+                    );
+                    return;
+                  }
+                  setView('online_mode');
+                }}
+                className={`w-full sm:w-auto min-h-[48px] py-3.5 px-8 font-headline-md text-xs sm:text-sm tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${
+                  onlineLocked
+                    ? 'bg-[#121622]/90 border border-secondary/60 text-secondary hover:bg-secondary/10 cursor-not-allowed'
+                    : 'bg-primary-fixed-dim text-on-primary hover:brightness-110 cursor-pointer'
+                }`}
+              >
+                <span className="material-symbols-outlined text-base">
+                  {onlineLocked ? 'lock' : 'public'}
+                </span>
+                {onlineLocked ? t('menuOnlineBtnLocked') : t('menuOnlineBtnOpen')}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Botón flotante inferior derecho: Donaciones (EXCLUSIVO del menú principal) */}
+        <button
+          type="button"
+          onClick={() => setDonationOpen(true)}
+          className="absolute bottom-5 right-5 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0b101d]/85 hover:bg-rose-950/90 backdrop-blur-md border border-rose-400/55 text-rose-100 hover:text-white text-[11px] font-semibold tracking-wide transition-colors cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          title={t('menuDonationsTitle')}
+        >
+          <span className="material-symbols-outlined text-sm text-rose-400">favorite</span>
+          <span>{t('menuDonations')}</span>
+        </button>
       </main>
 
       <CustomStoryModal open={customStoryOpen} onClose={() => setCustomStoryOpen(false)} />
@@ -234,4 +218,3 @@ export function MainMenuScreen() {
     </div>
   );
 }
-

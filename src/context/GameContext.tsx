@@ -117,6 +117,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   musicSource: 'rock_synth',
   quality3D: 'auto',
   defaultRaceCamera: 'satelite',
+  language: 'es',
 };
 
 const DEFAULT_LIVERY: CarLivery = {
@@ -977,6 +978,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               ? parsed.quality3D
               : 'auto',
           defaultRaceCamera: parsed.defaultRaceCamera === 'seguir' ? 'seguir' : 'satelite',
+          language: parsed.language === 'en' ? 'en' : 'es',
         };
       }
     } catch {

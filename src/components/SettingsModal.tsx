@@ -1,5 +1,6 @@
 import React from 'react';
 import { useGame } from '../context/GameContext';
+import { useTranslation } from '../i18n/translations';
 
 export function SettingsModal() {
   const {
@@ -8,6 +9,7 @@ export function SettingsModal() {
     setSettingsOpen,
     updateSettings,
   } = useGame();
+  const { t } = useTranslation();
 
   if (!settingsOpen) return null;
 
@@ -25,10 +27,10 @@ export function SettingsModal() {
             <span className="material-symbols-outlined text-primary-fixed-dim">tune</span>
             <div>
               <h2 className="font-headline-md text-lg text-white">
-                AJUSTES
+                {t('settingsTitle')}
               </h2>
               <p className="font-data-mono text-[10px] text-on-surface-variant">
-                AUDIO Y GRÁFICOS
+                {t('settingsSubtitle')}
               </p>
             </div>
           </div>
@@ -36,7 +38,7 @@ export function SettingsModal() {
             type="button"
             onClick={() => setSettingsOpen(false)}
             className="p-1.5 border border-outline-variant/40 text-on-surface-variant hover:text-white cursor-pointer"
-            aria-label="Cerrar ajustes"
+            aria-label={t('settingsClose')}
           >
             <span className="material-symbols-outlined text-lg block">close</span>
           </button>
@@ -44,11 +46,49 @@ export function SettingsModal() {
 
         {/* Contenido */}
         <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto custom-scrollbar">
+          {/* SECCIÓN 0: IDIOMA / LANGUAGE */}
+          <section className="space-y-3">
+            <span className="font-label-caps text-xs text-primary-fixed-dim block border-b border-outline-variant/25 pb-2">
+              {t('settingsLangSection')}
+            </span>
+            <div className="bg-[#090a0f] border border-outline-variant/30 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="font-label-caps text-[10px] text-on-surface-variant block">
+                  {t('settingsLangLabel')}
+                </span>
+                <p className="text-xs text-on-surface-variant/80 mt-0.5">
+                  {t('settingsLangHint')}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 shrink-0 min-w-[190px]">
+                {(
+                  [
+                    { id: 'es', label: 'ESPAÑOL' },
+                    { id: 'en', label: 'ENGLISH' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => updateSettings({ language: item.id })}
+                    className={`py-2 px-3 font-label-caps text-[10px] border cursor-pointer transition-colors ${
+                      settings.language === item.id
+                        ? 'bg-primary-fixed-dim/20 border-primary-fixed-dim text-primary-fixed-dim'
+                        : 'border-outline-variant/30 text-on-surface-variant hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+
           {/* SECCIÓN 1: AUDIO Y MÚSICA */}
           <section className="space-y-4">
             <div className="flex items-center justify-between border-b border-outline-variant/25 pb-2">
               <span className="font-label-caps text-xs text-primary-fixed-dim">
-                AUDIO Y MÚSICA
+                {t('settingsAudioSection')}
               </span>
               <button
                 type="button"
@@ -59,7 +99,7 @@ export function SettingsModal() {
                     : 'bg-secondary/15 border-secondary text-secondary'
                 }`}
               >
-                {settings.audioEnabled ? 'SONIDO ACTIVADO' : 'SILENCIADO'}
+                {settings.audioEnabled ? t('settingsAudioOn') : t('settingsAudioOff')}
               </button>
             </div>
 
@@ -67,7 +107,7 @@ export function SettingsModal() {
               <div className="bg-[#090a0f] border border-outline-variant/30 p-3.5 space-y-2">
                 <div className="flex justify-between text-xs">
                   <span className="font-label-caps text-[10px] text-on-surface-variant">
-                    VOLUMEN MÚSICA
+                    {t('settingsMusicVol')}
                   </span>
                   <span className="font-data-mono text-primary-fixed-dim tabular-nums">
                     {settings.musicVolume}%
@@ -86,7 +126,7 @@ export function SettingsModal() {
               <div className="bg-[#090a0f] border border-outline-variant/30 p-3.5 space-y-2">
                 <div className="flex justify-between text-xs">
                   <span className="font-label-caps text-[10px] text-on-surface-variant">
-                    VOLUMEN EFECTOS
+                    {t('settingsSfxVol')}
                   </span>
                   <span className="font-data-mono text-primary-fixed-dim tabular-nums">
                     {settings.sfxVolume}%
@@ -102,25 +142,24 @@ export function SettingsModal() {
                 />
               </div>
             </div>
-
           </section>
 
           {/* SECCIÓN 2: GRÁFICOS 3D Y CÁMARA */}
           <section className="space-y-3">
             <span className="font-label-caps text-xs text-primary-fixed-dim block border-b border-outline-variant/25 pb-2">
-              MOTOR 3D Y CÁMARA
+              {t('settingsGraphicsSection')}
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="bg-[#090a0f] border border-outline-variant/30 p-3.5 space-y-2">
                 <span className="font-label-caps text-[10px] text-on-surface-variant block">
-                  CALIDAD DE RENDERIZADO 3D
+                  {t('settingsQualityLabel')}
                 </span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { id: 'auto', label: 'AUTO' },
-                      { id: 'alta', label: 'ALTA' },
-                      { id: 'rendimiento', label: 'RÁPIDA' },
+                      { id: 'auto', label: t('settingsQualityAuto') },
+                      { id: 'alta', label: t('settingsQualityHigh') },
+                      { id: 'rendimiento', label: t('settingsQualityFast') },
                     ] as const
                   ).map((q) => (
                     <button
@@ -141,13 +180,13 @@ export function SettingsModal() {
 
               <div className="bg-[#090a0f] border border-outline-variant/30 p-3.5 space-y-2">
                 <span className="font-label-caps text-[10px] text-on-surface-variant block">
-                  CÁMARA INICIAL EN CARRERA
+                  {t('settingsCamLabel')}
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
-                      { id: 'satelite', label: 'SATÉLITE 3D' },
-                      { id: 'seguir', label: 'SEGUIR PILOTO' },
+                      { id: 'satelite', label: t('settingsCamSat') },
+                      { id: 'seguir', label: t('settingsCamFollow') },
                     ] as const
                   ).map((cam) => (
                     <button

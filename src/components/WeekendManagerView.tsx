@@ -126,6 +126,8 @@ export function WeekendManagerView({
   const [qualySpeed, setQualySpeed] = useState<1 | 2 | 4>(2);
   const [qualyCamMode, setQualyCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
   const [qualyFocusDriver, setQualyFocusDriver] = useState<'ambos' | 1 | 2>('ambos');
+  const [qualyStartPickerOpen, setQualyStartPickerOpen] = useState(false);
+  const [qualyStartSlot, setQualyStartSlot] = useState<1 | 2 | 3>(1);
   const wasQualyRunningBeforePhotoRef = useRef(false);
 
   const handleQualyCamModeChange = (next: CameraMode3D) => {
@@ -345,9 +347,21 @@ export function WeekendManagerView({
     return order.find((c) => (stock[c] ?? 0) > 0) ?? null;
   };
 
-  const startQualySession = () => {
+  const handleRequestStartQualy = () => {
     const activeStory = storyRef.current;
     if (!activeStory) return;
+    if (isSharedCarDiscipline(activeStory.discipline) && activeStory.drivers.length > 1) {
+      setQualyStartSlot(1);
+      setQualyStartPickerOpen(true);
+      return;
+    }
+    startQualySession(1);
+  };
+
+  const startQualySession = (initialSlot: 1 | 2 | 3 = 1) => {
+    const activeStory = storyRef.current;
+    if (!activeStory) return;
+    setQualyStartPickerOpen(false);
     const isSharedCar = isSharedCarDiscipline(activeStory.discipline);
     const isGTMode = activeStory.discipline === 'gt';
     const isGTD1Mode = isGTMode && activeStory.seriesTierIndex === 0;
@@ -403,18 +417,26 @@ export function WeekendManagerView({
         : p1StartComp;
 
     if (isSharedCar) {
+      const safeStartIdx = Math.max(
+        0,
+        Math.min(Math.max(0, activeStory.drivers.length - 1), initialSlot - 1)
+      );
+      const startSlot = (safeStartIdx + 1) as 1 | 2 | 3;
+      const startDrv = activeStory.drivers[safeStartIdx];
+      const startFullName = startDrv?.name ?? `Piloto ${startSlot}`;
+      const startSurname = startFullName.trim().split(/\s+/).slice(-1)[0];
       initialCars.push({
-        id: activeStory.drivers[0]?.id ?? 'p1',
+        id: startDrv?.id ?? 'p1',
         driverIndex: 1,
-        activeSlot: 1,
-        fullName: activeStory.drivers[0]?.name ?? 'Piloto 1',
-        shortName: p1SurnameLocal,
+        activeSlot: startSlot,
+        fullName: startFullName,
+        shortName: startSurname,
         teamName: activeStory.teamName,
         teamColor: activeStory.livery.primaryColor,
         secondaryColor: activeStory.livery.secondaryColor,
         accentColor: activeStory.livery.accentColor,
         number: activeStory.livery.number || '21',
-        skill: p1Skill,
+        skill: startDrv?.pace ?? p1Skill,
         pitSlotIndex: 2,
         pitBoxT: pBoxT,
         inPit: true,
@@ -662,6 +684,27 @@ export function WeekendManagerView({
     setQualyCarsState(updated);
   };
 
+  const selectQualyBoxDriver = (driverIdx: 1 | 2, targetSlot: 1 | 2 | 3) => {
+    const activeStory = storyRef.current;
+    if (!activeStory || !isSharedCarDiscipline(activeStory.discipline)) return;
+    const targetDrv = activeStory.drivers[targetSlot - 1];
+    if (!targetDrv) return;
+    const targetName = targetDrv.name;
+    const updated = qualyCarsRef.current.map((car) => {
+      if (car.driverIndex !== driverIdx || !car.inPit || car.pitPhase !== 'stopped') return car;
+      return {
+        ...car,
+        activeSlot: targetSlot,
+        fullName: targetName,
+        shortName: targetName.trim().split(/\s+/).slice(-1)[0],
+        skill: targetDrv.pace ?? car.skill,
+        pitPendingSwapSlot: undefined,
+      };
+    });
+    qualyCarsRef.current = updated;
+    setQualyCarsState(updated);
+  };
+
   const requestQualyPitStop = (driverIdx: 1 | 2, swapToSlot?: 1 | 2 | 3) => {
     const activeStory = storyRef.current;
     if (!activeStory) return;
@@ -688,13 +731,15 @@ export function WeekendManagerView({
           nextCar.tyreWear = 100;
           nextCar.tyreChargedForStint = true;
         }
-        if (swapToSlot && isSharedCar) {
+        if (swapToSlot && isSharedCar && swapToSlot !== nextCar.activeSlot) {
           const targetDrv = activeStory.drivers[swapToSlot - 1];
           const targetName = targetDrv?.name ?? `Piloto ${swapToSlot}`;
           nextCar.activeSlot = swapToSlot;
           nextCar.fullName = targetName;
           nextCar.shortName = targetName.trim().split(/\s+/).slice(-1)[0];
           nextCar.skill = targetDrv?.pace ?? nextCar.skill;
+          nextCar.pitPendingSwapSlot = undefined;
+        } else {
           nextCar.pitPendingSwapSlot = undefined;
         }
         nextCar.freshTyresLaps = 2;
@@ -1344,6 +1389,17 @@ export function WeekendManagerView({
                 rivalProgress={p2LapProgress}
                 drsActive={speedKmh > 272}
                 camModeOverride="satelite"
+                focusDriver={
+                  isSinglePracticeDriver
+                    ? practiceDriverSlot === 2
+                      ? 2
+                      : 1
+                    : practiceScope === 'p2'
+                      ? 2
+                      : practiceScope === 'p1'
+                        ? 1
+                        : 'ambos'
+                }
                 hideCameraDock
                 hideTopBadge
                 zoomHudClassName="bottom-32 sm:bottom-24 lg:bottom-4 right-3"
@@ -1873,7 +1929,7 @@ export function WeekendManagerView({
                 {phase === 'qualy' && (
                   <button
                     type="button"
-                    onClick={startQualySession}
+                    onClick={handleRequestStartQualy}
                     className="px-6 py-3 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-wider hover:brightness-110 cursor-pointer"
                   >
                     SALIR A CLASIFICACIÓN (3:00)
@@ -2127,32 +2183,41 @@ export function WeekendManagerView({
                   </span>
                   <span className="font-data-mono text-amber-300">RIT {gtActiveDrv?.pace ?? 72}</span>
                 </div>
-                {isResistencia && (
-                  <div className="grid grid-cols-3 gap-1">
-                    {([1, 2, 3] as const).map((s) => {
-                      const d = getSlotDriver(s);
-                      const isCur = gtActiveSlot === s;
-                      const isNext = qc.pitPendingSwapSlot === s;
-                      return (
-                        <button
-                          key={s}
-                          type="button"
-                          disabled={isCur || !qualyRunning || qualyReturningToPits}
-                          onClick={() => requestQualyPitStop(slot, s)}
-                          className={`py-1 px-1 border font-data-mono text-[9px] truncate ${
-                            isCur
-                              ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim font-bold'
-                              : isNext
-                                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 font-bold'
-                                : 'border-white/10 text-on-surface-variant hover:border-white/40 cursor-pointer'
-                          }`}
-                        >
-                          {s}. {getSlotSurname(s)} {d ? `(${d.pace})` : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <div
+                  className={`grid ${isResistencia ? 'grid-cols-3' : 'grid-cols-2'} gap-1`}
+                >
+                  {(isResistencia ? ([1, 2, 3] as const) : ([1, 2] as const)).map((s) => {
+                    const d = getSlotDriver(s);
+                    const isCur = gtActiveSlot === s;
+                    const isNext = qc.pitPendingSwapSlot === s;
+                    const stoppedInBox = qc.inPit && qc.pitPhase === 'stopped';
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        disabled={
+                          (isCur && !stoppedInBox) || !qualyRunning || qualyReturningToPits
+                        }
+                        onClick={() => {
+                          if (stoppedInBox) {
+                            selectQualyBoxDriver(slot, s);
+                          } else {
+                            requestQualyPitStop(slot, s);
+                          }
+                        }}
+                        className={`py-1 px-1 border font-data-mono text-[9px] truncate ${
+                          isCur
+                            ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim font-bold'
+                            : isNext
+                              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 font-bold'
+                              : 'border-white/10 text-on-surface-variant hover:border-white/40 cursor-pointer'
+                        }`}
+                      >
+                        {s}. {getSlotSurname(s)} {d ? `(${d.pace})` : ''}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -2167,7 +2232,14 @@ export function WeekendManagerView({
                   (qc.inPit && qc.pitPhase !== 'stopped') ||
                   !canExitFromStock
                 }
-                onClick={() => requestQualyPitStop(slot, isSharedCar ? gtOtherSlot : undefined)}
+                onClick={() =>
+                  requestQualyPitStop(
+                    slot,
+                    isSharedCar && !(qc.inPit && qc.pitPhase === 'stopped')
+                      ? gtOtherSlot
+                      : undefined
+                  )
+                }
                 className={`flex-1 h-9 sm:h-8 font-headline-md text-[10px] tracking-wider cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                   qc.inPit
                     ? qc.pitPhase === 'stopped'
@@ -2185,7 +2257,7 @@ export function WeekendManagerView({
                   : qc.inPit
                     ? qc.pitPhase === 'stopped'
                       ? isSharedCar
-                        ? `CAMBIAR → ${gtOtherSurname}`
+                        ? `SALIR (${getSlotSurname(gtActiveSlot)})`
                         : !canExitFromStock
                           ? 'SIN STOCK'
                           : 'SOLTAR'
@@ -3455,7 +3527,7 @@ export function WeekendManagerView({
             {phase === 'qualy' && (
               <button
                 type="button"
-                onClick={startQualySession}
+                onClick={handleRequestStartQualy}
                 className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-[0_8px_20px_rgba(245,158,11,0.32)] font-headline-md text-xs font-bold tracking-widest transition-all cursor-pointer shrink-0"
               >
                 EMPEZAR QUALY (3:00)
@@ -3635,6 +3707,104 @@ export function WeekendManagerView({
             </div>
           </div>
         </>
+      )}
+
+      {qualyStartPickerOpen && story && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setQualyStartPickerOpen(false);
+          }}
+        >
+          <div className="w-full max-w-lg bg-white/95 backdrop-blur-xl border border-white shadow-2xl p-6 space-y-5 text-slate-900 font-store">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider block">
+                  Clasificación · Coche compartido
+                </span>
+                <h3 className="text-xl font-extrabold text-slate-900 mt-0.5">
+                  ¿Con qué piloto quieres salir?
+                </h3>
+                <p className="text-xs text-slate-600 mt-1">
+                  Elige el piloto titular que tomará primero el volante en los 3:00 de qualy. Podrás
+                  relevar en boxes cuando quieras.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQualyStartPickerOpen(false)}
+                className="text-slate-500 hover:text-slate-900 p-1 cursor-pointer"
+                aria-label="Cerrar selector de piloto"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              {story.drivers.map((drv, idx) => {
+                const slotNum = (idx + 1) as 1 | 2 | 3;
+                const active = qualyStartSlot === slotNum;
+                return (
+                  <button
+                    key={drv.id}
+                    type="button"
+                    onClick={() => setQualyStartSlot(slotNum)}
+                    className={`p-3 border flex items-center gap-3 text-left cursor-pointer transition-all ${
+                      active
+                        ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/50'
+                        : 'bg-white border-slate-200 hover:border-amber-300'
+                    }`}
+                  >
+                    <PersonPortrait
+                      seedKey={drv.name}
+                      role="driver"
+                      teamColor={
+                        slotNum === 3
+                          ? '#10b981'
+                          : slotNum === 2
+                            ? '#f59e0b'
+                            : story.livery.primaryColor
+                      }
+                      size={42}
+                      className="shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <span className="text-sm font-extrabold text-slate-900 block truncate">
+                        Piloto {slotNum} · {drv.name}
+                      </span>
+                      <span className="text-xs text-slate-600 font-semibold tabular-nums">
+                        Ritmo {drv.pace} · Ataque {drv.attack} · Defensa {drv.defense}
+                      </span>
+                    </div>
+                    {active && (
+                      <span className="material-symbols-outlined text-amber-600 text-xl shrink-0">
+                        check_circle
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setQualyStartPickerOpen(false)}
+                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold text-xs cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => startQualySession(qualyStartSlot)}
+                className="px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+              >
+                <span className="material-symbols-outlined text-base">flag</span>
+                Salir a Qualy (3:00)
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

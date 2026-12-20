@@ -25,6 +25,7 @@ import {
   getOnlineHqUpgradeCostM,
   getWeeklyRankedPrizeM,
   HELMET_SKINS,
+  INITIAL_ONLINE_CAR_STATS,
   INTELLIGENCE_PACKS,
   levelToStars,
   MONEY_PACKS,
@@ -1685,9 +1686,16 @@ async function startServer() {
     }
 
     const save = await getUserSave(user.id);
+    if (!save.onlineProfile.activeLeagueId) {
+      res.status(400).json({
+        error:
+          'Los Puntos de Inteligencia solo funcionan dentro de una liga activa. Únete a una liga para usarlos.',
+      });
+      return;
+    }
     if (save.onlineProfile.intelligencePoints < 1) {
       res.status(400).json({
-        error: 'No tienes Puntos de Inteligencia. Completa carreras o visita la Tienda.',
+        error: 'No tienes Puntos de Inteligencia. Completa carreras de liga o visita la Tienda.',
       });
       return;
     }
@@ -2409,10 +2417,19 @@ async function startServer() {
           ],
         };
 
+    const switchingLeague =
+      save.onlineProfile.activeLeagueId !== null &&
+      save.onlineProfile.activeLeagueId !== league.id;
     const nextProfile = {
       ...save.onlineProfile,
       activeLeagueId: league.id,
       joinedLeagueIds: [league.id],
+      ...(switchingLeague
+        ? {
+            intelligencePoints: 0,
+            carStats: { ...INITIAL_ONLINE_CAR_STATS },
+          }
+        : {}),
     };
 
     await withTransaction(async (session) => {
@@ -2459,13 +2476,17 @@ async function startServer() {
     };
 
     const nextJoined = save.onlineProfile.joinedLeagueIds.filter((id) => id !== leagueId);
+    const nextActive =
+      save.onlineProfile.activeLeagueId === leagueId
+        ? nextJoined[0] ?? null
+        : save.onlineProfile.activeLeagueId;
     const nextProfile = {
       ...save.onlineProfile,
       joinedLeagueIds: nextJoined,
-      activeLeagueId:
-        save.onlineProfile.activeLeagueId === leagueId
-          ? nextJoined[0] ?? null
-          : save.onlineProfile.activeLeagueId,
+      activeLeagueId: nextActive,
+      // Al salir de la liga se resetean los Puntos de Inteligencia y mejoras del coche para no arrastrar ventaja
+      intelligencePoints: 0,
+      carStats: { ...INITIAL_ONLINE_CAR_STATS },
     };
 
     await withTransaction(async (session) => {
@@ -2944,7 +2965,10 @@ async function startServer() {
       onlineXp: newTotalXp,
       onlineLevel: levelState.level,
       coins: save.onlineProfile.coins + coinsEarned,
-      intelligencePoints: save.onlineProfile.intelligencePoints + intelligenceEarned,
+      intelligencePoints: isSeasonFinish
+        ? 0
+        : save.onlineProfile.intelligencePoints + intelligenceEarned,
+      ...(isSeasonFinish ? { carStats: { ...INITIAL_ONLINE_CAR_STATS } } : {}),
       onlineBudgetM: Number((save.onlineProfile.onlineBudgetM + totalPrizeM).toFixed(2)),
       onlineFama: Math.min(200, save.onlineProfile.onlineFama + (wonRace ? 4 : 1)),
       weeklyWins: save.onlineProfile.weeklyWins + (wonRace ? 1 : 0),
@@ -2975,6 +2999,23 @@ async function startServer() {
     await withTransaction(async (session) => {
       await savePublicLeague(updatedLeague, null, session);
       await saveUserOnlineProfile(user.id, nextProfile, session);
+      if (isSeasonFinish) {
+        // Resetear también los Puntos de Inteligencia y mejoras del resto de miembros reales de la liga
+        for (const member of league.members) {
+          if (member.id === user.id || !member.id.startsWith('usr_')) continue;
+          const mSave = await getUserSave(member.id);
+          if (mSave.onlineProfile.activeLeagueId !== league.id) continue;
+          await saveUserOnlineProfile(
+            member.id,
+            {
+              ...mSave.onlineProfile,
+              intelligencePoints: 0,
+              carStats: { ...INITIAL_ONLINE_CAR_STATS },
+            },
+            session
+          );
+        }
+      }
       await updateUserOnlineStats(
         user.id,
         nextAccountXp,
@@ -3238,9 +3279,7 @@ async function startServer() {
     const newTotalXp = save.onlineProfile.onlineXp + xpEarned;
     const levelState = computeOnlineLevelProgress(newTotalXp);
 
-    const intelLvl =
-      save.onlineProfile.hqBuildings.find((b) => b.id === 'inteligencia')?.level ?? 1;
-    const intelligenceEarned = getIntelligencePointsPerRace(intelLvl);
+    const intelligenceEarned = 0; // Los Puntos de Inteligencia solo se ganan y usan dentro de una liga activa
     const fiabilidadLvl =
       save.onlineProfile.hqBuildings.find((b) => b.id === 'fiabilidad')?.level ?? 1;
     const healthLoss = computeOnlineHealthLossPerRace(save.onlineProfile.titularDriver.physical);

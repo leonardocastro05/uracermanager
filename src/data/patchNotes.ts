@@ -15,6 +15,39 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.22',
+    date: '20 Dic 2026',
+    title: 'Físicas multiclase sin fantasmas, menú a pantalla completa, inglés y arreglos clave',
+    summary:
+      'Corregimos la cámara de práctica con el segundo piloto y la salida inicial de clasificación, estrenamos el menú principal dividido a pantalla completa e inglés en Ajustes, limpiamos el Modo Online y rehicimos las físicas Hypercar vs GT para que nunca se atraviesen como fantasmas.',
+    changes: [
+      {
+        category: 'BALANCE',
+        text: 'Físicas multiclase realistas (Hypercar vs GT): ahora se usa distancia circular real del circuito incluso al doblar coches. Los GT detectan con antelación a los Hypercars, se apartan claramente hacia el borde opuesto y levantan ligeramente, mientras un escudo anti-fantasma impide superposiciones a 1x, 2x y 4x.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Cámara de práctica con el segundo piloto corregida: la vista Satélite sigue correctamente al piloto 2 cuando rueda en solitario en lugar de quedarse detenida en la pista.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Selector de piloto inicial en Clasificación (GT y Resistencia): ahora pregunta qué piloto quieres sacar primero antes de empezar la sesión y permite cambiar de piloto en el box sin lanzar el coche antes de tiempo.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Menú principal rediseñado a pantalla completa dividida (Modo Historia a la izquierda y Modo Online a la derecha), manteniendo «Diseña tu historia» y «Donaciones» flotando limpiamente por encima.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Idioma inglés añadido en Ajustes (Español / English) con traducción instantánea del menú, cabecera, ajustes e indicadores principales.',
+      },
+      {
+        category: 'BALANCE',
+        text: 'Modo Online depurado: retiramos la pestaña de Proveedores del coche y limitamos los Puntos de Inteligencia (y mejoras de monoplaza) estrictamente a la liga activa, reseteándolos al salir, cambiar de liga o terminar la temporada (las carreras de comunidad no otorgan Puntos de Inteligencia).',
+      },
+    ],
+  },
+  {
     version: 'v0.9.21',
     date: '19 Dic 2026',
     title: 'Diseña tu historia (3,99 €), Donaciones en el menú y ajuste de cámaras',
