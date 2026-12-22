@@ -15,6 +15,31 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.24',
+    date: '22 Dic 2026',
+    title: 'PWA instalable, modo móvil horizontal y guía gratuita (0 €)',
+    summary:
+      'uRacer Manager ya se puede instalar en Android, iPhone y PC desde el navegador en orientación horizontal fija, con iconos de marca, indicador sin conexión y controles táctiles mejorados.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'App Web Progresiva (PWA) completa: manifiesto en horizontal fija, iconos 192/512/maskable/iOS, actualización automática de la interfaz y caché segura que nunca guarda datos de ligas ni API.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Botón «Instalar App» en la cabecera y en Ajustes (con guía paso a paso para iPhone/iPad) y banner discreto cuando se pierde la conexión.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Experiencia móvil horizontal mejorada: áreas seguras para muescas, aviso giratorio opcional si sostienes el móvil en vertical, botones de carrera más grandes para el pulgar y opción para ocultar/mostrar el HUD de estrategia.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Soporte listo para verificación de dominio (assetlinks.json) y guía gratuita para publicar en itch.io o generar un APK descargable gratis con PWABuilder manteniendo Stripe.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.23',
     date: '22 Dic 2026',
     title: 'Paradas en boxes sin repostar en GT y tiempo real de combustible',

@@ -1,6 +1,7 @@
 import React from 'react';
 import { useGame } from '../context/GameContext';
 import { useTranslation } from '../i18n/translations';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export function SettingsModal() {
   const {
@@ -205,6 +206,14 @@ export function SettingsModal() {
                 </div>
               </div>
             </div>
+          </section>
+
+          {/* SECCIÓN 3: APLICACIÓN MÓVIL / PWA */}
+          <section className="space-y-3">
+            <span className="font-label-caps text-xs text-primary-fixed-dim block border-b border-outline-variant/25 pb-2">
+              {t('pwaPanelTitle')}
+            </span>
+            <PWAInstallButton variant="panel" />
           </section>
         </div>
       </div>

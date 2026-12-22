@@ -5,6 +5,7 @@ import { useGame } from '../context/GameContext';
 import { useTranslation } from '../i18n/translations';
 import { ImageWithFallback } from './ImageWithFallback';
 import { PatchNotesModal } from './PatchNotesModal';
+import { PWAInstallButton } from './PWAInstallButton';
 
 const PATCH_SEEN_KEY = 'uracer_seen_patch_version';
 
@@ -41,7 +42,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full h-14 sm:h-16 bg-[#0f1016]/95 border-b border-outline-variant/40 px-2.5 sm:px-8 flex items-center justify-between gap-2 sm:gap-4 shadow-[0_0_24px_rgba(245,158,11,0.08)]">
+    <header className="sticky top-0 z-40 w-full h-14 sm:h-16 bg-[#0f1016]/95 border-b border-outline-variant/40 px-2.5 sm:px-8 px-safe flex items-center justify-between gap-2 sm:gap-4 shadow-[0_0_24px_rgba(245,158,11,0.08)]">
       {/* Izquierda: Logo + Nombre */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         {onBack && (
@@ -144,6 +145,8 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
         </button>
 
         <PatchNotesModal open={patchOpen} onClose={() => setPatchOpen(false)} />
+
+        <PWAInstallButton variant="compact" />
 
         {/* Toggle rápido de Audio */}
         <button

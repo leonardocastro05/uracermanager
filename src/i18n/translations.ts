@@ -71,6 +71,22 @@ export const TRANSLATIONS = {
     catTitle: 'Elige tu categoría',
     catDesc:
       'Revive el peor día de tu vida como piloto y lucha por recuperar tu estatus como mánager.',
+    // PWA & Mobile
+    pwaInstallShort: 'APP',
+    pwaInstallBtn: 'Instalar App',
+    pwaInstalledLabel: 'App instalada en este dispositivo',
+    pwaPanelTitle: 'APLICACIÓN MÓVIL / PWA',
+    pwaPanelHint: 'Añade uRacer a tu pantalla de inicio para jugar a pantalla completa en horizontal.',
+    pwaPanelManualHint: 'Puedes jugarlo directo aquí o añadirlo desde el menú de tu navegador («Añadir a pantalla de inicio»).',
+    pwaIosTitle: 'Instalar en iPhone / iPad',
+    pwaIosStep1: 'Pulsa el botón Compartir en la barra de Safari.',
+    pwaIosStep2: 'Desplaza hacia abajo y elige «Añadir a pantalla de inicio».',
+    pwaIosStep3: 'Ábrelo desde el icono para jugar a pantalla completa en horizontal.',
+    pwaIosClose: 'Entendido',
+    pwaOfflineNotice: 'Sin conexión · Modo Historia disponible con datos locales.',
+    rotateTitle: 'Gira tu móvil a horizontal',
+    rotateDesc: 'El circuito 3D y el muro de boxes se juegan mejor en pantalla apaisada.',
+    rotateDismiss: 'Continuar igualmente',
   },
   en: {
     // Header
@@ -140,6 +156,22 @@ export const TRANSLATIONS = {
     catTitle: 'Choose your category',
     catDesc:
       'Relive the worst day of your racing career and fight back to earn your status as a team manager.',
+    // PWA & Mobile
+    pwaInstallShort: 'APP',
+    pwaInstallBtn: 'Install App',
+    pwaInstalledLabel: 'App installed on this device',
+    pwaPanelTitle: 'MOBILE APP / PWA',
+    pwaPanelHint: 'Add uRacer to your home screen for fullscreen landscape play.',
+    pwaPanelManualHint: 'Play directly in your browser or add it from your browser menu (“Add to Home Screen”).',
+    pwaIosTitle: 'Install on iPhone / iPad',
+    pwaIosStep1: 'Tap the Share button in Safari.',
+    pwaIosStep2: 'Scroll down and tap “Add to Home Screen”.',
+    pwaIosStep3: 'Launch from the icon for fullscreen landscape play.',
+    pwaIosClose: 'Got it',
+    pwaOfflineNotice: 'Offline · Story Mode remains available using local data.',
+    rotateTitle: 'Rotate your phone to landscape',
+    rotateDesc: 'The 3D track and pit wall are designed for horizontal play.',
+    rotateDismiss: 'Continue anyway',
   },
 } as const;
 

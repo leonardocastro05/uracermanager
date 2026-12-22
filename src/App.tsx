@@ -10,7 +10,9 @@ import { CategorySelectScreen } from './components/CategorySelectScreen';
 import { LoadingScreen } from './components/LoadingScreen';
 import { MainMenuScreen } from './components/MainMenuScreen';
 import { OnlineModeScreen } from './components/OnlineModeScreen';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { Prologue1986Screen } from './components/Prologue1986Screen';
+import { RotateDeviceOverlay } from './components/RotateDeviceOverlay';
 import { SettingsModal } from './components/SettingsModal';
 import { VirtualPC } from './components/VirtualPC';
 
@@ -55,6 +57,8 @@ function AppRouter() {
       )}
 
       <SettingsModal />
+      <RotateDeviceOverlay />
+      <OfflineIndicator />
 
       <div
         aria-hidden="true"

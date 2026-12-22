@@ -858,6 +858,7 @@ export function LiveRaceView({
   };
   const [showTower, setShowTower] = useState(true);
   const [showMobileTower, setShowMobileTower] = useState(false);
+  const [showStrategyHud, setShowStrategyHud] = useState(true);
   const [towerClassFilter, setTowerClassFilter] = useState<'all' | 'HYP' | 'GT'>('all');
   const [raceRemainingSec, setRaceRemainingSec] = useState<number>(enduranceDurationSec);
   const [liveChatOpen, setLiveChatOpen] = useState<boolean>(true);
@@ -4213,7 +4214,7 @@ export function LiveRaceView({
 
       {/* Barra de control unificada */}
       <div
-        className={`relative md:absolute md:bottom-3 md:left-1/2 md:-translate-x-1/2 z-20 w-full md:w-auto md:max-w-[96vw] bg-[#101524]/95 border-y md:border border-outline-variant/50 px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-2xl transition-opacity duration-700 ${
+        className={`relative md:absolute md:bottom-3 md:left-1/2 md:-translate-x-1/2 z-20 w-full md:w-auto md:max-w-[96vw] bg-[#101524]/95 border-y md:border border-outline-variant/50 px-2 px-safe py-1.5 pb-safe flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-2xl transition-opacity duration-700 ${
           raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
@@ -4229,21 +4230,35 @@ export function LiveRaceView({
         <button
           type="button"
           onClick={() => setShowMobileTower((v) => !v)}
-          className={`flex md:hidden items-center gap-1 px-2.5 h-9 border font-label-caps text-[9px] cursor-pointer ${
+          className={`flex md:hidden items-center gap-1 px-3 h-11 border font-label-caps text-[9px] cursor-pointer ${
             showMobileTower
               ? 'border-primary-fixed-dim bg-primary-fixed-dim/20 text-primary-fixed-dim'
               : 'border-outline-variant/40 text-on-surface'
           }`}
         >
-          <span className="material-symbols-outlined text-sm">format_list_numbered</span>
+          <span className="material-symbols-outlined text-base">format_list_numbered</span>
           <span>POS</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowStrategyHud((v) => !v)}
+          className={`flex items-center gap-1 px-3 md:px-2.5 h-11 md:h-8 border font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+            showStrategyHud
+              ? 'border-primary-fixed-dim/70 bg-primary-fixed-dim/15 text-primary-fixed-dim'
+              : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
+          }`}
+          title="Mostrar u ocultar panel de boxes y estrategia"
+        >
+          <span className="material-symbols-outlined text-base md:text-sm">tune</span>
+          <span>BOX</span>
         </button>
 
         <div className="flex border border-outline-variant/40 bg-[#090d18]">
           <button
             type="button"
             onClick={() => setViewMode('3d')}
-            className={`px-2.5 h-9 sm:h-8 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+            className={`px-3 md:px-2.5 h-11 md:h-8 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
               viewMode === '3d'
                 ? 'bg-primary-fixed-dim text-on-primary'
                 : 'text-on-surface-variant hover:text-white'
@@ -4254,7 +4269,7 @@ export function LiveRaceView({
           <button
             type="button"
             onClick={() => setViewMode('2d')}
-            className={`px-2.5 h-9 sm:h-8 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+            className={`px-3 md:px-2.5 h-11 md:h-8 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
               viewMode === '2d'
                 ? 'bg-primary-fixed-dim text-on-primary'
                 : 'text-on-surface-variant hover:text-white'
@@ -4281,7 +4296,7 @@ export function LiveRaceView({
                   key={m.id}
                   type="button"
                   onClick={() => handleCamModeChange(m.id)}
-                  className={`px-2 h-8 sm:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
+                  className={`px-3 md:px-2 h-11 md:h-7 font-label-caps text-[9px] cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-primary-fixed-dim/25 text-primary-fixed-dim'
                       : 'text-on-surface-variant hover:text-white'
@@ -4309,9 +4324,9 @@ export function LiveRaceView({
               type="button"
               disabled={startPhase === 'strategy' || startPhase === 'lights'}
               onClick={() => setRunning((r) => !r)}
-              className="w-8 h-8 flex items-center justify-center bg-primary-fixed-dim/20 text-primary-fixed-dim hover:bg-primary-fixed-dim/30 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              className="w-11 h-11 md:w-8 md:h-8 flex items-center justify-center bg-primary-fixed-dim/20 text-primary-fixed-dim hover:bg-primary-fixed-dim/30 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              <span className="material-symbols-outlined text-base">
+              <span className="material-symbols-outlined text-lg md:text-base">
                 {running ? 'pause' : 'play_arrow'}
               </span>
             </button>
@@ -4324,7 +4339,7 @@ export function LiveRaceView({
           </span>
 
           {isOnlineRace ? (
-            <span className="px-2 h-7 flex items-center bg-emerald-500/20 border border-emerald-400/50 font-data-mono text-[10px] font-bold text-emerald-300">
+            <span className="px-2 h-9 md:h-7 flex items-center bg-emerald-500/20 border border-emerald-400/50 font-data-mono text-[10px] font-bold text-emerald-300">
               EN VIVO · 1X
             </span>
           ) : (
@@ -4333,7 +4348,7 @@ export function LiveRaceView({
                 key={spd}
                 type="button"
                 onClick={() => setSpeedMult(spd)}
-                className={`px-2 h-8 sm:h-7 font-data-mono text-[10px] font-bold cursor-pointer ${
+                className={`px-3 md:px-2 h-11 md:h-7 font-data-mono text-[10px] font-bold cursor-pointer ${
                   speedMult === spd
                     ? 'bg-secondary-container text-white'
                     : 'text-on-surface-variant hover:text-white'
@@ -4437,11 +4452,11 @@ export function LiveRaceView({
       )}
 
       <aside
-        className={`md:absolute md:top-3 md:right-3 z-20 w-full ${
+        className={`${showStrategyHud ? '' : 'hidden '}md:absolute md:top-3 md:right-3 z-20 w-full ${
           isSharedCar
             ? 'md:w-[306px] grid grid-cols-1 md:flex md:flex-col'
             : 'md:w-[268px] grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-col'
-        } gap-2.5 p-2.5 md:p-0 transition-opacity duration-700 ${
+        } gap-2.5 p-2.5 md:p-0 px-safe transition-opacity duration-700 ${
           raceFinishPhase === 'outro' ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
