@@ -1317,10 +1317,12 @@ export function LiveRaceView({
                 }
               }
               if (hasFuelLitersSystem) {
-                car.refuelTargetLiters = Math.min(
-                  100,
-                  Math.max(55, Math.ceil((lapsLeft + 1.5) * gtFuelBurnPerLapBase))
-                );
+                const fuelNeededToFinish = Math.ceil((lapsLeft + 1.5) * gtFuelBurnPerLapBase);
+                if (car.fuelLiters >= fuelNeededToFinish) {
+                  car.refuelTargetLiters = 0;
+                } else {
+                  car.refuelTargetLiters = Math.min(100, Math.max(55, fuelNeededToFinish));
+                }
               }
               if (isEndurance) {
                 const neededFuelPct = Math.ceil((timeLeftSec / 220) * 100) + 12 - car.fuelPct;
@@ -1805,6 +1807,11 @@ export function LiveRaceView({
                 : Math.min(100 - car.fuelPct, car.fuelAddPct ?? 0)
               : 0;
             const enduranceRefuelExtra = isEndurance ? (enduranceAddedPct / 100) * 3.8 : 0;
+            const gtLitersToAdd =
+              hasFuelLitersSystem && car.refuelTargetLiters > car.fuelLiters
+                ? Math.min(car.maxFuelLiters, car.refuelTargetLiters) - car.fuelLiters
+                : 0;
+            const gtRefuelExtra = hasFuelLitersSystem ? (gtLitersToAdd / 100) * 3.2 : 0;
             const aiPitBonus =
               !car.driverIndex && raceDifficulty === 'desafiante' ? -0.25 : 0;
             const baseStop =
@@ -1816,7 +1823,8 @@ export function LiveRaceView({
                     ? 3.75 + aiPitBonus
                     : 2.55 + aiPitBonus) +
               swapExtra +
-              enduranceRefuelExtra;
+              enduranceRefuelExtra +
+              gtRefuelExtra;
             const fumble =
               (car.driverIndex && reliabilityLvl < 3 && Math.random() < 0.08) ||
               (!car.driverIndex && Math.random() < 0.06)
@@ -2177,10 +2185,15 @@ export function LiveRaceView({
         ? Math.max(0, 100 - car.fuelPct)
         : Math.min(100 - car.fuelPct, car.fuelAddPct ?? 0)
       : 0;
+    const estLitersToAdd =
+      hasFuelLitersSystem && car.refuelTargetLiters > car.fuelLiters
+        ? Math.min(car.maxFuelLiters, car.refuelTargetLiters) - car.fuelLiters
+        : 0;
     const estBoxSec =
       playerPitTimeSec +
       (car.driverSwapRequested ? 1.8 : 0) +
-      (isEndurance ? (estAddedPct / 100) * 3.8 : 0);
+      (isEndurance ? (estAddedPct / 100) * 3.8 : 0) +
+      (hasFuelLitersSystem ? (estLitersToAdd / 100) * 3.2 : 0);
 
     return (
       <div className="bg-[#101524]/95 border border-primary-fixed-dim/70 p-2.5 sm:p-3 space-y-2 shadow-xl">
@@ -2440,7 +2453,7 @@ export function LiveRaceView({
                 REPOSTAR
               </span>
               <div className="flex gap-1">
-                {[50, 75, 100].map((liters) => (
+                {[0, 50, 75, 100].map((liters) => (
                   <button
                     key={liters}
                     type="button"
@@ -2453,7 +2466,7 @@ export function LiveRaceView({
                         : 'bg-white/5 text-on-surface-variant border-outline-variant/40 hover:text-white'
                     }`}
                   >
-                    {liters}L
+                    {liters === 0 ? 'NO' : `${liters}L`}
                   </button>
                 ))}
               </div>
@@ -2674,7 +2687,9 @@ export function LiveRaceView({
                       ? (car.fuelAddPct ?? 100) === 0
                         ? 'BOX (SIN FUEL)'
                         : `BOX +${car.fuelAddPct ?? 100}%`
-                      : 'BOX + LITROS'}
+                      : car.refuelTargetLiters > 0
+                        ? `BOX +${car.refuelTargetLiters}L`
+                        : 'BOX (SIN FUEL)'}
           </button>
         </div>
       </div>
@@ -3534,26 +3549,35 @@ export function LiveRaceView({
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-label-caps text-[9px] text-on-surface-variant">
-                              REPOSTAJE OBJETIVO EN BOX
-                            </span>
-                            <div className="flex gap-1.5">
-                              {[50, 75, 100].map((l) => (
-                                <button
-                                  key={l}
-                                  type="button"
-                                  onClick={() => setGtRefuelLiters(l)}
-                                  className={`px-2.5 h-8 font-data-mono text-[10px] font-bold border cursor-pointer ${
-                                    gtRefuelLiters === l
-                                      ? 'bg-amber-400 text-slate-950 border-amber-300'
-                                      : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
-                                  }`}
-                                >
-                                  {l}L
-                                </button>
-                              ))}
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-label-caps text-[9px] text-on-surface-variant">
+                                REPOSTAJE OBJETIVO EN BOX
+                              </span>
+                              <div className="flex gap-1.5">
+                                {[0, 50, 75, 100].map((l) => (
+                                  <button
+                                    key={l}
+                                    type="button"
+                                    onClick={() => setGtRefuelLiters(l)}
+                                    className={`px-2.5 h-8 font-data-mono text-[10px] font-bold border cursor-pointer ${
+                                      gtRefuelLiters === l
+                                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                                        : 'border-outline-variant/40 text-on-surface-variant hover:text-white'
+                                    }`}
+                                  >
+                                    {l === 0 ? 'NO' : `${l}L`}
+                                  </button>
+                                ))}
+                              </div>
                             </div>
+                            <p className="font-data-mono text-[9px] text-right text-on-surface-variant">
+                              {gtRefuelLiters === 0
+                                ? 'Solo cambio de neumáticos · parada rápida sin repostar (+0.0s)'
+                                : gtRefuelLiters <= gtStartFuelLiters
+                                  ? `Mantiene combustible actual al entrar con más de ${gtRefuelLiters} L`
+                                  : `Relleno hasta ${gtRefuelLiters} L · +${(((gtRefuelLiters - gtStartFuelLiters) / 100) * 3.2).toFixed(1)}s aprox. en box`}
+                            </p>
                           </div>
                         )}
                       </div>

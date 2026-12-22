@@ -15,6 +15,27 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.23',
+    date: '22 Dic 2026',
+    title: 'Paradas en boxes sin repostar en GT y tiempo real de combustible',
+    summary:
+      'Ahora puedes entrar a boxes en GT solo para cambiar neumáticos sin estar obligado a repostar, dando sentido estratégico real a salir con 75 L o 100 L de inicio.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'Opción «NO» (0 L) añadida en «Repostaje objetivo en box» tanto en la previa de carrera como en el panel en vivo del coche compartido GT.',
+      },
+      {
+        category: 'BALANCE',
+        text: 'Tiempo de repostaje proporcional en GT y Online: entrar sin repostar ahorra segundos valiosos en el box (+0.0 s extra), mientras rellenar añade tiempo real según los litros cargados.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'La IA también evita repostar innecesariamente cuando ya lleva combustible suficiente para llegar a la meta.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.22',
     date: '20 Dic 2026',
     title: 'Físicas multiclase sin fantasmas, menú a pantalla completa, inglés y arreglos clave',
