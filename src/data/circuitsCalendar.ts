@@ -3,6 +3,38 @@ import { CircuitSpec, DisciplineId } from '../types';
 // Biblioteca maestra de 25 circuitos (trazados 2D en viewBox 640x280, sin nombres ni datos reales)
 export const CIRCUITS_CALENDAR: CircuitSpec[] = [
   {
+    id: 'estados_unidos',
+    name: 'Estados Unidos',
+    country: 'Estados Unidos',
+    laps: 30,
+    baseLapSec: 94.2,
+    disciplines: ['monoplazas', 'gt', 'resistencia'],
+    characteristics: 'Trazado técnico excéntrico de 38 curvas: horquillas encadenadas en la zona sur, rectas rápidas por el norte y frenadas constantes.',
+    idealSetup: { aero: 78, tyrePressure: 21.8, suspension: 60, gearRatio: 52 },
+    svg: {
+      trackPath:
+        'M 124 188 Q 121 182 120 173 Q 119 164 122 150 Q 124 137 127 131 Q 130 125 132 122 Q 135 120 142 119 Q 150 119 154 117 Q 157 116 180 111 Q 203 107 214 103 Q 226 98 239 85 Q 252 73 262 66 Q 273 59 281 57 Q 289 55 305 55 Q 321 54 329 50 Q 336 46 346 47 Q 355 48 361 42 Q 367 35 377 33 Q 386 31 396 33 Q 406 36 415 43 Q 424 50 430 61 Q 437 73 439 83 Q 440 93 444 97 Q 449 101 464 106 Q 479 110 493 121 Q 508 131 510 131 Q 512 132 512 134 Q 511 136 516 145 Q 521 153 518 156 Q 516 158 511 173 Q 505 188 496 196 Q 488 204 479 201 Q 471 198 468 201 Q 465 203 460 204 Q 456 205 454 207 Q 453 209 450 210 Q 446 211 444 217 Q 443 223 434 229 Q 426 235 415 236 Q 404 238 388 237 Q 373 237 365 242 Q 357 248 352 249 Q 347 249 344 247 Q 341 245 341 243 Q 341 240 337 241 Q 333 242 329 240 Q 326 239 326 236 Q 326 234 328 231 Q 331 229 324 227 Q 316 225 317 221 Q 318 216 325 213 Q 333 210 315 210 Q 296 210 285 207 Q 273 203 259 211 Q 246 220 235 223 Q 224 226 216 226 Q 207 226 198 223 Q 189 220 185 216 Q 181 212 179 202 Q 177 191 173 191 Q 169 191 162 195 Q 156 198 150 199 Q 144 200 138 200 Q 132 199 129 197 Q 126 195 124 188 Z',
+      pitPath: 'M 126 190 L 138 176 L 139 140 L 126 128',
+      drsPaths: ['M 154 117 Q 203 107 240 85', 'M 315 210 Q 285 207 259 211'],
+      startLine: { x1: 108, y1: 158, x2: 134, y2: 158 },
+      direction: 'CW',
+      directionArrow: { x: 120, y: 146, angle: -90 },
+      sectorMarkers: [
+        { label: 'S1', x: 256, y: 48 },
+        { label: 'S2', x: 528, y: 156 },
+        { label: 'S3', x: 356, y: 266 },
+      ],
+      keyCorners: [
+        { name: 'Curva 1 (Salida)', x: 92, y: 196 },
+        { name: 'Espalda Alta', x: 266, y: 44 },
+        { name: 'Cresta Norte', x: 392, y: 18 },
+        { name: 'Chicane Este', x: 544, y: 148 },
+        { name: 'Horquilla Sur', x: 472, y: 222 },
+        { name: 'Complejo de Dedos', x: 344, y: 264 },
+      ],
+    },
+  },
+  {
     id: 'italia',
     name: 'Italia',
     country: 'Italia',
@@ -895,6 +927,7 @@ const SEASON_PATTERNS: Record<DisciplineId, string[][]> = {
   monoplazas: [
     // Nivel más bajo (Regional F4): máximo 10 carreras
     [
+      'estados_unidos',
       'espana',
       'portugal_sur',
       'francia',
@@ -904,7 +937,6 @@ const SEASON_PATTERNS: Record<DisciplineId, string[][]> = {
       'austria',
       'paises_bajos',
       'hungria',
-      'monaco',
     ],
     // Segundo nivel (F2): 15 carreras internacionales
     [
@@ -953,6 +985,7 @@ const SEASON_PATTERNS: Record<DisciplineId, string[][]> = {
   gt: [
     // Nivel 1 (Copa Nacional Turismos): máximo 10 carreras con setups fijos y gomas H/W
     [
+      'estados_unidos',
       'alemania_estadio',
       'alemania_eifel',
       'espana',
@@ -962,7 +995,6 @@ const SEASON_PATTERNS: Record<DisciplineId, string[][]> = {
       'belgica',
       'austria',
       'eeuu_este',
-      'eeuu_costa',
     ],
     // Nivel 2 (GT4): 13 carreras internacionales
     [
@@ -1028,11 +1060,11 @@ const SEASON_PATTERNS: Record<DisciplineId, string[][]> = {
   resistencia: [
     // Nivel 1 (Copa Endurance LMP3): 6 carreras largas en circuitos amplios
     [
+      'estados_unidos',
       'italia',
       'belgica',
       'eeuu_este',
       'reino_unido',
-      'alemania_eifel',
       'francia_24h',
     ],
     // Nivel 2 (World Endurance LMP2): 8 carreras internacionales

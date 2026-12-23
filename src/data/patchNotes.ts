@@ -15,6 +15,23 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.25',
+    date: '23 Dic 2026',
+    title: 'Nuevo circuito: Estados Unidos (primera carrera en ligas iniciales)',
+    summary:
+      'Añadimos el nuevo trazado técnico de Estados Unidos con silueta especial de 38 curvas y lo colocamos como Ronda 1 del calendario en las categorías iniciales de Monoplazas, GT y Resistencia.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'Circuito «Estados Unidos» trazado con curvas suaves de silueta cerrada, pit lane en la recta oeste, 2 zonas DRS, sectores S1–S3 y complejo de horquillas encadenadas en la zona sur.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Colocado como la primera carrera del calendario en Regional F4, Copa Nacional Turismos y Copa Endurance LMP3 para poder probarlo al instante.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.24',
     date: '22 Dic 2026',
     title: 'PWA instalable, modo móvil horizontal y guía gratuita (0 €)',
