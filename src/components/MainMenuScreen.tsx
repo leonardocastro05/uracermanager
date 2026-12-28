@@ -124,38 +124,94 @@ export function MainMenuScreen() {
         </section>
 
         {/* MITAD DERECHA: MODO ONLINE */}
-        <section className="relative overflow-hidden min-h-[48vh] lg:min-h-full flex flex-col justify-end group">
-          <div className="absolute inset-0 z-0 transition-transform duration-700 group-hover:scale-105">
+        <section className="relative overflow-hidden min-h-[52vh] lg:min-h-full flex flex-col justify-end group bg-[#04070f]">
+          <div className="absolute inset-0 z-0 transition-transform duration-1000 ease-out group-hover:scale-105">
             <ImageWithFallback
               src={ASSETS.onlineCardBg}
               alt={t('menuOnlineTitle')}
-              className={`w-full h-full object-cover ${onlineLocked ? 'grayscale opacity-55' : ''}`}
+              className={`w-full h-full object-cover ${
+                onlineLocked
+                  ? 'brightness-[0.68] contrast-[1.18] saturate-[1.15]'
+                  : ''
+              }`}
               fallbackIcon="public"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#08090f] via-[#0c0e16]/72 to-[#0b0d14]/25" />
+            {onlineLocked ? (
+              <>
+                {/* Deep midnight-blue + championship-gold atmospheric grade */}
+                <div className="absolute inset-0 bg-gradient-to-tr from-[#03050c] via-[#07152e]/78 to-[#1c1306]/45" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#03050b] via-[#050b18]/65 to-[#060a14]/35" />
+                {/* Subtle diagonal spotlight beams */}
+                <div
+                  className="pointer-events-none absolute -top-24 left-1/3 w-[120%] h-[70%] -rotate-12 opacity-35"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse at 50% 45%, rgba(56,189,248,0.45) 0%, rgba(245,158,11,0.12) 40%, rgba(0,0,0,0) 72%)',
+                  }}
+                />
+                {/* Fine architectural racing grid overlay */}
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-[0.07]"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(rgba(148,163,184,0.8) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.8) 1px, transparent 1px)',
+                    backgroundSize: '48px 48px',
+                  }}
+                />
+              </>
+            ) : (
+              <div className="absolute inset-0 bg-gradient-to-t from-[#08090f] via-[#0c0e16]/72 to-[#0b0d14]/25" />
+            )}
           </div>
 
+          {/* Monumental watermark "2027" + top teaser bar when locked */}
           {onlineLocked && (
-            <div className="relative z-10 m-6 sm:m-10 self-start inline-flex items-center gap-2 px-3 py-1.5 bg-[#0b0e17]/90 border border-secondary/60 text-secondary">
-              <span className="material-symbols-outlined text-base">lock</span>
-              <span className="font-label-caps text-[10px] tracking-widest">
-                {t('menuOnlineLockedBadge')}
-              </span>
-            </div>
+            <>
+              <div className="pointer-events-none absolute inset-x-0 top-[14%] sm:top-[16%] lg:top-[18%] z-[2] flex items-center justify-center overflow-hidden px-4">
+                <span
+                  className="font-display-lg font-black select-none tracking-[-0.04em] leading-none text-transparent bg-clip-text"
+                  style={{
+                    fontSize: 'clamp(5.8rem, 15vw, 15.5rem)',
+                    backgroundImage:
+                      'linear-gradient(180deg, rgba(255,255,255,0.28) 0%, rgba(56,189,248,0.18) 52%, rgba(245,158,11,0.04) 100%)',
+                    filter: 'drop-shadow(0 14px 40px rgba(14,165,233,0.22))',
+                  }}
+                >
+                  2027
+                </span>
+              </div>
+
+              <div className="relative z-10 m-6 sm:m-10 self-start flex items-center gap-2.5 px-3.5 py-2 bg-[#060d1c]/88 border border-sky-400/55 shadow-[0_8px_32px_rgba(14,165,233,0.22)]">
+                <span className="material-symbols-outlined text-base text-amber-300">
+                  workspace_premium
+                </span>
+                <span className="font-label-caps text-[10px] tracking-[0.2em] text-sky-100">
+                  {t('menuOnlineLockedBadge')}
+                </span>
+              </div>
+            </>
           )}
 
           <div className="relative z-10 p-6 sm:p-10 lg:p-14 xl:p-16 pb-20 lg:pb-16 space-y-4 sm:space-y-6 mt-auto max-w-2xl">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 pb-3">
-              <span className="font-label-caps text-[10px] tracking-[0.22em] text-primary-fixed-dim">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${
+                onlineLocked ? 'border-sky-300/30' : 'border-white/20'
+              }`}
+            >
+              <span
+                className={`font-label-caps text-[10px] tracking-[0.24em] ${
+                  onlineLocked ? 'text-amber-300' : 'text-primary-fixed-dim'
+                }`}
+              >
                 {onlineLocked ? t('menuOnlineKickerLocked') : t('menuOnlineKickerOpen')}
               </span>
               <span
                 className={`font-data-mono text-[11px] sm:text-xs flex items-center gap-1.5 ${
-                  onlineLocked ? 'text-secondary' : 'text-emerald-300'
+                  onlineLocked ? 'text-sky-300' : 'text-emerald-300'
                 }`}
               >
                 <span className="material-symbols-outlined text-sm">
-                  {onlineLocked ? 'lock' : 'public'}
+                  {onlineLocked ? 'schedule' : 'public'}
                 </span>
                 {onlineLocked
                   ? t('menuOnlineClosed')
@@ -163,14 +219,78 @@ export function MainMenuScreen() {
               </span>
             </div>
 
-            <div>
-              <h2 className="font-display-lg text-3xl sm:text-5xl xl:text-6xl text-white uppercase leading-none drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]">
-                {t('menuOnlineTitle')}
-              </h2>
-              <p className="font-body-base text-slate-200/90 text-sm sm:text-base mt-3 max-w-xl leading-relaxed">
+            <div className="space-y-2.5">
+              {onlineLocked ? (
+                <div className="space-y-1">
+                  <h2 className="font-display-lg text-4xl sm:text-5xl xl:text-6xl text-white uppercase leading-[0.95] drop-shadow-[0_6px_28px_rgba(0,0,0,0.85)]">
+                    {t('menuOnlineTitle')}
+                  </h2>
+                  <div className="flex items-center gap-3 pt-1">
+                    <span
+                      className="h-[2px] w-12 sm:w-16"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, #f59e0b 0%, #38bdf8 100%)',
+                      }}
+                    />
+                    <span
+                      className="font-display-lg text-3xl sm:text-5xl tracking-[0.06em] leading-none text-transparent bg-clip-text font-black drop-shadow-[0_4px_24px_rgba(245,158,11,0.35)]"
+                      style={{
+                        backgroundImage:
+                          'linear-gradient(95deg, #fde68a 0%, #f59e0b 45%, #38bdf8 100%)',
+                      }}
+                    >
+                      2027
+                    </span>
+                    <span
+                      className="h-[2px] flex-1 max-w-[140px]"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, #38bdf8 0%, rgba(56,189,248,0) 100%)',
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <h2 className="font-display-lg text-3xl sm:text-5xl xl:text-6xl text-white uppercase leading-none drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]">
+                  {t('menuOnlineTitle')}
+                </h2>
+              )}
+
+              <p className="font-body-base text-slate-100/90 text-sm sm:text-base max-w-xl leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
                 {onlineLocked ? t('menuOnlineDescLocked') : t('menuOnlineDescOpen')}
               </p>
             </div>
+
+            {/* Epic 2027 highlight strip (no clutter, high contrast) */}
+            {onlineLocked && (
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1">
+                <div className="border border-sky-400/35 bg-[#071124]/82 px-3 py-2.5">
+                  <span className="font-display-lg text-lg sm:text-2xl text-white font-black tabular-nums leading-none block">
+                    30
+                  </span>
+                  <span className="font-label-caps text-[9px] sm:text-[10px] tracking-[0.14em] text-sky-300 mt-1 block">
+                    {lang === 'en' ? '3D CIRCUITS' : 'PISTAS EN 3D'}
+                  </span>
+                </div>
+                <div className="border border-amber-400/40 bg-[#141008]/82 px-3 py-2.5">
+                  <span className="font-display-lg text-lg sm:text-2xl text-amber-300 font-black tabular-nums leading-none block">
+                    100%
+                  </span>
+                  <span className="font-label-caps text-[9px] sm:text-[10px] tracking-[0.14em] text-amber-100/90 mt-1 block">
+                    {lang === 'en' ? 'REAL PLAYERS' : 'SIN BOTS'}
+                  </span>
+                </div>
+                <div className="border border-sky-400/35 bg-[#071124]/82 px-3 py-2.5">
+                  <span className="font-display-lg text-lg sm:text-2xl text-white font-black tabular-nums leading-none block">
+                    3
+                  </span>
+                  <span className="font-label-caps text-[9px] sm:text-[10px] tracking-[0.14em] text-sky-300 mt-1 block">
+                    {lang === 'en' ? 'CATEGORIES' : 'CLASES 3D'}
+                  </span>
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-3 pt-1">
               <button
@@ -179,23 +299,27 @@ export function MainMenuScreen() {
                   if (onlineLocked) {
                     showToast(
                       lang === 'en'
-                        ? 'Online Mode is locked for rework. Admin account only.'
-                        : 'Modo Online cerrado por remodelación. Solo disponible para la cuenta Admin.'
+                        ? 'Online Mode 2027 is coming soon. Preview access for Admin only.'
+                        : 'El Modo Online 2027 llegará muy pronto. Acceso previo solo para Administración.'
                     );
                     return;
                   }
                   setView('online_mode');
                 }}
-                className={`w-full sm:w-auto min-h-[48px] py-3.5 px-8 font-headline-md text-xs sm:text-sm tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${
+                className={`relative overflow-hidden w-full sm:w-auto min-h-[50px] py-3.5 px-8 font-headline-md text-xs sm:text-sm tracking-[0.18em] transition-all flex items-center justify-center gap-2.5 shadow-xl ${
                   onlineLocked
-                    ? 'bg-[#121622]/90 border border-secondary/60 text-secondary hover:bg-secondary/10 cursor-not-allowed'
+                    ? 'bg-gradient-to-r from-[#0c1a33] via-[#13294d] to-[#1a1409] border border-amber-300/75 text-amber-200 hover:border-sky-300 hover:text-white cursor-pointer shadow-[0_12px_36px_rgba(14,165,233,0.28)]'
                     : 'bg-primary-fixed-dim text-on-primary hover:brightness-110 cursor-pointer'
                 }`}
               >
-                <span className="material-symbols-outlined text-base">
-                  {onlineLocked ? 'lock' : 'public'}
+                <span
+                  className={`material-symbols-outlined text-base ${
+                    onlineLocked ? 'text-amber-300' : ''
+                  }`}
+                >
+                  {onlineLocked ? 'rocket_launch' : 'public'}
                 </span>
-                {onlineLocked ? t('menuOnlineBtnLocked') : t('menuOnlineBtnOpen')}
+                <span>{onlineLocked ? t('menuOnlineBtnLocked') : t('menuOnlineBtnOpen')}</span>
               </button>
             </div>
           </div>
