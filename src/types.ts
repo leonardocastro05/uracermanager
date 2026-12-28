@@ -810,6 +810,7 @@ export interface OnlineLeague {
   roundNumber: number;
   totalRounds: number;
   nextCircuitId: string;
+  calendarCircuitIds?: string[];
   members: OnlineLeagueMember[];
   lastRaceDayStamp?: string;
   chatMessages?: OnlineChatMessage[];

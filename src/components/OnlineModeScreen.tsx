@@ -18,6 +18,7 @@ import { OnlineCarPanel } from './OnlineCarPanel';
 import { OnlineLeaguePanel } from './OnlineLeaguePanel';
 import { OnlineLiveRaceView } from './OnlineLiveRaceView';
 import { OnlinePodiumModal } from './OnlinePodiumModal';
+import { OnlineIntroTrailer3D } from './OnlineIntroTrailer3D';
 import { OnlineStorePanel } from './OnlineStorePanel';
 import { OnlineTeamGaragePanel } from './OnlineTeamGaragePanel';
 import { OnlineWelcomeModal } from './OnlineWelcomeModal';
@@ -55,18 +56,40 @@ export function OnlineModeScreen() {
     raceId: string;
   } | null>(null);
   const [showWelcome, setShowWelcome] = useState(false);
+  const [showTrailer, setShowTrailer] = useState(false);
+  const [openWelcomeAfterTrailer, setOpenWelcomeAfterTrailer] = useState(false);
 
-  const welcomeStorageKey = `uracer_online_welcome_seen_v1:${(account.username || 'guest').toLowerCase()}`;
+  const userKey = (account.username || 'guest').toLowerCase();
+  const welcomeStorageKey = `uracer_online_welcome_seen_v1:${userKey}`;
+  const trailerStorageKey = `uracer_online_trailer_seen_v1:${userKey}`;
 
   useEffect(() => {
     try {
-      if (!localStorage.getItem(welcomeStorageKey)) {
+      const seenTrailer = Boolean(localStorage.getItem(trailerStorageKey));
+      const seenWelcome = Boolean(localStorage.getItem(welcomeStorageKey));
+      if (!seenTrailer) {
+        setShowTrailer(true);
+        setOpenWelcomeAfterTrailer(!seenWelcome);
+      } else if (!seenWelcome) {
         setShowWelcome(true);
       }
     } catch {
       // ignore storage errors
     }
-  }, [welcomeStorageKey]);
+  }, [trailerStorageKey, welcomeStorageKey]);
+
+  const finishTrailer = () => {
+    try {
+      localStorage.setItem(trailerStorageKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+    setShowTrailer(false);
+    if (openWelcomeAfterTrailer) {
+      setOpenWelcomeAfterTrailer(false);
+      setShowWelcome(true);
+    }
+  };
 
   const dismissWelcome = () => {
     try {
@@ -238,10 +261,13 @@ export function OnlineModeScreen() {
 
   return (
     <div className="min-h-screen flex flex-col relative overflow-hidden bg-sky-100 text-slate-900">
-      {lastOnlinePodium && (
+      {showTrailer && (
+        <OnlineIntroTrailer3D playerLivery={onlineLivery} onComplete={finishTrailer} />
+      )}
+      {lastOnlinePodium && !showTrailer && (
         <OnlinePodiumModal summary={lastOnlinePodium} onClose={clearOnlinePodium} />
       )}
-      {showWelcome && (
+      {showWelcome && !showTrailer && (
         <OnlineWelcomeModal
           username={account.username && account.username !== 'Invitado' ? account.username : undefined}
           onClose={dismissWelcome}

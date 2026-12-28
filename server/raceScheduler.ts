@@ -101,7 +101,11 @@ export class LeagueRaceScheduler {
     const lobbyLeadSec = league.lobbyLeadSec ?? DEFAULT_LOBBY_LEAD_SEC;
     const seasonNumber = league.seasonNumber ?? 1;
     const roundNumber = league.roundNumber || 1;
-    const circuitId = league.nextCircuitId || ONLINE_CIRCUITS[0]?.id || 'barein';
+    const circuitId =
+      league.nextCircuitId ||
+      (league.calendarCircuitIds && league.calendarCircuitIds[0]) ||
+      ONLINE_CIRCUITS[0]?.id ||
+      'barein';
 
     const { scheduledStartAtUtc, lobbyOpensAtUtc } = buildRaceScheduleWindow({
       afterUtcMs: now,
@@ -746,11 +750,17 @@ export class LeagueRaceScheduler {
         if (league) {
           settledLeagueId = league.id;
           const byUser = new Map(result.standings.map((s) => [s.userId, s]));
-          const totalRounds = league.totalRounds || 15;
+          const circuitIds =
+            Array.isArray(league.calendarCircuitIds) && league.calendarCircuitIds.length > 0
+              ? league.calendarCircuitIds
+              : ONLINE_CIRCUITS.map((c) => c.id);
+          const totalRounds =
+            Array.isArray(league.calendarCircuitIds) && league.calendarCircuitIds.length > 0
+              ? league.calendarCircuitIds.length
+              : league.totalRounds || 15;
           const isSeasonFinish = sim.record.round_number >= totalRounds;
           const nextRound = isSeasonFinish ? 1 : sim.record.round_number + 1;
-          const circuitIds = ONLINE_CIRCUITS.map((c) => c.id);
-          const nextCircuitId = circuitIds[sim.record.round_number % circuitIds.length] ?? 'barein';
+          const nextCircuitId = circuitIds[(nextRound - 1) % circuitIds.length] ?? 'barein';
           const currentSeason = league.seasonNumber ?? 1;
 
           const scoredMembers = league.members

@@ -1,38 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { useGame } from '../context/GameContext';
+import { CIRCUITS_CALENDAR } from '../data/circuitsCalendar';
+import { ONLINE_CIRCUITS } from '../data/onlineData';
 import {
-  ONLINE_CIRCUITS,
-  PRESET_LEAGUE_LOGOS,
-} from '../data/onlineData';
-import {
+  CircuitSpec,
   CommunityRaceRoom,
-  DisciplineId,
   OnlineLeague,
   OnlinePreRaceStrategy,
   TyreCompoundId,
 } from '../types';
+import { CircuitPreview3D } from './CircuitPreview3D';
+import { CircuitTrack2D } from './CircuitTrack2D';
+import { OnlineLeagueCreatorView } from './OnlineLeagueCreatorView';
 import { OnlineRankedPanel } from './OnlineRankedPanel';
 
 type LeagueSubTab = 'liga' | 'descripcion' | 'comunidad' | 'ranked';
-
-const COMMON_TIMEZONES = [
-  'Europe/Madrid',
-  'Europe/London',
-  'Europe/Paris',
-  'Europe/Berlin',
-  'America/New_York',
-  'America/Chicago',
-  'America/Denver',
-  'America/Los_Angeles',
-  'America/Mexico_City',
-  'America/Bogota',
-  'America/Lima',
-  'America/Santiago',
-  'America/Argentina/Buenos_Aires',
-  'America/Sao_Paulo',
-  'Asia/Tokyo',
-  'UTC',
-];
 
 const WEEKDAY_OPTIONS: { iso: number; short: string; label: string }[] = [
   { iso: 1, short: 'L', label: 'Lunes' },
@@ -44,12 +26,14 @@ const WEEKDAY_OPTIONS: { iso: number; short: string; label: string }[] = [
   { iso: 7, short: 'D', label: 'Domingo' },
 ];
 
-function getBrowserTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid';
-  } catch {
-    return 'Europe/Madrid';
-  }
+function resolveCircuitSpec(circuitId: string): CircuitSpec {
+  return CIRCUITS_CALENDAR.find((c) => c.id === circuitId) ?? CIRCUITS_CALENDAR[0];
+}
+
+function resolveCircuitLabel(circuitId: string): string {
+  const fromFull = CIRCUITS_CALENDAR.find((c) => c.id === circuitId);
+  if (fromFull) return fromFull.name;
+  return ONLINE_CIRCUITS.find((c) => c.id === circuitId)?.label ?? circuitId;
 }
 
 function formatUtcLocalDateTime(utcMs: number, timeZone?: string): string {
@@ -103,6 +87,7 @@ export function OnlineLeaguePanel({
   const {
     account,
     onlineProfile,
+    onlineLivery,
     onlineLeagues,
     communityRooms,
     serverClockOffsetMs,
@@ -131,19 +116,10 @@ export function OnlineLeaguePanel({
   const [tab, setTab] = useState<LeagueSubTab>(myLeague ? 'liga' : 'liga');
   const [createOpen, setCreateOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [previewCircuit, setPreviewCircuit] = useState<CircuitSpec | null>(null);
+  const [previewMode, setPreviewMode] = useState<'2d' | '3d'>('3d');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busyKey, setBusyKey] = useState<string | null>(null);
-
-  // Creación de liga
-  const browserTz = getBrowserTimeZone();
-  const [newName, setNewName] = useState('');
-  const [newDesc, setNewDesc] = useState('');
-  const [newCountry, setNewCountry] = useState('España');
-  const [newTime, setNewTime] = useState('21:00');
-  const [newTimezone, setNewTimezone] = useState<string>(browserTz);
-  const [newRaceDays, setNewRaceDays] = useState<number[]>([1, 2, 3, 4, 5]);
-  const [newDisc, setNewDisc] = useState<DisciplineId>('monoplazas');
-  const [newLogo, setNewLogo] = useState(PRESET_LEAGUE_LOGOS[0].url);
 
   // Estrategia pre-carrera
   const [setupAero, setSetupAero] = useState(55);
@@ -227,13 +203,9 @@ export function OnlineLeaguePanel({
                 : formatCountdownMs(msToStart),
       }
     : null;
-  const timezoneOptions = COMMON_TIMEZONES.includes(newTimezone)
-    ? COMMON_TIMEZONES
-    : [newTimezone, ...COMMON_TIMEZONES];
-
   const nextCircuitInfo = myLeague
-    ? ONLINE_CIRCUITS.find((c) => c.id === myLeague.nextCircuitId) ?? ONLINE_CIRCUITS[0]
-    : ONLINE_CIRCUITS[0];
+    ? { id: myLeague.nextCircuitId, label: resolveCircuitLabel(myLeague.nextCircuitId) }
+    : { id: 'barein', label: resolveCircuitLabel('barein') };
 
   const myLeaguePractice = myLeague?.practiceEntries?.find(
     (p) => p.managerName === account.username
@@ -243,209 +215,86 @@ export function OnlineLeaguePanel({
 
   return (
     <div className="space-y-5 font-store text-slate-900">
-      {/* Modal Crear Nueva Liga */}
+      {/* Estudio visual de pantalla completa para crear liga */}
       {createOpen && (
+        <OnlineLeagueCreatorView
+          onlineBudgetM={onlineProfile.onlineBudgetM}
+          creationFeeM={leagueCreationFee}
+          playerLivery={onlineLivery}
+          onClose={() => setCreateOpen(false)}
+          onSubmit={async (payload) => {
+            const ok = await createOnlineLeague(payload);
+            if (ok) setTab('liga');
+            return ok;
+          }}
+        />
+      )}
+
+      {/* Modal Vista Previa 2D/3D de Circuito */}
+      {previewCircuit && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setCreateOpen(false);
+            if (e.target === e.currentTarget) setPreviewCircuit(null);
           }}
         >
-          <div className="w-full max-w-lg bg-white/95 backdrop-blur-xl border border-white shadow-[0_24px_64px_rgba(15,23,42,0.28)] p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+          <div className="w-full max-w-3xl bg-white border border-slate-300 shadow-2xl overflow-hidden">
+            <div className="bg-slate-950 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <span className="text-xs font-bold text-sky-700 block">
-                  Fundar Campeonato Privado/Público (15 Rondas · L–V)
+                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400 block">
+                  Vista Previa de Circuito · {previewCircuit.country}
                 </span>
-                <h3 className="text-xl font-extrabold text-slate-900">Crear Nueva Liga</h3>
+                <h4 className="text-lg font-extrabold">{previewCircuit.name}</h4>
               </div>
-              <button
-                type="button"
-                onClick={() => setCreateOpen(false)}
-                className="p-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 cursor-pointer"
-                aria-label="Cerrar creación de liga"
-              >
-                <span className="material-symbols-outlined text-base block">close</span>
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">
-                  Nombre de la Liga
-                </label>
-                <input
-                  type="text"
-                  maxLength={44}
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Ej: Copa Ibérica Pro"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:border-sky-600"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">
-                  Descripción y Reglas
-                </label>
-                <textarea
-                  rows={2}
-                  maxLength={220}
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                  placeholder="Normas, ambiente y horario de juego..."
-                  className="w-full px-3 py-2 bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:border-sky-600"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">País</label>
-                  <input
-                    type="text"
-                    maxLength={24}
-                    value={newCountry}
-                    onChange={(e) => setNewCountry(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Hora Fija (en zona)
-                  </label>
-                  <input
-                    type="time"
-                    value={newTime}
-                    onChange={(e) => setNewTime(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Categoría
-                  </label>
-                  <select
-                    value={newDisc}
-                    onChange={(e) => setNewDisc(e.target.value as DisciplineId)}
-                    className="w-full px-2 py-2 bg-white border border-slate-300 text-sm"
+              <div className="flex items-center gap-2">
+                <div className="flex border border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode('2d')}
+                    className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                      previewMode === '2d'
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                    }`}
                   >
-                    <option value="monoplazas">Monoplazas</option>
-                    <option value="gt">GT</option>
-                    <option value="resistencia">Hypercar</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Zona horaria de la liga
-                  </label>
-                  <select
-                    value={newTimezone}
-                    onChange={(e) => setNewTimezone(e.target.value)}
-                    className="w-full px-2 py-2 bg-white border border-slate-300 text-xs"
+                    2D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode('3d')}
+                    className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                      previewMode === '3d'
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                    }`}
                   >
-                    {timezoneOptions.map((tz) => (
-                      <option key={tz} value={tz}>
-                        {tz}
-                      </option>
-                    ))}
-                  </select>
+                    3D
+                  </button>
                 </div>
-                <div>
-                  <span className="text-xs font-bold text-slate-700 block mb-1">
-                    Días de carrera
-                  </span>
-                  <div className="flex flex-wrap gap-1">
-                    {WEEKDAY_OPTIONS.map((wd) => {
-                      const selected = newRaceDays.includes(wd.iso);
-                      return (
-                        <button
-                          key={wd.iso}
-                          type="button"
-                          title={wd.label}
-                          onClick={() => {
-                            setNewRaceDays((prev) => {
-                              if (prev.includes(wd.iso)) {
-                                return prev.length > 1 ? prev.filter((d) => d !== wd.iso) : prev;
-                              }
-                              return [...prev, wd.iso].sort((a, b) => a - b);
-                            });
-                          }}
-                          className={`w-8 h-8 text-xs font-bold border cursor-pointer ${
-                            selected
-                              ? 'bg-sky-600 border-sky-700 text-white'
-                              : 'bg-white border-slate-300 text-slate-600'
-                          }`}
-                        >
-                          {wd.short}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <span className="text-xs font-bold text-slate-700 block mb-1.5">
-                  Emblema Oficial
-                </span>
-                <div className="flex items-center gap-3">
-                  {PRESET_LEAGUE_LOGOS.map((lg) => (
-                    <button
-                      key={lg.id}
-                      type="button"
-                      onClick={() => setNewLogo(lg.url)}
-                      className={`p-1 border cursor-pointer ${
-                        newLogo === lg.url ? 'border-sky-600 ring-2 ring-sky-500/40' : 'border-slate-200'
-                      }`}
-                    >
-                      <img src={lg.url} alt={lg.label} className="w-12 h-12 object-cover" />
-                    </button>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewCircuit(null)}
+                  className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white cursor-pointer"
+                  aria-label="Cerrar vista previa"
+                >
+                  <span className="material-symbols-outlined text-base block">close</span>
+                </button>
               </div>
             </div>
-
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200">
-              <span className="text-xs text-slate-600">
-                Coste fundación: <strong className="text-emerald-700">€{leagueCreationFee}M</strong>
-              </span>
-              <button
-                type="button"
-                disabled={
-                  busyKey !== null ||
-                  newName.trim().length < 3 ||
-                  onlineProfile.onlineBudgetM < leagueCreationFee
-                }
-                onClick={async () => {
-                  setBusyKey('create-league');
-                  try {
-                    const ok = await createOnlineLeague({
-                      name: newName.trim(),
-                      description: newDesc.trim(),
-                      country: newCountry.trim() || 'España',
-                      scheduleTime: newTime || '21:00',
-                      timezone: newTimezone,
-                      raceDays: newRaceDays,
-                      discipline: newDisc,
-                      logoUrl: newLogo,
-                    });
-                    if (ok) {
-                      setCreateOpen(false);
-                      setNewName('');
-                      setNewDesc('');
-                      setTab('liga');
-                    }
-                  } finally {
-                    setBusyKey(null);
-                  }
-                }}
-                className="px-5 py-2.5 min-h-[42px] bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer disabled:opacity-45"
-              >
-                Fundar Liga (-€{leagueCreationFee}M)
-              </button>
+            <div className="h-[340px] sm:h-[400px] bg-slate-950">
+              {previewMode === '3d' ? (
+                <CircuitPreview3D circuit={previewCircuit} className="w-full h-full" />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center p-6">
+                  <CircuitTrack2D circuit={previewCircuit} showDetails className="w-full h-full max-h-[350px]" />
+                </div>
+              )}
+            </div>
+            <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+              <span>{previewCircuit.characteristics}</span>
+              <strong className="tabular-nums shrink-0">
+                {previewCircuit.laps} vtas · {previewCircuit.baseLapSec.toFixed(1)}s
+              </strong>
             </div>
           </div>
         </div>
@@ -558,8 +407,9 @@ export function OnlineLeaguePanel({
                 Elige tu Liga Competitiva (Máximo 1 por jugador)
               </h3>
               <p className="text-xs text-slate-600">
-                En Online solo puedes pertenecer a 1 liga a la vez (15 carreras diarias L–V,
-                descanso sábado y domingo). Si deseas cambiar en el futuro, sal primero de la actual.
+                En Online solo puedes pertenecer a 1 liga a la vez. Cada creador elige la clase en
+                el garaje 3D, el horario, los días y hasta 30 circuitos. Si deseas cambiar en el
+                futuro, sal primero de la actual.
               </p>
             </div>
             <button
@@ -598,8 +448,7 @@ export function OnlineLeaguePanel({
                     : lg.discipline === 'gt'
                       ? 'GT'
                       : 'Monoplazas';
-                const nextCircuit =
-                  ONLINE_CIRCUITS.find((c) => c.id === lg.nextCircuitId)?.label ?? 'Baréin';
+                const nextCircuit = resolveCircuitLabel(lg.nextCircuitId);
                 const statusBadge = lg.nextRace?.status;
                 return (
                   <div
@@ -855,30 +704,42 @@ export function OnlineLeaguePanel({
                 </table>
               </div>
 
-              {/* Calendario rápido de 15 rondas */}
+              {/* Calendario de temporada con vista previa 2D/3D */}
               <div className="pt-2 space-y-2">
-                <span className="text-xs font-bold text-slate-600 block">
-                  Calendario de Temporada (15 Rondas · 5 Circuitos Oficiales)
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-700">
+                    Calendario de Temporada ({myLeague.totalRounds}{' '}
+                    {myLeague.totalRounds === 1 ? 'Ronda' : 'Rondas'})
+                  </span>
+                  <span className="text-[11px] font-semibold text-sky-700">
+                    Pulsa una ronda para verla en 2D / 3D
+                  </span>
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {Array.from({ length: myLeague.totalRounds }, (_, i) => {
                     const r = i + 1;
-                    const cMeta = ONLINE_CIRCUITS[i % ONLINE_CIRCUITS.length];
+                    const cid =
+                      myLeague.calendarCircuitIds && myLeague.calendarCircuitIds.length > 0
+                        ? myLeague.calendarCircuitIds[i % myLeague.calendarCircuitIds.length]
+                        : ONLINE_CIRCUITS[i % ONLINE_CIRCUITS.length].id;
+                    const label = resolveCircuitLabel(cid);
                     const active = r === myLeague.roundNumber;
                     const done = r < myLeague.roundNumber;
                     return (
-                      <span
+                      <button
                         key={r}
-                        className={`px-2 py-1 text-[11px] font-bold border tabular-nums ${
+                        type="button"
+                        onClick={() => setPreviewCircuit(resolveCircuitSpec(cid))}
+                        className={`px-2 py-1 text-[11px] font-bold border tabular-nums cursor-pointer transition-colors ${
                           active
-                            ? 'bg-sky-600 border-sky-700 text-white'
+                            ? 'bg-sky-600 border-sky-700 text-white hover:bg-sky-500'
                             : done
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                              : 'bg-slate-50 border-slate-200 text-slate-600'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
-                        R{r} {cMeta.label.slice(0, 4)}
-                      </span>
+                        R{r} {label.slice(0, 6)}
+                      </button>
                     );
                   })}
                 </div>
@@ -896,8 +757,7 @@ export function OnlineLeaguePanel({
                 ) : (
                   <div className="space-y-2">
                     {myLeague.recentResults.slice(0, 5).map((res) => {
-                      const cLabel =
-                        ONLINE_CIRCUITS.find((c) => c.id === res.circuitId)?.label ?? res.circuitId;
+                      const cLabel = resolveCircuitLabel(res.circuitId);
                       const winner = res.standings[0];
                       return (
                         <div
@@ -1175,8 +1035,9 @@ export function OnlineLeaguePanel({
 
             <div className="p-3.5 bg-slate-50 border border-slate-200 text-xs space-y-1">
               <p>
-                <strong>Formato:</strong> Temporada de 15 carreras (Lunes a Viernes), fin de semana
-                descanso.
+                <strong>Formato:</strong> Temporada de {myLeague.totalRounds}{' '}
+                {myLeague.totalRounds === 1 ? 'carrera' : 'carreras'} (
+                {formatRaceDaysLabel(myLeague.raceDays)} · {myLeague.scheduleTime}).
               </p>
               <p>
                 <strong>Puntuación XP:</strong> P1 = 200 XP · P2–P5 = 150 XP · Resto = 50 XP.

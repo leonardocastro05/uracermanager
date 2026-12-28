@@ -918,6 +918,7 @@ interface GameContextValue {
     raceDays?: number[];
     discipline: DisciplineId;
     logoUrl: string;
+    calendarCircuitIds?: string[];
   }) => Promise<boolean>;
   joinOnlineLeague: (leagueId: string) => Promise<void>;
   leaveOnlineLeague: (leagueId: string) => Promise<boolean>;
@@ -3716,6 +3717,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     raceDays?: number[];
     discipline: DisciplineId;
     logoUrl: string;
+    calendarCircuitIds?: string[];
   }): Promise<boolean> => {
     const res = await apiRequest<{
       onlineProfile: OnlineProfileState;

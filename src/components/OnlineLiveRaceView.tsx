@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useGame } from '../context/GameContext';
+import { CIRCUITS_CALENDAR } from '../data/circuitsCalendar';
 import { getDisciplineCircuits } from '../data/gameData';
 import {
   LeagueRacePaceMode,
@@ -147,7 +148,11 @@ export function OnlineLiveRaceView({
   const circuitId = race?.circuitId ?? liveLeague.nextCircuitId;
   const circuit = useMemo(() => {
     const list = getDisciplineCircuits(discipline);
-    return list.find((c) => c.id === circuitId) ?? list[0];
+    return (
+      list.find((c) => c.id === circuitId) ??
+      CIRCUITS_CALENDAR.find((c) => c.id === circuitId) ??
+      list[0]
+    );
   }, [discipline, circuitId]);
 
   const serverNowUtc = nowMs + serverClockOffsetMs;

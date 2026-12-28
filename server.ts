@@ -2377,7 +2377,25 @@ async function startServer() {
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, 'MS');
     const code = `${prefix || 'MSGP'}-${crypto.randomInt(1000, 9999)}`;
-    const circuits = ONLINE_CIRCUITS;
+    const validCircuitIdSet = new Set(CIRCUITS_CALENDAR.map((c) => c.id));
+    const rawCalendar: unknown[] = Array.isArray(req.body?.calendarCircuitIds)
+      ? req.body.calendarCircuitIds
+      : [];
+    const validatedCalendar = rawCalendar
+      .filter((id): id is string => typeof id === 'string' && validCircuitIdSet.has(id))
+      .slice(0, 30);
+
+    const defaultCalendar = Array.from(
+      { length: 15 },
+      (_, i) => ONLINE_CIRCUITS[i % ONLINE_CIRCUITS.length]?.id ?? 'barein'
+    );
+    const calendarCircuitIds = validatedCalendar.length > 0 ? validatedCalendar : defaultCalendar;
+
+    if (rawCalendar.length > 0 && validatedCalendar.length === 0) {
+      res.status(400).json({ error: 'Selecciona al menos 1 circuito válido para el calendario.' });
+      return;
+    }
+
     const newLeague: OnlineLeague = {
       id: newId,
       name: cleanName,
@@ -2395,15 +2413,16 @@ async function startServer() {
       isPublic: true,
       seasonNumber: 1,
       roundNumber: 1,
-      totalRounds: 15,
-      nextCircuitId: circuits[0]?.id ?? 'barein',
+      totalRounds: calendarCircuitIds.length,
+      nextCircuitId: calendarCircuitIds[0] ?? 'barein',
+      calendarCircuitIds,
       chatMessages: [
         {
           id: `msg-init-${newId}`,
           userId: 'system',
           username: 'Comisariado FIA Online',
           teamName: 'Dirección de Liga',
-          text: `Liga "${cleanName}" fundada por ${user.username}. Carreras programadas a las ${cleanSchedule} (${cleanTimezone}). Sin bots.`,
+          text: `Liga "${cleanName}" fundada por ${user.username}. ${calendarCircuitIds.length} ${calendarCircuitIds.length === 1 ? 'ronda' : 'rondas'} programadas a las ${cleanSchedule} (${cleanTimezone}). Sin bots.`,
           createdAt: Date.now(),
           isSystem: true,
         },

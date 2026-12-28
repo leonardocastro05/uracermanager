@@ -552,6 +552,7 @@ export interface CinematicComposerHandle {
   render: (timeSec: number) => void;
   setSize: (width: number, height: number) => void;
   setGrade: (patch: Partial<GradePreset>) => void;
+  setScene: (nextScene: THREE.Scene) => void;
   dispose: () => void;
   isPostActive: boolean;
 }
@@ -637,11 +638,15 @@ export function createCinematicComposer(
   grade: Partial<GradePreset> = {}
 ): CinematicComposerHandle {
   if (isSoftwareGl) {
+    let activeScene = scene;
     return {
       isPostActive: false,
-      render: () => renderer.render(scene, camera),
+      render: () => renderer.render(activeScene, camera),
       setSize: () => {},
       setGrade: () => {},
+      setScene: (nextScene: THREE.Scene) => {
+        activeScene = nextScene;
+      },
       dispose: () => {},
     };
   }
@@ -700,6 +705,9 @@ export function createCinematicComposer(
       if (patch.grain !== undefined) gradePass.uniforms.uGrain.value = patch.grain;
       if (patch.bloomStrength !== undefined) bloomPass.strength = patch.bloomStrength;
       if (patch.bloomThreshold !== undefined) bloomPass.threshold = patch.bloomThreshold;
+    },
+    setScene: (nextScene: THREE.Scene) => {
+      renderPass.scene = nextScene;
     },
     dispose: () => {
       bloomPass.dispose();
