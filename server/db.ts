@@ -11,16 +11,16 @@ import {
   type Document,
 } from 'mongodb';
 import {
-  generateInitialRankedPlayers,
   generateOnlineAuctionRound,
   hydrateOnlineProfile,
   INITIAL_ONLINE_CAR_STATS,
-  INITIAL_PUBLIC_LEAGUES,
 } from '../src/data/onlineData';
 import type {
   AccountState,
   CarLivery,
   CommunityRaceRoom,
+  LeagueRaceResult,
+  LeagueRaceStatus,
   OnlineAuctionState,
   OnlineLeague,
   OnlineProfileState,
@@ -29,23 +29,38 @@ import type {
   StoryState,
 } from '../src/types';
 import {
+  SEEDED_FAKE_LEAGUE_IDS,
+  type LeagueRaceCommandRecord,
+  type LeagueRaceRecord,
+} from './leagueTypes';
+import {
   initSqliteFallback,
+  sqliteAppendRaceCommand,
   sqliteCreateUserWithSave,
+  sqliteDeleteNonRunningRacesForLeague,
   sqliteDeletePublicLeagueAndClean,
   sqliteDeleteSessionByHash,
   sqliteFindUserBySessionHash,
+  sqliteGetActiveLeagueRaceForLeague,
   sqliteGetCommunityRoom,
+  sqliteGetLeagueRaceById,
   sqliteGetOnlineAuctionState,
   sqliteGetPublicLeagueById,
   sqliteGetPublicLeagueRecord,
+  sqliteGetRaceResult,
   sqliteGetUserById,
   sqliteGetUserByUsernameKey,
   sqliteGetUserSave,
   sqliteHasAnyAdmin,
+  sqliteInsertRaceResultOnce,
   sqliteInsertSession,
   sqliteListCommunityRooms,
+  sqliteListLeagueRacesByStatus,
+  sqliteListLeagueRacesForLeague,
   sqliteListPublicLeaguesForUser,
+  sqliteListRaceCommands,
   sqliteListRankedBoardForUser,
+  sqliteListRecentRaceResults,
   sqliteListRecentSignups,
   sqlitePromoteUserToAdmin,
   sqliteRecordRecentSignup,
@@ -55,10 +70,13 @@ import {
   sqliteSavePublicLeague,
   sqliteSaveUserGameState,
   sqliteSaveUserOnlineProfile,
+  sqliteTransitionLeagueRaceStatus,
   sqliteTryCreditStripeCoins,
-  sqliteUpdateUserOnlineStats,
   sqliteTryUnlockCustomStory,
+  sqliteUpdateLeagueRaceCheckpoint,
+  sqliteUpdateUserOnlineStats,
   sqliteUpsertEnvAdminUser,
+  sqliteUpsertLeagueRaceIfAbsent,
   sqliteWithTransaction,
 } from './sqliteFallback';
 
@@ -143,6 +161,20 @@ interface OnlineAuctionDocument extends Document {
   updated_at: number;
 }
 
+interface LeagueRaceDocument extends LeagueRaceRecord, Document {}
+interface LeagueRaceCommandDocument extends LeagueRaceCommandRecord, Document {}
+interface LeagueRaceResultDocument extends Document {
+  race_id: string;
+  league_id: string;
+  season_number: number;
+  round_number: number;
+  circuit_id: string;
+  finished_at_utc: number;
+  sim_version: number;
+  rng_seed: string;
+  payload: LeagueRaceResult;
+}
+
 function isWritableExternalDir(dir: string): boolean {
   const root = process.cwd();
   const publicDir = path.resolve(root, 'public');
@@ -202,6 +234,9 @@ let communityRooms: Collection<CommunityRoomDocument>;
 let recentSignups: Collection<RecentSignupDocument>;
 let stripePayments: Collection<StripePaymentDocument>;
 let onlineAuctions: Collection<OnlineAuctionDocument>;
+let leagueRaces: Collection<LeagueRaceDocument>;
+let leagueRaceCommands: Collection<LeagueRaceCommandDocument>;
+let leagueRaceResults: Collection<LeagueRaceResultDocument>;
 let useSqliteFallback = false;
 
 export function createInitialOnlineProfile(now = Date.now()): OnlineProfileState {
@@ -323,36 +358,12 @@ async function migrateLegacySqlite(): Promise<void> {
   }
 }
 
-async function seedInitialSharedWorld(): Promise<void> {
-  const now = Date.now();
-  for (const league of INITIAL_PUBLIC_LEAGUES) {
-    await publicLeagues.updateOne(
-      { id: league.id },
-      {
-        $setOnInsert: {
-          id: league.id,
-          creator_user_id: null,
-          name: league.name,
-          country: league.country,
-          schedule_time: league.scheduleTime,
-          discipline: league.discipline,
-          payload: league,
-          created_at: now,
-          updated_at: now,
-        },
-      },
-      { upsert: true }
-    );
+async function purgeLegacyFakeData(): Promise<void> {
+  // Hard Rule 1: Remove any previously seeded fake leagues and ranked bots. Never seed fake data.
+  for (const fakeId of SEEDED_FAKE_LEAGUE_IDS) {
+    await deletePublicLeagueAndClean(fakeId);
   }
-
-  if ((await rankedBots.countDocuments()) === 0) {
-    const bots = generateInitialRankedPlayers();
-    if (bots.length > 0) {
-      await rankedBots.insertMany(
-        bots.map((bot) => ({ id: bot.id, tier: bot.tier, payload: bot }))
-      );
-    }
-  }
+  await rankedBots.deleteMany({});
 }
 
 export async function connectDatabase(): Promise<void> {
@@ -404,6 +415,9 @@ export async function connectDatabase(): Promise<void> {
     recentSignups = db.collection<RecentSignupDocument>('recent_signups');
     stripePayments = db.collection<StripePaymentDocument>('stripe_payments');
     onlineAuctions = db.collection<OnlineAuctionDocument>('online_auctions');
+    leagueRaces = db.collection<LeagueRaceDocument>('league_races');
+    leagueRaceCommands = db.collection<LeagueRaceCommandDocument>('league_race_commands');
+    leagueRaceResults = db.collection<LeagueRaceResultDocument>('league_race_results');
 
     await Promise.all([
       users.createIndex({ id: 1 }, { unique: true }),
@@ -417,6 +431,15 @@ export async function connectDatabase(): Promise<void> {
       recentSignups.createIndex({ created_at: -1 }),
       stripePayments.createIndex({ session_id: 1 }, { unique: true }),
       onlineAuctions.createIndex({ id: 1 }, { unique: true }),
+      leagueRaces.createIndex({ id: 1 }, { unique: true }),
+      leagueRaces.createIndex({ league_id: 1, season_number: 1, round_number: 1 }, { unique: true }),
+      leagueRaces.createIndex({ status: 1, lobby_opens_at_utc: 1 }),
+      leagueRaces.createIndex({ status: 1, scheduled_start_at_utc: 1 }),
+      leagueRaceCommands.createIndex({ race_id: 1, seq: 1 }, { unique: true }),
+      leagueRaceCommands.createIndex({ race_id: 1, user_id: 1, id: 1 }, { unique: true }),
+      leagueRaceCommands.createIndex({ race_id: 1, tick: 1, seq: 1 }),
+      leagueRaceResults.createIndex({ race_id: 1 }, { unique: true }),
+      leagueRaceResults.createIndex({ league_id: 1, finished_at_utc: -1 }),
       users.createIndex(
         { is_admin: 1 },
         { unique: true, partialFilterExpression: { is_admin: 1 } }
@@ -424,7 +447,7 @@ export async function connectDatabase(): Promise<void> {
     ]);
 
     await migrateLegacySqlite();
-    await seedInitialSharedWorld();
+    await purgeLegacyFakeData();
   };
 
   try {
@@ -1072,8 +1095,9 @@ export async function tryUnlockCustomStory(
 
 export async function listRankedBoardForUser(userId: string): Promise<RankedServerPlayer[]> {
   if (useSqliteFallback) return sqliteListRankedBoardForUser(userId);
-  const botRows = await rankedBots.find({}, { projection: { payload: 1, _id: 0 } }).toArray();
-  const players = botRows.map((row) => row.payload);
+  const players: RankedServerPlayer[] = [];
+
+  // Hard Rule 1: Real registered users only — never include ranked_bots.
   const realUsers = await users
     .find({ id: { $ne: userId } })
     .project<Pick<DbUserRow, 'id' | 'username' | 'team_name'>>({
@@ -1120,15 +1144,8 @@ export async function listRankedBoardForUser(userId: string): Promise<RankedServ
 
 export async function resetRankedBots(session?: ClientSession): Promise<RankedServerPlayer[]> {
   if (useSqliteFallback) return sqliteResetRankedBots();
-  const fresh = generateInitialRankedPlayers();
   await rankedBots.deleteMany({}, { session });
-  if (fresh.length > 0) {
-    await rankedBots.insertMany(
-      fresh.map((bot) => ({ id: bot.id, tier: bot.tier, payload: bot })),
-      { session }
-    );
-  }
-  return fresh;
+  return [];
 }
 
 export async function getOnlineAuctionState(
@@ -1165,3 +1182,234 @@ export async function saveOnlineAuctionState(
     { upsert: true, session }
   );
 }
+
+// =========================================================================
+// AUTHORITATIVE LEAGUE RACES, COMMAND LOG & RESULTS (MongoDB + SQLite)
+// =========================================================================
+
+function stripRaceMongoId(doc: LeagueRaceDocument): LeagueRaceRecord {
+  const { _id: _mongoId, ...rest } = doc;
+  return rest;
+}
+
+export async function upsertLeagueRaceIfAbsent(
+  rec: LeagueRaceRecord,
+  session?: ClientSession
+): Promise<boolean> {
+  if (useSqliteFallback) return sqliteUpsertLeagueRaceIfAbsent(rec);
+  const res = await leagueRaces.updateOne(
+    { id: rec.id },
+    { $setOnInsert: rec },
+    { upsert: true, session }
+  );
+  return res.upsertedCount > 0;
+}
+
+export async function getLeagueRaceById(
+  raceId: string,
+  session?: ClientSession
+): Promise<LeagueRaceRecord | null> {
+  if (useSqliteFallback) return sqliteGetLeagueRaceById(raceId);
+  const doc = await leagueRaces.findOne({ id: raceId }, { session });
+  return doc ? stripRaceMongoId(doc) : null;
+}
+
+export async function getActiveLeagueRaceForLeague(
+  leagueId: string
+): Promise<LeagueRaceRecord | null> {
+  if (useSqliteFallback) return sqliteGetActiveLeagueRaceForLeague(leagueId);
+  const doc = await leagueRaces.findOne(
+    { league_id: leagueId, status: { $in: ['scheduled', 'lobby', 'running'] } },
+    { sort: { scheduled_start_at_utc: 1 } }
+  );
+  return doc ? stripRaceMongoId(doc) : null;
+}
+
+export async function listLeagueRacesByStatus(
+  statuses: LeagueRaceStatus[]
+): Promise<LeagueRaceRecord[]> {
+  if (useSqliteFallback) return sqliteListLeagueRacesByStatus(statuses);
+  if (statuses.length === 0) return [];
+  const docs = await leagueRaces
+    .find({ status: { $in: statuses } })
+    .sort({ scheduled_start_at_utc: 1 })
+    .toArray();
+  return docs.map(stripRaceMongoId);
+}
+
+export async function listLeagueRacesForLeague(
+  leagueId: string,
+  limit = 20
+): Promise<LeagueRaceRecord[]> {
+  if (useSqliteFallback) return sqliteListLeagueRacesForLeague(leagueId, limit);
+  const docs = await leagueRaces
+    .find({ league_id: leagueId })
+    .sort({ scheduled_start_at_utc: -1 })
+    .limit(Math.max(1, Math.min(100, limit)))
+    .toArray();
+  return docs.map(stripRaceMongoId);
+}
+
+export async function transitionLeagueRaceStatus(
+  params: {
+    raceId: string;
+    expectedStatuses: LeagueRaceStatus[];
+    nextStatus: LeagueRaceStatus;
+    patch?: Partial<
+      Pick<
+        LeagueRaceRecord,
+        | 'actual_started_at_utc'
+        | 'finished_at_utc'
+        | 'cancel_reason'
+        | 'rng_seed'
+        | 'entrants'
+        | 'last_tick'
+        | 'sim_elapsed_ms'
+        | 'settled'
+      >
+    >;
+  },
+  session?: ClientSession
+): Promise<LeagueRaceRecord | null> {
+  if (useSqliteFallback) return sqliteTransitionLeagueRaceStatus(params);
+  const updateSet: Record<string, unknown> = {
+    status: params.nextStatus,
+    updated_at: Date.now(),
+    ...(params.patch ?? {}),
+  };
+  const updated = await leagueRaces.findOneAndUpdate(
+    { id: params.raceId, status: { $in: params.expectedStatuses } },
+    { $set: updateSet },
+    { returnDocument: 'after', session }
+  );
+  return updated ? stripRaceMongoId(updated) : null;
+}
+
+export async function updateLeagueRaceCheckpoint(
+  raceId: string,
+  lastTick: number,
+  simElapsedMs: number
+): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteUpdateLeagueRaceCheckpoint(raceId, lastTick, simElapsedMs);
+    return;
+  }
+  await leagueRaces.updateOne(
+    { id: raceId, status: 'running' },
+    { $set: { last_tick: lastTick, sim_elapsed_ms: simElapsedMs, updated_at: Date.now() } }
+  );
+}
+
+export async function appendRaceCommand(
+  cmd: Omit<LeagueRaceCommandRecord, 'seq'>
+): Promise<{ command: LeagueRaceCommandRecord; inserted: boolean }> {
+  if (useSqliteFallback) return sqliteAppendRaceCommand(cmd);
+  const existing = await leagueRaceCommands.findOne({
+    race_id: cmd.race_id,
+    user_id: cmd.user_id,
+    id: cmd.id,
+  });
+  if (existing) {
+    const { _id: _m, ...rest } = existing;
+    return { command: rest, inserted: false };
+  }
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const latest = await leagueRaceCommands.findOne(
+      { race_id: cmd.race_id },
+      { sort: { seq: -1 }, projection: { seq: 1 } }
+    );
+    const seq = (latest?.seq ?? 0) + 1;
+    const doc: LeagueRaceCommandDocument = { ...cmd, seq };
+    try {
+      await leagueRaceCommands.insertOne(doc);
+      return { command: { ...cmd, seq }, inserted: true };
+    } catch (err) {
+      if ((err as { code?: number }).code !== 11000) throw err;
+      const recheck = await leagueRaceCommands.findOne({
+        race_id: cmd.race_id,
+        user_id: cmd.user_id,
+        id: cmd.id,
+      });
+      if (recheck) {
+        const { _id: _m, ...rest } = recheck;
+        return { command: rest, inserted: false };
+      }
+    }
+  }
+  throw new Error('Failed to assign monotonic sequence number for race command.');
+}
+
+export async function listRaceCommands(raceId: string): Promise<LeagueRaceCommandRecord[]> {
+  if (useSqliteFallback) return sqliteListRaceCommands(raceId);
+  const docs = await leagueRaceCommands
+    .find({ race_id: raceId })
+    .sort({ seq: 1 })
+    .toArray();
+  return docs.map(({ _id: _m, ...rest }) => rest);
+}
+
+export async function insertRaceResultOnce(
+  result: LeagueRaceResult,
+  session?: ClientSession
+): Promise<boolean> {
+  if (useSqliteFallback) return sqliteInsertRaceResultOnce(result);
+  try {
+    await leagueRaceResults.insertOne(
+      {
+        race_id: result.raceId,
+        league_id: result.leagueId,
+        season_number: result.seasonNumber,
+        round_number: result.roundNumber,
+        circuit_id: result.circuitId,
+        finished_at_utc: result.finishedAtUtc,
+        sim_version: result.simVersion,
+        rng_seed: result.rngSeed,
+        payload: result,
+      },
+      { session }
+    );
+    return true;
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) return false;
+    throw err;
+  }
+}
+
+export async function getRaceResult(raceId: string): Promise<LeagueRaceResult | null> {
+  if (useSqliteFallback) return sqliteGetRaceResult(raceId);
+  const doc = await leagueRaceResults.findOne(
+    { race_id: raceId },
+    { projection: { payload: 1, _id: 0 } }
+  );
+  return doc?.payload ?? null;
+}
+
+export async function listRecentRaceResults(
+  leagueId: string,
+  limit = 10
+): Promise<LeagueRaceResult[]> {
+  if (useSqliteFallback) return sqliteListRecentRaceResults(leagueId, limit);
+  const docs = await leagueRaceResults
+    .find({ league_id: leagueId }, { projection: { payload: 1, _id: 0 } })
+    .sort({ finished_at_utc: -1 })
+    .limit(Math.max(1, Math.min(50, limit)))
+    .toArray();
+  return docs.map((d) => d.payload);
+}
+
+export async function deleteNonRunningRacesForLeague(
+  leagueId: string,
+  session?: ClientSession
+): Promise<void> {
+  if (useSqliteFallback) {
+    sqliteDeleteNonRunningRacesForLeague(leagueId);
+    return;
+  }
+  await leagueRaces.updateMany(
+    { league_id: leagueId, status: { $in: ['scheduled', 'lobby'] } },
+    { $set: { status: 'cancelled', cancel_reason: 'league_deleted', updated_at: Date.now() } },
+    { session }
+  );
+}
+

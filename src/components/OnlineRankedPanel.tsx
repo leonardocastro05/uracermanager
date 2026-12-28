@@ -208,72 +208,81 @@ export function OnlineRankedPanel() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200/70 text-sm">
-            {sortedBoard.map((row, idx) => {
-              const pos = idx + 1;
-              const isPromote = currentTierMeta.promoteCount > 0 && pos <= currentTierMeta.promoteCount;
-              const isRelegate =
-                currentTierMeta.relegateCount > 0 &&
-                pos > sortedBoard.length - currentTierMeta.relegateCount;
-              const badgeUrl = getRankBadgeForPlayer(viewTier, pos);
-              const prizeM = getWeeklyRankedPrizeM(viewTier, pos);
+            {sortedBoard.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="py-10 px-4 text-center text-xs text-slate-500">
+                  No hay jugadores reales registrados en la división {currentTierMeta.name} aún.
+                  Las clasificaciones solo muestran mánagers reales (sin bots).
+                </td>
+              </tr>
+            ) : (
+              sortedBoard.map((row, idx) => {
+                const pos = idx + 1;
+                const isPromote = currentTierMeta.promoteCount > 0 && pos <= currentTierMeta.promoteCount;
+                const isRelegate =
+                  currentTierMeta.relegateCount > 0 &&
+                  pos > sortedBoard.length - currentTierMeta.relegateCount;
+                const badgeUrl = getRankBadgeForPlayer(viewTier, pos);
+                const prizeM = getWeeklyRankedPrizeM(viewTier, pos);
 
-              return (
-                <tr
-                  key={row.id}
-                  className={
-                    row.isPlayer
-                      ? 'bg-sky-100/80'
-                      : isPromote
-                        ? 'bg-emerald-50/45'
-                        : isRelegate
-                          ? 'bg-rose-50/45'
-                          : ''
-                  }
-                >
-                  <td className="py-2.5 px-4 font-extrabold tabular-nums">
-                    <span
-                      className={`inline-flex items-center gap-1.5 ${
-                        isPromote
-                          ? 'text-emerald-700'
+                return (
+                  <tr
+                    key={row.id}
+                    className={
+                      row.isPlayer
+                        ? 'bg-sky-100/80'
+                        : isPromote
+                          ? 'bg-emerald-50/45'
                           : isRelegate
-                            ? 'text-rose-600'
-                            : 'text-slate-900'
-                      }`}
-                    >
-                      #{pos}
-                      {isPromote && <span className="text-[10px]">▲</span>}
-                      {isRelegate && <span className="text-[10px]">▼</span>}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <img
-                      src={badgeUrl}
-                      alt={`Insignia P${pos}`}
-                      className="w-7 h-7 object-contain"
-                    />
-                  </td>
-                  <td className="py-2.5 px-4">
-                    <span className="font-bold text-slate-900 block">
-                      {row.managerName} {row.isPlayer ? '(TÚ)' : ''}
-                    </span>
-                    <span className="text-xs text-slate-500">{row.teamName}</span>
-                  </td>
-                  <td className="py-2.5 px-3 text-xs text-slate-600">{row.country}</td>
-                  <td className="py-2.5 px-3 text-center font-extrabold text-amber-700 tabular-nums">
-                    {row.weeklyWins}
-                  </td>
-                  <td className="py-2.5 px-3 text-center font-bold text-slate-900 tabular-nums">
-                    {row.weeklyPoints}
-                  </td>
-                  <td className="py-2.5 px-3 text-center font-bold text-sky-700 tabular-nums">
-                    {row.fairnessScore}
-                  </td>
-                  <td className="py-2.5 px-4 text-right font-extrabold text-emerald-700 tabular-nums">
-                    {prizeM > 0 ? `€${prizeM}M` : '—'}
-                  </td>
-                </tr>
-              );
-            })}
+                            ? 'bg-rose-50/45'
+                            : ''
+                    }
+                  >
+                    <td className="py-2.5 px-4 font-extrabold tabular-nums">
+                      <span
+                        className={`inline-flex items-center gap-1.5 ${
+                          isPromote
+                            ? 'text-emerald-700'
+                            : isRelegate
+                              ? 'text-rose-600'
+                              : 'text-slate-900'
+                        }`}
+                      >
+                        #{pos}
+                        {isPromote && <span className="text-[10px]">▲</span>}
+                        {isRelegate && <span className="text-[10px]">▼</span>}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <img
+                        src={badgeUrl}
+                        alt={`Insignia P${pos}`}
+                        className="w-7 h-7 object-contain"
+                      />
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <span className="font-bold text-slate-900 block">
+                        {row.managerName} {row.isPlayer ? '(TÚ)' : ''}
+                      </span>
+                      <span className="text-xs text-slate-500">{row.teamName}</span>
+                    </td>
+                    <td className="py-2.5 px-3 text-xs text-slate-600">{row.country}</td>
+                    <td className="py-2.5 px-3 text-center font-extrabold text-amber-700 tabular-nums">
+                      {row.weeklyWins}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-bold text-slate-900 tabular-nums">
+                      {row.weeklyPoints}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-bold text-sky-700 tabular-nums">
+                      {row.fairnessScore}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-extrabold text-emerald-700 tabular-nums">
+                      {prizeM > 0 ? `€${prizeM}M` : '—'}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>

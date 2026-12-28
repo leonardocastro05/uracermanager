@@ -3,15 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  generateInitialRankedPlayers,
   generateOnlineAuctionRound,
   hydrateOnlineProfile,
   INITIAL_ONLINE_CAR_STATS,
-  INITIAL_PUBLIC_LEAGUES,
 } from '../src/data/onlineData';
 import type {
   CarLivery,
   CommunityRaceRoom,
+  LeagueRaceResult,
+  LeagueRaceStatus,
   OnlineAuctionState,
   OnlineLeague,
   OnlineProfileState,
@@ -20,6 +20,11 @@ import type {
   StoryState,
 } from '../src/types';
 import type { DbUserRow } from './db';
+import {
+  SEEDED_FAKE_LEAGUE_IDS,
+  type LeagueRaceCommandRecord,
+  type LeagueRaceRecord,
+} from './leagueTypes';
 
 const DEFAULT_LIVERY: CarLivery = {
   primaryColor: '#dc2626',
@@ -141,6 +146,65 @@ export function initSqliteFallback(dataDir: string): void {
       payload_json TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS league_races (
+      id TEXT PRIMARY KEY,
+      league_id TEXT NOT NULL,
+      season_number INTEGER NOT NULL,
+      round_number INTEGER NOT NULL,
+      circuit_id TEXT NOT NULL,
+      discipline TEXT NOT NULL,
+      timezone TEXT NOT NULL,
+      lobby_opens_at_utc INTEGER NOT NULL,
+      scheduled_start_at_utc INTEGER NOT NULL,
+      actual_started_at_utc INTEGER,
+      finished_at_utc INTEGER,
+      status TEXT NOT NULL,
+      cancel_reason TEXT,
+      rng_seed TEXT NOT NULL,
+      sim_version INTEGER NOT NULL,
+      total_laps INTEGER NOT NULL,
+      tick_rate_hz INTEGER NOT NULL,
+      last_tick INTEGER NOT NULL DEFAULT 0,
+      sim_elapsed_ms INTEGER NOT NULL DEFAULT 0,
+      entrants_json TEXT NOT NULL DEFAULT '[]',
+      settled INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(league_id, season_number, round_number)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_league_races_status_lobby ON league_races(status, lobby_opens_at_utc);
+    CREATE INDEX IF NOT EXISTS idx_league_races_status_start ON league_races(status, scheduled_start_at_utc);
+    CREATE INDEX IF NOT EXISTS idx_league_races_league ON league_races(league_id, season_number, round_number);
+
+    CREATE TABLE IF NOT EXISTS league_race_commands (
+      id TEXT NOT NULL,
+      race_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      tick INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      accepted_at_utc INTEGER NOT NULL,
+      PRIMARY KEY(race_id, seq),
+      UNIQUE(race_id, user_id, id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_race_cmds_race_tick ON league_race_commands(race_id, tick, seq);
+
+    CREATE TABLE IF NOT EXISTS league_race_results (
+      race_id TEXT PRIMARY KEY,
+      league_id TEXT NOT NULL,
+      season_number INTEGER NOT NULL,
+      round_number INTEGER NOT NULL,
+      circuit_id TEXT NOT NULL,
+      finished_at_utc INTEGER NOT NULL,
+      sim_version INTEGER NOT NULL,
+      rng_seed TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_race_results_league ON league_race_results(league_id, finished_at_utc DESC);
   `);
 
   const userCols = sqliteDb.prepare('PRAGMA table_info(users)').all() as { name: string }[];
@@ -148,40 +212,11 @@ export function initSqliteFallback(dataDir: string): void {
     sqliteDb.exec('ALTER TABLE users ADD COLUMN custom_story_unlocked INTEGER NOT NULL DEFAULT 0');
   }
 
-  const leagueCount = sqliteDb
-    .prepare('SELECT COUNT(*) as cnt FROM public_leagues')
-    .get() as { cnt: number };
-  if (leagueCount.cnt === 0) {
-    const insertLeague = sqliteDb.prepare(`
-      INSERT INTO public_leagues (id, creator_user_id, name, country, schedule_time, discipline, payload_json, created_at, updated_at)
-      VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const now = Date.now();
-    for (const lg of INITIAL_PUBLIC_LEAGUES) {
-      insertLeague.run(
-        lg.id,
-        lg.name,
-        lg.country,
-        lg.scheduleTime,
-        lg.discipline,
-        JSON.stringify(lg),
-        now,
-        now
-      );
-    }
+  // Hard Rule 1: Purge any previously seeded fake leagues and ranked bots. Never seed fakes.
+  for (const fakeId of SEEDED_FAKE_LEAGUE_IDS) {
+    sqliteDeletePublicLeagueAndClean(fakeId);
   }
-
-  const botCount = sqliteDb
-    .prepare('SELECT COUNT(*) as cnt FROM ranked_bots')
-    .get() as { cnt: number };
-  if (botCount.cnt === 0) {
-    const insertBot = sqliteDb.prepare(
-      'INSERT INTO ranked_bots (id, tier, payload_json) VALUES (?, ?, ?)'
-    );
-    for (const bot of generateInitialRankedPlayers()) {
-      insertBot.run(bot.id, bot.tier, JSON.stringify(bot));
-    }
-  }
+  sqliteDb.exec('DELETE FROM ranked_bots');
 }
 
 export async function sqliteWithTransaction<T>(work: () => Promise<T>): Promise<T> {
@@ -731,18 +766,9 @@ export function sqliteTryUnlockCustomStory(sessionId: string, userId: string): b
 
 export function sqliteListRankedBoardForUser(userId: string): RankedServerPlayer[] {
   const d = requireDb();
-  const botRows = d.prepare('SELECT payload_json FROM ranked_bots').all() as {
-    payload_json: string;
-  }[];
   const players: RankedServerPlayer[] = [];
-  for (const r of botRows) {
-    try {
-      players.push(JSON.parse(r.payload_json) as RankedServerPlayer);
-    } catch {
-      // ignore
-    }
-  }
 
+  // Hard Rule 1: Real registered users only — never include ranked_bots.
   const realRows = d
     .prepare(
       `SELECT u.id, u.username, u.team_name, g.online_profile_json
@@ -773,28 +799,15 @@ export function sqliteListRankedBoardForUser(userId: string): RankedServerPlayer
         isPlayer: false,
       });
     } catch {
-      // ignore
+      // ignore malformed row
     }
   }
   return players;
 }
 
 export function sqliteResetRankedBots(): RankedServerPlayer[] {
-  const d = requireDb();
-  const fresh = generateInitialRankedPlayers();
-  d.exec('BEGIN');
-  try {
-    d.prepare('DELETE FROM ranked_bots').run();
-    const stmt = d.prepare('INSERT INTO ranked_bots (id, tier, payload_json) VALUES (?, ?, ?)');
-    for (const bot of fresh) {
-      stmt.run(bot.id, bot.tier, JSON.stringify(bot));
-    }
-    d.exec('COMMIT');
-  } catch (err) {
-    d.exec('ROLLBACK');
-    throw err;
-  }
-  return fresh;
+  requireDb().prepare('DELETE FROM ranked_bots').run();
+  return [];
 }
 
 export function sqliteGetOnlineAuctionState(): OnlineAuctionState {
@@ -832,3 +845,363 @@ export function sqliteSaveOnlineAuctionState(state: OnlineAuctionState): void {
     );
   }
 }
+
+// =========================================================================
+// AUTHORITATIVE LEAGUE RACES, COMMAND LOG & RESULTS (SQLite fallback)
+// =========================================================================
+
+interface RawLeagueRaceRow {
+  id: string;
+  league_id: string;
+  season_number: number;
+  round_number: number;
+  circuit_id: string;
+  discipline: string;
+  timezone: string;
+  lobby_opens_at_utc: number;
+  scheduled_start_at_utc: number;
+  actual_started_at_utc: number | null;
+  finished_at_utc: number | null;
+  status: string;
+  cancel_reason: string | null;
+  rng_seed: string;
+  sim_version: number;
+  total_laps: number;
+  tick_rate_hz: number;
+  last_tick: number;
+  sim_elapsed_ms: number;
+  entrants_json: string;
+  settled: number;
+  updated_at: number;
+}
+
+function mapRawLeagueRace(row: RawLeagueRaceRow): LeagueRaceRecord {
+  let entrants: LeagueRaceRecord['entrants'] = [];
+  try {
+    entrants = JSON.parse(row.entrants_json) as LeagueRaceRecord['entrants'];
+  } catch {
+    entrants = [];
+  }
+  return {
+    id: row.id,
+    league_id: row.league_id,
+    season_number: row.season_number,
+    round_number: row.round_number,
+    circuit_id: row.circuit_id,
+    discipline: row.discipline as LeagueRaceRecord['discipline'],
+    timezone: row.timezone,
+    lobby_opens_at_utc: row.lobby_opens_at_utc,
+    scheduled_start_at_utc: row.scheduled_start_at_utc,
+    actual_started_at_utc: row.actual_started_at_utc ?? null,
+    finished_at_utc: row.finished_at_utc ?? null,
+    status: row.status as LeagueRaceStatus,
+    cancel_reason: (row.cancel_reason ?? null) as LeagueRaceRecord['cancel_reason'],
+    rng_seed: row.rng_seed,
+    sim_version: row.sim_version,
+    total_laps: row.total_laps,
+    tick_rate_hz: row.tick_rate_hz,
+    last_tick: row.last_tick,
+    sim_elapsed_ms: row.sim_elapsed_ms,
+    entrants: Array.isArray(entrants) ? entrants : [],
+    settled: Boolean(row.settled),
+    updated_at: row.updated_at,
+  };
+}
+
+export function sqliteUpsertLeagueRaceIfAbsent(rec: LeagueRaceRecord): boolean {
+  const res = requireDb()
+    .prepare(
+      `INSERT OR IGNORE INTO league_races (
+        id, league_id, season_number, round_number, circuit_id, discipline, timezone,
+        lobby_opens_at_utc, scheduled_start_at_utc, actual_started_at_utc, finished_at_utc,
+        status, cancel_reason, rng_seed, sim_version, total_laps, tick_rate_hz,
+        last_tick, sim_elapsed_ms, entrants_json, settled, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      rec.id,
+      rec.league_id,
+      rec.season_number,
+      rec.round_number,
+      rec.circuit_id,
+      rec.discipline,
+      rec.timezone,
+      rec.lobby_opens_at_utc,
+      rec.scheduled_start_at_utc,
+      rec.actual_started_at_utc,
+      rec.finished_at_utc,
+      rec.status,
+      rec.cancel_reason,
+      rec.rng_seed,
+      rec.sim_version,
+      rec.total_laps,
+      rec.tick_rate_hz,
+      rec.last_tick,
+      rec.sim_elapsed_ms,
+      JSON.stringify(rec.entrants),
+      rec.settled ? 1 : 0,
+      rec.updated_at
+    );
+  return Number(res.changes) > 0;
+}
+
+export function sqliteGetLeagueRaceById(raceId: string): LeagueRaceRecord | null {
+  const row = requireDb()
+    .prepare('SELECT * FROM league_races WHERE id = ?')
+    .get(raceId) as RawLeagueRaceRow | undefined;
+  return row ? mapRawLeagueRace(row) : null;
+}
+
+export function sqliteGetActiveLeagueRaceForLeague(leagueId: string): LeagueRaceRecord | null {
+  const row = requireDb()
+    .prepare(
+      `SELECT * FROM league_races
+       WHERE league_id = ? AND status IN ('scheduled', 'lobby', 'running')
+       ORDER BY scheduled_start_at_utc ASC
+       LIMIT 1`
+    )
+    .get(leagueId) as RawLeagueRaceRow | undefined;
+  return row ? mapRawLeagueRace(row) : null;
+}
+
+export function sqliteListLeagueRacesByStatus(statuses: LeagueRaceStatus[]): LeagueRaceRecord[] {
+  if (statuses.length === 0) return [];
+  const placeholders = statuses.map(() => '?').join(', ');
+  const rows = requireDb()
+    .prepare(`SELECT * FROM league_races WHERE status IN (${placeholders}) ORDER BY scheduled_start_at_utc ASC`)
+    .all(...statuses) as unknown as RawLeagueRaceRow[];
+  return rows.map(mapRawLeagueRace);
+}
+
+export function sqliteListLeagueRacesForLeague(leagueId: string, limit = 20): LeagueRaceRecord[] {
+  const rows = requireDb()
+    .prepare(
+      `SELECT * FROM league_races WHERE league_id = ? ORDER BY scheduled_start_at_utc DESC LIMIT ?`
+    )
+    .all(leagueId, Math.max(1, Math.min(100, limit))) as unknown as RawLeagueRaceRow[];
+  return rows.map(mapRawLeagueRace);
+}
+
+export function sqliteTransitionLeagueRaceStatus(params: {
+  raceId: string;
+  expectedStatuses: LeagueRaceStatus[];
+  nextStatus: LeagueRaceStatus;
+  patch?: Partial<
+    Pick<
+      LeagueRaceRecord,
+      | 'actual_started_at_utc'
+      | 'finished_at_utc'
+      | 'cancel_reason'
+      | 'rng_seed'
+      | 'entrants'
+      | 'last_tick'
+      | 'sim_elapsed_ms'
+      | 'settled'
+    >
+  >;
+}): LeagueRaceRecord | null {
+  const d = requireDb();
+  const placeholders = params.expectedStatuses.map(() => '?').join(', ');
+  const sets: string[] = ['status = ?', 'updated_at = ?'];
+  const values: (string | number | null)[] = [params.nextStatus, Date.now()];
+  const p = params.patch ?? {};
+  if (p.actual_started_at_utc !== undefined) {
+    sets.push('actual_started_at_utc = ?');
+    values.push(p.actual_started_at_utc);
+  }
+  if (p.finished_at_utc !== undefined) {
+    sets.push('finished_at_utc = ?');
+    values.push(p.finished_at_utc);
+  }
+  if (p.cancel_reason !== undefined) {
+    sets.push('cancel_reason = ?');
+    values.push(p.cancel_reason);
+  }
+  if (p.rng_seed !== undefined) {
+    sets.push('rng_seed = ?');
+    values.push(p.rng_seed);
+  }
+  if (p.entrants !== undefined) {
+    sets.push('entrants_json = ?');
+    values.push(JSON.stringify(p.entrants));
+  }
+  if (p.last_tick !== undefined) {
+    sets.push('last_tick = ?');
+    values.push(p.last_tick);
+  }
+  if (p.sim_elapsed_ms !== undefined) {
+    sets.push('sim_elapsed_ms = ?');
+    values.push(p.sim_elapsed_ms);
+  }
+  if (p.settled !== undefined) {
+    sets.push('settled = ?');
+    values.push(p.settled ? 1 : 0);
+  }
+  values.push(params.raceId, ...params.expectedStatuses);
+  const res = d
+    .prepare(
+      `UPDATE league_races SET ${sets.join(', ')} WHERE id = ? AND status IN (${placeholders})`
+    )
+    .run(...values);
+  if (Number(res.changes) === 0) return null;
+  return sqliteGetLeagueRaceById(params.raceId);
+}
+
+export function sqliteUpdateLeagueRaceCheckpoint(
+  raceId: string,
+  lastTick: number,
+  simElapsedMs: number
+): void {
+  requireDb()
+    .prepare(
+      `UPDATE league_races SET last_tick = ?, sim_elapsed_ms = ?, updated_at = ? WHERE id = ? AND status = 'running'`
+    )
+    .run(lastTick, simElapsedMs, Date.now(), raceId);
+}
+
+export function sqliteAppendRaceCommand(cmd: Omit<LeagueRaceCommandRecord, 'seq'>): {
+  command: LeagueRaceCommandRecord;
+  inserted: boolean;
+} {
+  const d = requireDb();
+  const existing = d
+    .prepare(
+      `SELECT id, race_id, user_id, seq, tick, kind, payload_json, accepted_at_utc
+       FROM league_race_commands WHERE race_id = ? AND user_id = ? AND id = ?`
+    )
+    .get(cmd.race_id, cmd.user_id, cmd.id) as
+    | {
+        id: string;
+        race_id: string;
+        user_id: string;
+        seq: number;
+        tick: number;
+        kind: string;
+        payload_json: string;
+        accepted_at_utc: number;
+      }
+    | undefined;
+  if (existing) {
+    return {
+      inserted: false,
+      command: {
+        id: existing.id,
+        race_id: existing.race_id,
+        user_id: existing.user_id,
+        seq: existing.seq,
+        tick: existing.tick,
+        kind: existing.kind as LeagueRaceCommandRecord['kind'],
+        payload: JSON.parse(existing.payload_json) as LeagueRaceCommandRecord['payload'],
+        accepted_at_utc: existing.accepted_at_utc,
+      },
+    };
+  }
+  const seqRow = d
+    .prepare('SELECT COALESCE(MAX(seq), 0) + 1 as next_seq FROM league_race_commands WHERE race_id = ?')
+    .get(cmd.race_id) as { next_seq: number };
+  const seq = Number(seqRow.next_seq ?? 1);
+  d.prepare(
+    `INSERT INTO league_race_commands (id, race_id, user_id, seq, tick, kind, payload_json, accepted_at_utc)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    cmd.id,
+    cmd.race_id,
+    cmd.user_id,
+    seq,
+    cmd.tick,
+    cmd.kind,
+    JSON.stringify(cmd.payload),
+    cmd.accepted_at_utc
+  );
+  return { inserted: true, command: { ...cmd, seq } };
+}
+
+export function sqliteListRaceCommands(raceId: string): LeagueRaceCommandRecord[] {
+  const rows = requireDb()
+    .prepare(
+      `SELECT id, race_id, user_id, seq, tick, kind, payload_json, accepted_at_utc
+       FROM league_race_commands WHERE race_id = ? ORDER BY seq ASC`
+    )
+    .all(raceId) as {
+    id: string;
+    race_id: string;
+    user_id: string;
+    seq: number;
+    tick: number;
+    kind: string;
+    payload_json: string;
+    accepted_at_utc: number;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    race_id: r.race_id,
+    user_id: r.user_id,
+    seq: r.seq,
+    tick: r.tick,
+    kind: r.kind as LeagueRaceCommandRecord['kind'],
+    payload: JSON.parse(r.payload_json) as LeagueRaceCommandRecord['payload'],
+    accepted_at_utc: r.accepted_at_utc,
+  }));
+}
+
+export function sqliteInsertRaceResultOnce(result: LeagueRaceResult): boolean {
+  const res = requireDb()
+    .prepare(
+      `INSERT OR IGNORE INTO league_race_results (
+        race_id, league_id, season_number, round_number, circuit_id,
+        finished_at_utc, sim_version, rng_seed, payload_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      result.raceId,
+      result.leagueId,
+      result.seasonNumber,
+      result.roundNumber,
+      result.circuitId,
+      result.finishedAtUtc,
+      result.simVersion,
+      result.rngSeed,
+      JSON.stringify(result)
+    );
+  return Number(res.changes) > 0;
+}
+
+export function sqliteGetRaceResult(raceId: string): LeagueRaceResult | null {
+  const row = requireDb()
+    .prepare('SELECT payload_json FROM league_race_results WHERE race_id = ?')
+    .get(raceId) as { payload_json: string } | undefined;
+  if (!row) return null;
+  try {
+    return JSON.parse(row.payload_json) as LeagueRaceResult;
+  } catch {
+    return null;
+  }
+}
+
+export function sqliteListRecentRaceResults(leagueId: string, limit = 10): LeagueRaceResult[] {
+  const rows = requireDb()
+    .prepare(
+      `SELECT payload_json FROM league_race_results WHERE league_id = ? ORDER BY finished_at_utc DESC LIMIT ?`
+    )
+    .all(leagueId, Math.max(1, Math.min(50, limit))) as { payload_json: string }[];
+  const out: LeagueRaceResult[] = [];
+  for (const r of rows) {
+    try {
+      out.push(JSON.parse(r.payload_json) as LeagueRaceResult);
+    } catch {
+      // ignore
+    }
+  }
+  return out;
+}
+
+export function sqliteDeleteNonRunningRacesForLeague(leagueId: string): void {
+  requireDb()
+    .prepare(
+      `UPDATE league_races
+       SET status = 'cancelled', cancel_reason = 'league_deleted', updated_at = ?
+       WHERE league_id = ? AND status IN ('scheduled', 'lobby')`
+    )
+    .run(Date.now(), leagueId);
+}
+

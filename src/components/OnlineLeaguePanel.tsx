@@ -15,51 +15,90 @@ import { OnlineRankedPanel } from './OnlineRankedPanel';
 
 type LeagueSubTab = 'liga' | 'descripcion' | 'comunidad' | 'ranked';
 
-function computeScheduleCountdown(scheduleTime: string, nowMs: number): {
-  isWeekend: boolean;
-  isLocked5Min: boolean;
-  label: string;
-} {
-  const d = new Date(nowMs);
-  const day = d.getDay(); // 0 = domingo, 6 = sábado
-  if (day === 0 || day === 6) {
-    return {
-      isWeekend: true,
-      isLocked5Min: false,
-      label: 'Fin de semana · Descanso oficial (Lunes vuelve la liga)',
-    };
+const COMMON_TIMEZONES = [
+  'Europe/Madrid',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Mexico_City',
+  'America/Bogota',
+  'America/Lima',
+  'America/Santiago',
+  'America/Argentina/Buenos_Aires',
+  'America/Sao_Paulo',
+  'Asia/Tokyo',
+  'UTC',
+];
+
+const WEEKDAY_OPTIONS: { iso: number; short: string; label: string }[] = [
+  { iso: 1, short: 'L', label: 'Lunes' },
+  { iso: 2, short: 'M', label: 'Martes' },
+  { iso: 3, short: 'X', label: 'Miércoles' },
+  { iso: 4, short: 'J', label: 'Jueves' },
+  { iso: 5, short: 'V', label: 'Viernes' },
+  { iso: 6, short: 'S', label: 'Sábado' },
+  { iso: 7, short: 'D', label: 'Domingo' },
+];
+
+function getBrowserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid';
+  } catch {
+    return 'Europe/Madrid';
   }
-  const [hh, mm] = scheduleTime.split(':').map((n) => Number(n) || 0);
-  const target = new Date(nowMs);
-  target.setHours(hh, mm, 0, 0);
-  let diffMs = target.getTime() - nowMs;
-  if (diffMs < -15 * 60 * 1000) {
-    target.setDate(target.getDate() + (day === 5 ? 3 : 1));
-    diffMs = target.getTime() - nowMs;
+}
+
+function formatUtcLocalDateTime(utcMs: number, timeZone?: string): string {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone,
+    }).format(new Date(utcMs));
+  } catch {
+    return new Date(utcMs).toLocaleString();
   }
+}
+
+function formatRaceDaysLabel(days?: number[]): string {
+  const list = days && days.length > 0 ? [...days].sort((a, b) => a - b) : [1, 2, 3, 4, 5];
+  if (list.length === 5 && list.join(',') === '1,2,3,4,5') return 'L–V';
+  if (list.length === 7) return 'Todos los días';
+  return list
+    .map((d) => WEEKDAY_OPTIONS.find((w) => w.iso === d)?.short ?? '')
+    .filter(Boolean)
+    .join(', ');
+}
+
+function formatCountdownMs(diffMs: number): string {
   const safeDiff = Math.max(0, diffMs);
-  const h = Math.floor(safeDiff / (1000 * 60 * 60));
+  const d = Math.floor(safeDiff / (1000 * 60 * 60 * 24));
+  const h = Math.floor((safeDiff / (1000 * 60 * 60)) % 24);
   const m = Math.floor((safeDiff / (1000 * 60)) % 60);
   const s = Math.floor((safeDiff / 1000) % 60);
-  const isLocked5Min = diffMs > 0 && diffMs <= 5 * 60 * 1000;
-  return {
-    isWeekend: false,
-    isLocked5Min,
-    label:
-      diffMs <= 0
-        ? `¡Ventana en vivo! (${scheduleTime})`
-        : `${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`,
-  };
+  if (d > 0) {
+    return `${d}d ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m`;
+  }
+  return `${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
 }
 
 export function OnlineLeaguePanel({
   onStartLiveRace,
+  onOpenLeagueRace,
 }: {
   onStartLiveRace: (payload: {
     kind: 'league' | 'community';
     league?: OnlineLeague;
     room?: CommunityRaceRoom;
   }) => void;
+  onOpenLeagueRace: (league: OnlineLeague, raceId: string) => void;
 }) {
   const {
     account,
@@ -81,6 +120,7 @@ export function OnlineLeaguePanel({
     runCommunityPractice,
     runCommunityQualy,
     subscribeWsRoom,
+    subscribeLeagueWs,
   } = useGame();
 
   const joinedLeagueId = onlineProfile.joinedLeagueIds[0] ?? null;
@@ -95,10 +135,13 @@ export function OnlineLeaguePanel({
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   // Creación de liga
+  const browserTz = getBrowserTimeZone();
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newCountry, setNewCountry] = useState('España');
   const [newTime, setNewTime] = useState('21:00');
+  const [newTimezone, setNewTimezone] = useState<string>(browserTz);
+  const [newRaceDays, setNewRaceDays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [newDisc, setNewDisc] = useState<DisciplineId>('monoplazas');
   const [newLogo, setNewLogo] = useState(PRESET_LEAGUE_LOGOS[0].url);
 
@@ -137,7 +180,7 @@ export function OnlineLeaguePanel({
 
   useEffect(() => {
     if (!myLeague) return;
-    return subscribeWsRoom(`league:${myLeague.id}`);
+    return subscribeLeagueWs(myLeague.id);
   }, [myLeague?.id]);
 
   const activeRoom =
@@ -164,9 +207,29 @@ export function OnlineLeaguePanel({
     refuelTargetLiters,
   });
 
-  const activeSchedule = myLeague
-    ? computeScheduleCountdown(myLeague.scheduleTime, serverNowMs)
+  const nextRace = myLeague?.nextRace ?? null;
+  const raceStatus = nextRace?.status ?? 'scheduled';
+  const msToLobby = nextRace ? Math.max(0, nextRace.lobbyOpensAtUtc - serverNowMs) : 0;
+  const msToStart = nextRace ? Math.max(0, nextRace.scheduledStartAtUtc - serverNowMs) : 0;
+  const isLocked5Min = Boolean(
+    nextRace && (raceStatus === 'running' || (nextRace.scheduledStartAtUtc - serverNowMs <= 5 * 60 * 1000 && nextRace.scheduledStartAtUtc > serverNowMs))
+  );
+  const activeSchedule = nextRace
+    ? {
+        isLocked5Min,
+        label:
+          raceStatus === 'running'
+            ? 'En vivo ahora'
+            : raceStatus === 'lobby'
+              ? `Lobby abierto · Salida en ${formatCountdownMs(msToStart)}`
+              : raceStatus === 'cancelled'
+                ? 'Última ronda cancelada (< 2 jugadores)'
+                : formatCountdownMs(msToStart),
+      }
     : null;
+  const timezoneOptions = COMMON_TIMEZONES.includes(newTimezone)
+    ? COMMON_TIMEZONES
+    : [newTimezone, ...COMMON_TIMEZONES];
 
   const nextCircuitInfo = myLeague
     ? ONLINE_CIRCUITS.find((c) => c.id === myLeague.nextCircuitId) ?? ONLINE_CIRCUITS[0]
@@ -235,7 +298,7 @@ export function OnlineLeaguePanel({
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">País</label>
                   <input
@@ -248,7 +311,7 @@ export function OnlineLeaguePanel({
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Hora Diaria
+                    Hora Fija (en zona)
                   </label>
                   <input
                     type="time"
@@ -270,6 +333,57 @@ export function OnlineLeaguePanel({
                     <option value="gt">GT</option>
                     <option value="resistencia">Hypercar</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">
+                    Zona horaria de la liga
+                  </label>
+                  <select
+                    value={newTimezone}
+                    onChange={(e) => setNewTimezone(e.target.value)}
+                    className="w-full px-2 py-2 bg-white border border-slate-300 text-xs"
+                  >
+                    {timezoneOptions.map((tz) => (
+                      <option key={tz} value={tz}>
+                        {tz}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <span className="text-xs font-bold text-slate-700 block mb-1">
+                    Días de carrera
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {WEEKDAY_OPTIONS.map((wd) => {
+                      const selected = newRaceDays.includes(wd.iso);
+                      return (
+                        <button
+                          key={wd.iso}
+                          type="button"
+                          title={wd.label}
+                          onClick={() => {
+                            setNewRaceDays((prev) => {
+                              if (prev.includes(wd.iso)) {
+                                return prev.length > 1 ? prev.filter((d) => d !== wd.iso) : prev;
+                              }
+                              return [...prev, wd.iso].sort((a, b) => a - b);
+                            });
+                          }}
+                          className={`w-8 h-8 text-xs font-bold border cursor-pointer ${
+                            selected
+                              ? 'bg-sky-600 border-sky-700 text-white'
+                              : 'bg-white border-slate-300 text-slate-600'
+                          }`}
+                        >
+                          {wd.short}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -313,6 +427,8 @@ export function OnlineLeaguePanel({
                       description: newDesc.trim(),
                       country: newCountry.trim() || 'España',
                       scheduleTime: newTime || '21:00',
+                      timezone: newTimezone,
+                      raceDays: newRaceDays,
                       discipline: newDisc,
                       logoUrl: newLogo,
                     });
@@ -455,65 +571,103 @@ export function OnlineLeaguePanel({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {onlineLeagues.map((lg) => {
-              const discLabel =
-                lg.discipline === 'resistencia'
-                  ? 'Hypercar'
-                  : lg.discipline === 'gt'
-                    ? 'GT'
-                    : 'Monoplazas';
-              const nextCircuit =
-                ONLINE_CIRCUITS.find((c) => c.id === lg.nextCircuitId)?.label ?? 'Baréin';
-              return (
-                <div
-                  key={lg.id}
-                  className="bg-white/75 backdrop-blur-md border border-white p-5 flex flex-col justify-between gap-4 shadow-sm"
-                >
-                  <div className="flex items-start gap-4">
-                    <img
-                      src={lg.logoUrl}
-                      alt={lg.name}
-                      className="w-16 h-16 border border-slate-300 object-cover shrink-0"
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-sky-700">
-                        <span>{lg.country}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{discLabel}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>Diaria {lg.scheduleTime}</span>
+          {onlineLeagues.length === 0 ? (
+            <div className="bg-white/80 backdrop-blur-md border border-dashed border-slate-300 p-10 text-center space-y-3 shadow-sm">
+              <span className="material-symbols-outlined text-4xl text-slate-400">flag</span>
+              <h4 className="text-lg font-extrabold text-slate-900">
+                No hay ligas públicas aún
+              </h4>
+              <p className="text-xs text-slate-600 max-w-md mx-auto">
+                Todas las ligas y parrillas son 100% de jugadores reales (sin bots ni cuentas de
+                relleno). Crea la primera liga y comparte el código con tus amigos.
+              </p>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="px-5 py-2.5 min-h-[42px] bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer"
+              >
+                + Fundar la Primera Liga (€{leagueCreationFee}M)
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {onlineLeagues.map((lg) => {
+                const discLabel =
+                  lg.discipline === 'resistencia'
+                    ? 'Hypercar'
+                    : lg.discipline === 'gt'
+                      ? 'GT'
+                      : 'Monoplazas';
+                const nextCircuit =
+                  ONLINE_CIRCUITS.find((c) => c.id === lg.nextCircuitId)?.label ?? 'Baréin';
+                const statusBadge = lg.nextRace?.status;
+                return (
+                  <div
+                    key={lg.id}
+                    className="bg-white/75 backdrop-blur-md border border-white p-5 flex flex-col justify-between gap-4 shadow-sm"
+                  >
+                    <div className="flex items-start gap-4">
+                      <img
+                        src={lg.logoUrl}
+                        alt={lg.name}
+                        className="w-16 h-16 border border-slate-300 object-cover shrink-0"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-sky-700">
+                          <span>{lg.country}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{discLabel}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {lg.scheduleTime} ({formatRaceDaysLabel(lg.raceDays)})
+                          </span>
+                          {statusBadge === 'running' && (
+                            <span className="px-1.5 py-0.5 bg-emerald-600 text-white text-[10px]">
+                              EN VIVO
+                            </span>
+                          )}
+                          {statusBadge === 'lobby' && (
+                            <span className="px-1.5 py-0.5 bg-amber-400 text-slate-950 text-[10px]">
+                              LOBBY
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="text-lg font-extrabold text-slate-900 truncate">{lg.name}</h4>
+                        <p className="text-xs text-slate-600 line-clamp-2">{lg.description}</p>
+                        {lg.nextRace && (
+                          <p className="text-[11px] font-semibold text-emerald-700">
+                            Próxima salida (tu hora): {formatUtcLocalDateTime(lg.nextRace.scheduledStartAtUtc)}
+                          </p>
+                        )}
                       </div>
-                      <h4 className="text-lg font-extrabold text-slate-900 truncate">{lg.name}</h4>
-                      <p className="text-xs text-slate-600 line-clamp-2">{lg.description}</p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/80 text-xs">
+                      <span className="font-bold text-slate-700">
+                        Ronda {lg.roundNumber}/{lg.totalRounds} ({nextCircuit}) · {lg.members.length}{' '}
+                        {lg.members.length === 1 ? 'mánager real' : 'mánagers reales'}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={async () => {
+                          setBusyKey(`join-${lg.id}`);
+                          try {
+                            await joinOnlineLeague(lg.id);
+                          } finally {
+                            setBusyKey(null);
+                          }
+                        }}
+                        className="px-4 py-2 min-h-[40px] bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer whitespace-nowrap"
+                      >
+                        Unirse a esta Liga
+                      </button>
                     </div>
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/80 text-xs">
-                    <span className="font-bold text-slate-700">
-                      Ronda {lg.roundNumber}/{lg.totalRounds} ({nextCircuit}) · {lg.members.length}{' '}
-                      mánagers
-                    </span>
-                    <button
-                      type="button"
-                      disabled={busyKey !== null}
-                      onClick={async () => {
-                        setBusyKey(`join-${lg.id}`);
-                        try {
-                          await joinOnlineLeague(lg.id);
-                        } finally {
-                          setBusyKey(null);
-                        }
-                      }}
-                      className="px-4 py-2 min-h-[40px] bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer whitespace-nowrap"
-                    >
-                      Unirse a esta Liga
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -537,13 +691,55 @@ export function OnlineLeaguePanel({
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>Código: {myLeague.inviteCode}</span>
+                  {nextRace && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={`px-2 py-0.5 text-[10px] uppercase tracking-wider border ${
+                          raceStatus === 'running'
+                            ? 'bg-emerald-600 text-white border-emerald-700'
+                            : raceStatus === 'lobby'
+                              ? 'bg-amber-400 text-slate-950 border-amber-500'
+                              : raceStatus === 'cancelled'
+                                ? 'bg-rose-100 text-rose-700 border-rose-300'
+                                : 'bg-sky-100 text-sky-800 border-sky-300'
+                        }`}
+                      >
+                        {raceStatus === 'running'
+                          ? 'En curso'
+                          : raceStatus === 'lobby'
+                            ? 'Lobby abierto'
+                            : raceStatus === 'finished'
+                              ? 'Finalizada'
+                              : raceStatus === 'cancelled'
+                                ? 'Cancelada'
+                                : 'Programada'}
+                      </span>
+                    </>
+                  )}
                 </div>
                 <h2 className="text-2xl font-extrabold text-slate-900 truncate">
                   {myLeague.name}
                 </h2>
                 <p className="text-xs font-semibold text-slate-700 tabular-nums">
-                  Próxima carrera ({myLeague.scheduleTime} L–V):{' '}
-                  <strong className="text-emerald-700">{activeSchedule?.label}</strong>
+                  {nextRace ? (
+                    <>
+                      Próxima salida (tu hora):{' '}
+                      <strong className="text-slate-900">
+                        {formatUtcLocalDateTime(nextRace.scheduledStartAtUtc)}
+                      </strong>{' '}
+                      · <strong className="text-emerald-700">{activeSchedule?.label}</strong>
+                      <span className="block text-[11px] text-slate-500 mt-0.5">
+                        Horario oficial: {myLeague.scheduleTime} ({nextRace.timezone}) ·{' '}
+                        {formatRaceDaysLabel(myLeague.raceDays)} · Lobby abre 10 min antes
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      Programación pendiente ({myLeague.scheduleTime} ·{' '}
+                      {myLeague.timezone ?? 'Europe/Madrid'})
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -556,15 +752,47 @@ export function OnlineLeaguePanel({
               >
                 Foro & Info
               </button>
-              <button
-                type="button"
-                onClick={() => onStartLiveRace({ kind: 'league', league: myLeague })}
-                className="px-5 py-2.5 min-h-[42px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white font-extrabold text-xs cursor-pointer whitespace-nowrap shadow-md"
-              >
-                Unirse a la Carrera en Vivo
-              </button>
+              {nextRace && raceStatus === 'running' && (
+                <button
+                  type="button"
+                  onClick={() => onOpenLeagueRace(myLeague, nextRace.id)}
+                  className="px-5 py-2.5 min-h-[42px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white font-extrabold text-xs cursor-pointer whitespace-nowrap shadow-md"
+                >
+                  Ver Carrera en Vivo
+                </button>
+              )}
+              {nextRace && raceStatus === 'lobby' && (
+                <button
+                  type="button"
+                  onClick={() => onOpenLeagueRace(myLeague, nextRace.id)}
+                  className="px-5 py-2.5 min-h-[42px] bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs cursor-pointer whitespace-nowrap shadow-md"
+                >
+                  Entrar al Lobby ({formatCountdownMs(msToStart)})
+                </button>
+              )}
+              {(!nextRace || (raceStatus !== 'running' && raceStatus !== 'lobby')) && (
+                <button
+                  type="button"
+                  disabled
+                  title="La carrera solo arranca automáticamente a la hora fijada por la liga"
+                  className="px-5 py-2.5 min-h-[42px] bg-slate-200 border border-slate-300 text-slate-600 font-extrabold text-xs cursor-not-allowed whitespace-nowrap"
+                >
+                  {nextRace
+                    ? `Lobby abre en ${formatCountdownMs(msToLobby)}`
+                    : 'Sin carrera programada'}
+                </button>
+              )}
             </div>
           </section>
+
+          {myLeague.members.length < 2 && (
+            <div className="bg-amber-50 border border-amber-300 p-3.5 text-xs font-semibold text-amber-900">
+              Esta liga tiene actualmente {myLeague.members.length} mánager real. Se necesitan al
+              menos <strong>2 jugadores reales</strong> a la hora oficial de salida o la carrera se
+              cancelará automáticamente (sin bots ni relleno). Código de invitación:{' '}
+              <strong>{myLeague.inviteCode}</strong>
+            </div>
+          )}
 
           {myLeague.lastChampionBanner && (
             <div className="bg-amber-50 border border-amber-300 p-4 text-sm font-bold text-amber-900">
@@ -654,6 +882,55 @@ export function OnlineLeaguePanel({
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Resultados oficiales recientes */}
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <span className="text-xs font-bold text-slate-700 block">
+                  Resultados Oficiales Recientes
+                </span>
+                {!myLeague.recentResults || myLeague.recentResults.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-2">
+                    Aún no se ha completado ninguna carrera oficial en esta liga.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {myLeague.recentResults.slice(0, 5).map((res) => {
+                      const cLabel =
+                        ONLINE_CIRCUITS.find((c) => c.id === res.circuitId)?.label ?? res.circuitId;
+                      const winner = res.standings[0];
+                      return (
+                        <div
+                          key={res.raceId}
+                          className="p-2.5 bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <strong className="text-slate-900">
+                              T{res.seasonNumber} R{res.roundNumber} · {cLabel}
+                            </strong>
+                            <span className="text-[11px] text-slate-500 block">
+                              {formatUtcLocalDateTime(res.finishedAtUtc)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {winner && (
+                              <span className="font-bold text-emerald-700">
+                                Ganador: {winner.teamName} ({winner.managerName})
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onOpenLeagueRace(myLeague, res.raceId)}
+                              className="px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-[11px] cursor-pointer"
+                            >
+                              Ver Acta
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </section>
 
@@ -885,7 +1162,8 @@ export function OnlineLeaguePanel({
               <div>
                 <h3 className="text-xl font-extrabold text-slate-900">{myLeague.name}</h3>
                 <span className="text-xs font-bold text-sky-700">
-                  Creador: {myLeague.creatorName} · {myLeague.country} · {myLeague.scheduleTime}
+                  Creador: {myLeague.creatorName} · {myLeague.country} · {myLeague.scheduleTime} (
+                  {myLeague.timezone ?? 'Europe/Madrid'}, {formatRaceDaysLabel(myLeague.raceDays)})
                 </span>
               </div>
             </div>
@@ -948,7 +1226,12 @@ export function OnlineLeaguePanel({
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-              {(myLeague.chatMessages ?? []).map((msg) => (
+              {(myLeague.chatMessages ?? []).length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-10">
+                  Aún no hay mensajes en el foro de esta liga.
+                </p>
+              ) : (
+                (myLeague.chatMessages ?? []).map((msg) => (
                 <div
                   key={msg.id}
                   className={`p-3 border text-xs ${
@@ -971,7 +1254,8 @@ export function OnlineLeaguePanel({
                   </div>
                   <p className="leading-relaxed">{msg.text}</p>
                 </div>
-              ))}
+                ))
+              )}
             </div>
 
             <form

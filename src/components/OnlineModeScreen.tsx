@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { ASSETS, getDisciplineCircuits } from '../data/gameData';
 import {
@@ -16,9 +16,11 @@ import { MainHeader } from './MainHeader';
 import { OnlineCampusHQPanel } from './OnlineCampusHQPanel';
 import { OnlineCarPanel } from './OnlineCarPanel';
 import { OnlineLeaguePanel } from './OnlineLeaguePanel';
+import { OnlineLiveRaceView } from './OnlineLiveRaceView';
 import { OnlinePodiumModal } from './OnlinePodiumModal';
 import { OnlineStorePanel } from './OnlineStorePanel';
 import { OnlineTeamGaragePanel } from './OnlineTeamGaragePanel';
+import { OnlineWelcomeModal } from './OnlineWelcomeModal';
 
 type OnlinePillarTab = 'car' | 'team' | 'league' | 'hq' | 'store';
 
@@ -48,68 +50,34 @@ export function OnlineModeScreen() {
 
   const [activeTab, setActiveTab] = useState<OnlinePillarTab>('league');
   const [raceSession, setRaceSession] = useState<ActiveRaceSession | null>(null);
+  const [activeLeagueRace, setActiveLeagueRace] = useState<{
+    league: OnlineLeague;
+    raceId: string;
+  } | null>(null);
+  const [showWelcome, setShowWelcome] = useState(false);
+
+  const welcomeStorageKey = `uracer_online_welcome_seen_v1:${(account.username || 'guest').toLowerCase()}`;
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem(welcomeStorageKey)) {
+        setShowWelcome(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [welcomeStorageKey]);
+
+  const dismissWelcome = () => {
+    try {
+      localStorage.setItem(welcomeStorageKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+    setShowWelcome(false);
+  };
 
   const lvl = computeOnlineLevelProgress(onlineProfile.onlineXp);
-
-  if (!account.isAdmin) {
-    return (
-      <div className="min-h-screen flex flex-col relative overflow-hidden bg-sky-50 text-slate-900">
-        <div className="fixed inset-0 z-0 pointer-events-none">
-          <ImageWithFallback
-            src={ASSETS.onlineCardBg}
-            alt="Circuito Online al amanecer"
-            className="w-full h-full object-cover brightness-105 saturate-125"
-            fallbackIcon="public"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-white/55 via-sky-50/45 to-amber-50/65" />
-        </div>
-
-        <div className="relative z-10">
-          <MainHeader onBack={() => setView('main_menu')} />
-        </div>
-
-        <main className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-8">
-          <div className="max-w-xl w-full bg-white/92 backdrop-blur-md border border-sky-200 shadow-2xl p-6 sm:p-10 space-y-5">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 bg-rose-500 text-white flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-2xl">lock</span>
-              </div>
-              <div>
-                <p className="font-label-caps text-[10px] text-rose-600">
-                  Modo en remodelación · Acceso restringido
-                </p>
-                <h1 className="font-display-lg text-2xl sm:text-3xl text-slate-900 uppercase mt-1">
-                  Modo Online Bloqueado
-                </h1>
-              </div>
-            </div>
-
-            <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-              Estamos rediseñando por completo la experiencia multijugador Online. Solo la cuenta
-              Administradora tiene acceso durante esta fase.
-            </p>
-
-            <div className="flex flex-wrap gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setView('category_select')}
-                className="px-6 py-3 min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-headline-md text-xs tracking-widest cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-              >
-                Ir al Modo Historia
-              </button>
-              <button
-                type="button"
-                onClick={() => setView('main_menu')}
-                className="px-6 py-3 min-h-[44px] bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-headline-md text-xs tracking-widest cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-              >
-                Volver al Menú
-              </button>
-            </div>
-          </div>
-        </main>
-      </div>
-    );
-  }
 
   const handleStartLiveRace = ({
     kind,
@@ -201,6 +169,18 @@ export function OnlineModeScreen() {
     });
   };
 
+  if (activeLeagueRace) {
+    const liveLeague =
+      onlineLeagues.find((l) => l.id === activeLeagueRace.league.id) ?? activeLeagueRace.league;
+    return (
+      <OnlineLiveRaceView
+        league={liveLeague}
+        raceId={activeLeagueRace.raceId}
+        onExit={() => setActiveLeagueRace(null)}
+      />
+    );
+  }
+
   if (raceSession) {
     const liveLeague =
       raceSession.kind === 'league'
@@ -260,6 +240,12 @@ export function OnlineModeScreen() {
     <div className="min-h-screen flex flex-col relative overflow-hidden bg-sky-100 text-slate-900">
       {lastOnlinePodium && (
         <OnlinePodiumModal summary={lastOnlinePodium} onClose={clearOnlinePodium} />
+      )}
+      {showWelcome && (
+        <OnlineWelcomeModal
+          username={account.username && account.username !== 'Invitado' ? account.username : undefined}
+          onClose={dismissWelcome}
+        />
       )}
 
       {/* Fondo luminoso del Modo Online */}
@@ -379,6 +365,16 @@ export function OnlineModeScreen() {
                 ))}
               </select>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowWelcome(true)}
+              title="Guía del Modo Online / Online Mode Guide"
+              aria-label="Abrir guía del Modo Online / Open Online Mode guide"
+              className="w-9 h-9 flex items-center justify-center bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 font-extrabold cursor-pointer shrink-0 transition-colors"
+            >
+              <span className="material-symbols-outlined text-lg leading-none">help</span>
+            </button>
           </div>
         </section>
 
@@ -387,7 +383,10 @@ export function OnlineModeScreen() {
           {activeTab === 'car' && <OnlineCarPanel />}
           {activeTab === 'team' && <OnlineTeamGaragePanel />}
           {activeTab === 'league' && (
-            <OnlineLeaguePanel onStartLiveRace={handleStartLiveRace} />
+            <OnlineLeaguePanel
+              onStartLiveRace={handleStartLiveRace}
+              onOpenLeagueRace={(league, raceId) => setActiveLeagueRace({ league, raceId })}
+            />
           )}
           {activeTab === 'hq' && <OnlineCampusHQPanel />}
           {activeTab === 'store' && <OnlineStorePanel />}

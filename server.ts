@@ -41,6 +41,8 @@ import type {
   CarSetup,
   CommunityRaceRoom,
   DisciplineId,
+  LeagueRaceCommandKind,
+  LeagueRaceCommandPayload,
   OnlineAuctionState,
   OnlineCarPartId,
   OnlineCarStatId,
@@ -59,21 +61,27 @@ import {
   createUserWithSave,
   connectDatabase,
   DEFAULT_ONLINE_LIVERY,
+  deleteNonRunningRacesForLeague,
   deletePublicLeagueAndClean,
   deleteSessionByHash,
   findUserBySessionHash,
+  getActiveLeagueRaceForLeague,
   getCommunityRoom,
+  getLeagueRaceById,
   getOnlineAuctionState,
   getPublicLeagueById,
   getPublicLeagueRecord,
+  getRaceResult,
   getUserById,
   getUserByUsernameKey,
   getUserSave,
   hasAnyAdmin,
   insertSession,
   listCommunityRooms,
+  listLeagueRacesForLeague,
   listPublicLeaguesForUser,
   listRankedBoardForUser,
+  listRecentRaceResults,
   listRecentSignups,
   promoteUserToAdmin,
   recordRecentSignup,
@@ -91,6 +99,16 @@ import {
   withTransaction,
   type DbUserRow,
 } from './server/db';
+import { toLeagueRaceSummary } from './server/leagueTypes';
+import { LeagueRaceScheduler } from './server/raceScheduler';
+import {
+  DEFAULT_LEAGUE_TIMEZONE,
+  DEFAULT_LOBBY_LEAD_SEC,
+  DEFAULT_RACE_DAYS,
+  sanitizeRaceDays,
+  sanitizeScheduleTimeLocal,
+  sanitizeTimeZone,
+} from './server/timeSchedule';
 import {
   createSessionToken,
   encryptSensitiveField,
@@ -437,8 +455,27 @@ async function getSettledAuctionsRaw(): Promise<{
   });
 }
 
+async function enrichLeaguesWithRaceMeta(leagues: OnlineLeague[]): Promise<OnlineLeague[]> {
+  return Promise.all(
+    leagues.map(async (lg) => {
+      const [activeRace, recentResults] = await Promise.all([
+        getActiveLeagueRaceForLeague(lg.id),
+        listRecentRaceResults(lg.id, 6),
+      ]);
+      return {
+        ...lg,
+        timezone: lg.timezone || DEFAULT_LEAGUE_TIMEZONE,
+        raceDays: Array.isArray(lg.raceDays) && lg.raceDays.length > 0 ? lg.raceDays : DEFAULT_RACE_DAYS,
+        lobbyLeadSec: lg.lobbyLeadSec ?? DEFAULT_LOBBY_LEAD_SEC,
+        nextRace: activeRace ? toLeagueRaceSummary(activeRace) : null,
+        recentResults,
+      };
+    })
+  );
+}
+
 async function buildAuthPayload(user: DbUserRow) {
-  const [save, leagues, rankedPlayers, communityRooms, recentSignups, auctionRes] = await Promise.all([
+  const [save, rawLeagues, rankedPlayers, communityRooms, recentSignups, auctionRes] = await Promise.all([
     getUserSave(user.id),
     listPublicLeaguesForUser(user.id),
     listRankedBoardForUser(user.id),
@@ -446,6 +483,7 @@ async function buildAuthPayload(user: DbUserRow) {
     listRecentSignups(6),
     getSettledAuctionsRaw(),
   ]);
+  const leagues = await enrichLeaguesWithRaceMeta(rawLeagues);
   return {
     account: toPublicAccount(user),
     story: save.story,
@@ -551,11 +589,14 @@ async function startServer() {
   const broadcastRoom = (roomKey: string, payload: Record<string, unknown>) => {
     const raw = JSON.stringify(payload);
     for (const [sock, info] of wsClients.entries()) {
-      if (info && sock.readyState === WebSocket.OPEN && (info.rooms.has(roomKey) || info.rooms.has('global'))) {
+      if (info && sock.readyState === WebSocket.OPEN && info.rooms.has(roomKey)) {
         sock.send(raw);
       }
     }
   };
+
+  const raceScheduler = new LeagueRaceScheduler({ broadcastGlobal, broadcastRoom });
+  const wsCmdLimiter = new SlidingRateLimiter(10_000, 30);
 
   app.use(securityHeadersMiddleware);
 
@@ -724,7 +765,7 @@ async function startServer() {
   app.get('/api/online/server-clock', (_req, res) => {
     const nowMs = Date.now();
     const clock = getMadridClockParts(nowMs);
-    res.json({ nowMs, ...clock });
+    res.json({ nowMs, serverNowUtc: nowMs, ...clock });
   });
 
   app.get('/api/recent-signups', asyncRoute(async (_req, res) => {
@@ -1058,13 +1099,8 @@ async function startServer() {
   // -------------------------------------------------------------------------
   // ONLINE AUTHORITATIVE ENDPOINTS
   // -------------------------------------------------------------------------
-  function requireOnlineUnlocked(user: DbUserRow, res: Response): boolean {
-    if (!user.is_admin) {
-      res.status(403).json({
-        error: 'Modo Online bloqueado temporalmente en remodelación. Solo disponible para Admin.',
-      });
-      return false;
-    }
+  function requireOnlineUnlocked(_user: DbUserRow, _res: Response): boolean {
+    // Unlocked for all registered players so real multiplayer leagues work across accounts.
     return true;
   }
 
@@ -2276,7 +2312,26 @@ async function startServer() {
   app.get('/api/online/leagues', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
     const user = (await getUserById(req.authUser!.id))!;
     if (!requireOnlineUnlocked(user, res)) return;
-    res.json({ leagues: await listPublicLeaguesForUser(user.id) });
+    const raw = await listPublicLeaguesForUser(user.id);
+    res.json({ leagues: await enrichLeaguesWithRaceMeta(raw), serverNowUtc: Date.now() });
+  }));
+
+  app.get('/api/online/leagues/:id', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    const leagueId = sanitizePlainText(req.params.id, 64);
+    const league = await getPublicLeagueById(leagueId);
+    if (!league) {
+      res.status(404).json({ error: 'Liga no encontrada.' });
+      return;
+    }
+    const [enriched] = await enrichLeaguesWithRaceMeta([
+      {
+        ...league,
+        members: league.members.map((m) => ({ ...m, isPlayer: m.id === user.id })),
+      },
+    ]);
+    const races = (await listLeagueRacesForLeague(leagueId, 20)).map(toLeagueRaceSummary);
+    res.json({ league: enriched, races, serverNowUtc: Date.now() });
   }));
 
   app.post('/api/online/leagues', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
@@ -2290,10 +2345,11 @@ async function startServer() {
     }
     const cleanDesc =
       sanitizePlainText(req.body?.description, 260) ||
-      'Liga abierta multijugador creada para competir con amigos y comunidad.';
+      'Liga abierta multijugador creada para competir con jugadores reales.';
     const cleanCountry = sanitizePlainText(req.body?.country, 32) || 'España';
-    const rawTime = typeof req.body?.scheduleTime === 'string' ? req.body.scheduleTime.trim() : '21:00';
-    const cleanSchedule = /^([01]\d|2[0-3]):[0-5]\d$/.test(rawTime) ? rawTime : '21:00';
+    const cleanSchedule = sanitizeScheduleTimeLocal(req.body?.scheduleTime, '21:00');
+    const cleanTimezone = sanitizeTimeZone(req.body?.timezone, DEFAULT_LEAGUE_TIMEZONE);
+    const cleanRaceDays = sanitizeRaceDays(req.body?.raceDays, DEFAULT_RACE_DAYS);
     const disc: DisciplineId = VALID_DISCIPLINES.has(req.body?.discipline)
       ? req.body.discipline
       : 'monoplazas';
@@ -2328,6 +2384,9 @@ async function startServer() {
       description: cleanDesc,
       country: cleanCountry,
       scheduleTime: cleanSchedule,
+      timezone: cleanTimezone,
+      raceDays: cleanRaceDays,
+      lobbyLeadSec: DEFAULT_LOBBY_LEAD_SEC,
       discipline: disc,
       logoUrl: safeLogo,
       creatorName: user.username,
@@ -2344,7 +2403,7 @@ async function startServer() {
           userId: 'system',
           username: 'Comisariado FIA Online',
           teamName: 'Dirección de Liga',
-          text: `Liga "${cleanName}" fundada por ${user.username}. Temporada 1 (15 carreras · Lunes a Viernes a las ${cleanSchedule}).`,
+          text: `Liga "${cleanName}" fundada por ${user.username}. Carreras programadas a las ${cleanSchedule} (${cleanTimezone}). Sin bots.`,
           createdAt: Date.now(),
           isSystem: true,
         },
@@ -2382,13 +2441,18 @@ async function startServer() {
       await saveUserOnlineProfile(user.id, nextProfile, session);
     });
 
+    await raceScheduler.ensureNextRaceForLeague(newLeague);
     broadcastGlobal({ type: 'leagues:refresh' });
+
+    const enrichedList = await enrichLeaguesWithRaceMeta(await listPublicLeaguesForUser(user.id));
+    const createdEnriched = enrichedList.find((l) => l.id === newId) ?? newLeague;
 
     res.status(201).json({
       onlineProfile: nextProfile,
-      leagues: await listPublicLeaguesForUser(user.id),
-      createdLeague: newLeague,
+      leagues: enrichedList,
+      createdLeague: createdEnriched,
       feeM,
+      serverNowUtc: Date.now(),
     });
   }));
 
@@ -2473,7 +2537,8 @@ async function startServer() {
 
     res.json({
       onlineProfile: nextProfile,
-      leagues: await listPublicLeaguesForUser(user.id),
+      leagues: await enrichLeaguesWithRaceMeta(await listPublicLeaguesForUser(user.id)),
+      serverNowUtc: Date.now(),
     });
   }));
 
@@ -2527,7 +2592,8 @@ async function startServer() {
     broadcastGlobal({ type: 'league:updated', leagueId });
     res.json({
       onlineProfile: nextProfile,
-      leagues: await listPublicLeaguesForUser(user.id),
+      leagues: await enrichLeaguesWithRaceMeta(await listPublicLeaguesForUser(user.id)),
+      serverNowUtc: Date.now(),
     });
   }));
 
@@ -2548,7 +2614,16 @@ async function startServer() {
       return;
     }
 
+    const activeRace = await getActiveLeagueRaceForLeague(leagueId);
+    if (activeRace && activeRace.status === 'running') {
+      res.status(409).json({
+        error: 'No puedes eliminar la liga mientras hay una carrera oficial en curso.',
+      });
+      return;
+    }
+
     await withTransaction(async (session) => {
+      await deleteNonRunningRacesForLeague(leagueId, session);
       await deletePublicLeagueAndClean(leagueId, session);
     });
 
@@ -2557,7 +2632,7 @@ async function startServer() {
 
     res.json({
       onlineProfile: updatedSave.onlineProfile,
-      leagues: await listPublicLeaguesForUser(user.id),
+      leagues: await enrichLeaguesWithRaceMeta(await listPublicLeaguesForUser(user.id)),
       deletedLeagueId: leagueId,
     });
   }));
@@ -2623,15 +2698,13 @@ async function startServer() {
       res.status(403).json({ error: 'Debes pertenecer a la liga.' });
       return;
     }
-    const sched = getLeagueScheduleStatus(league);
-    if (sched.locked) {
+    const activeRace = await getActiveLeagueRaceForLeague(leagueId);
+    if (
+      activeRace &&
+      (activeRace.status === 'running' || Date.now() >= activeRace.scheduled_start_at_utc)
+    ) {
       res.status(403).json({
-        error:
-          sched.phase === 'locked'
-            ? 'Setups y estrategias bloqueados: faltan menos de 5 minutos y el servidor está preparando la carrera.'
-            : sched.phase === 'weekend_rest'
-              ? 'Sábado y domingo son días de descanso en ligas competitivas.'
-              : 'La configuración está bloqueada para esta sesión.',
+        error: 'Estrategia pre-carrera bloqueada: la carrera ya está en curso.',
       });
       return;
     }
@@ -2647,7 +2720,75 @@ async function startServer() {
     };
     await savePublicLeague(updatedLeague, null);
     broadcastGlobal({ type: 'league:updated', leagueId });
-    res.json({ strategy: nextStrat, leagues: await listPublicLeaguesForUser(user.id) });
+    res.json({
+      strategy: nextStrat,
+      leagues: await enrichLeaguesWithRaceMeta(await listPublicLeaguesForUser(user.id)),
+      serverNowUtc: Date.now(),
+    });
+  }));
+
+  app.get('/api/online/leagues/:id/races/:raceId', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    const leagueId = sanitizePlainText(req.params.id, 64);
+    const raceId = sanitizePlainText(req.params.raceId, 128);
+    const rec = await getLeagueRaceById(raceId);
+    if (!rec || rec.league_id !== leagueId) {
+      res.status(404).json({ error: 'Carrera no encontrada.' });
+      return;
+    }
+    const [snapshot, result] = await Promise.all([
+      raceScheduler.buildRaceSnapshotForClient(raceId, user.id),
+      getRaceResult(raceId),
+    ]);
+    res.json({
+      race: toLeagueRaceSummary(rec),
+      snapshot,
+      result,
+      serverNowUtc: Date.now(),
+    });
+  }));
+
+  app.put('/api/online/leagues/:id/races/:raceId/strategy', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const user = (await getUserById(req.authUser!.id))!;
+    const leagueId = sanitizePlainText(req.params.id, 64);
+    const raceId = sanitizePlainText(req.params.raceId, 128);
+    const league = await getPublicLeagueById(leagueId);
+    if (!league) {
+      res.status(404).json({ error: 'Liga no encontrada.' });
+      return;
+    }
+    if (!league.members.some((m) => m.id === user.id)) {
+      res.status(403).json({ error: 'Debes pertenecer a la liga.' });
+      return;
+    }
+    const rec = await getLeagueRaceById(raceId);
+    if (!rec || rec.league_id !== leagueId) {
+      res.status(404).json({ error: 'Carrera no encontrada.' });
+      return;
+    }
+    if (
+      (rec.status !== 'scheduled' && rec.status !== 'lobby') ||
+      Date.now() >= rec.scheduled_start_at_utc
+    ) {
+      res.status(403).json({
+        error: 'No puedes cambiar la estrategia inicial una vez que comienza la carrera.',
+      });
+      return;
+    }
+    const prevStrat = league.strategiesByUser?.[user.id];
+    const nextStrat = sanitizePreRaceStrategy(req.body, prevStrat);
+    await savePublicLeague(
+      {
+        ...league,
+        strategiesByUser: {
+          ...(league.strategiesByUser ?? {}),
+          [user.id]: nextStrat,
+        },
+      },
+      null
+    );
+    broadcastGlobal({ type: 'league:updated', leagueId });
+    res.json({ strategy: nextStrat, serverNowUtc: Date.now() });
   }));
 
   app.post('/api/online/leagues/:id/practice', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
@@ -2662,13 +2803,12 @@ async function startServer() {
       res.status(403).json({ error: 'Únete a la liga para rodar en práctica libre.' });
       return;
     }
-    const sched = getLeagueScheduleStatus(league);
-    if (sched.phase === 'weekend_rest' || sched.phase === 'completed_today') {
-      res.status(403).json({ error: 'No hay sesión de práctica activa hoy en esta liga.' });
-      return;
-    }
-    if (sched.locked) {
-      res.status(403).json({ error: 'Prácticas cerradas (ventana de 5 minutos antes de la salida).' });
+    const activeRace = await getActiveLeagueRaceForLeague(leagueId);
+    if (
+      activeRace &&
+      (activeRace.status === 'running' || Date.now() >= activeRace.scheduled_start_at_utc)
+    ) {
+      res.status(403).json({ error: 'Prácticas cerradas: la carrera ya está en curso.' });
       return;
     }
 
@@ -2707,24 +2847,9 @@ async function startServer() {
       updatedAt: Date.now(),
     };
 
-    // Ensure non-human / other league members also post practice benchmark laps
-    const mergedMap = new Map(existingEntries.map((e) => [e.userId, e]));
+    // Hard Rule 1: Record ONLY real players' actual runs — never synthesize fake laps for others.
+    const mergedMap = new Map(existingEntries.filter((e) => e.userId.startsWith('usr_')).map((e) => [e.userId, e]));
     mergedMap.set(user.id, nextEntry);
-    const circuit = CIRCUITS_CALENDAR.find((c) => c.id === league.nextCircuitId) ?? CIRCUITS_CALENDAR[0];
-    league.members.forEach((m, idx) => {
-      if (m.id !== user.id && !mergedMap.has(m.id)) {
-        const refLap = Number((circuit.baseLapSec + 0.35 + ((idx % 5) * 0.28) + Math.random() * 0.45).toFixed(3));
-        mergedMap.set(m.id, {
-          userId: m.id,
-          managerName: m.managerName,
-          teamName: m.teamName,
-          teamColor: m.teamColor,
-          bestLapSec: refLap,
-          runsUsed: 3,
-          updatedAt: Date.now(),
-        });
-      }
-    });
 
     const nextEntries = Array.from(mergedMap.values()).sort((a, b) => a.bestLapSec - b.bestLapSec);
     const updatedLeague: OnlineLeague = {
@@ -2743,7 +2868,7 @@ async function startServer() {
       bestLapSec: nextBest,
       runsUsed: nextEntry.runsUsed,
       feedback,
-      leagues: await listPublicLeaguesForUser(user.id),
+      leagues: await enrichLeaguesWithRaceMeta(await listPublicLeaguesForUser(user.id)),
     });
   }));
 
@@ -2759,13 +2884,16 @@ async function startServer() {
       res.status(403).json({ error: 'Únete a la liga para clasificar.' });
       return;
     }
-    const sched = getLeagueScheduleStatus(league);
-    if (sched.phase === 'weekend_rest' || sched.phase === 'completed_today') {
-      res.status(403).json({ error: 'Clasificación cerrada hoy.' });
+    const activeRace = await getActiveLeagueRaceForLeague(leagueId);
+    if (
+      activeRace &&
+      (activeRace.status === 'running' || Date.now() >= activeRace.scheduled_start_at_utc)
+    ) {
+      res.status(403).json({ error: 'Clasificación cerrada: la carrera ya está en curso.' });
       return;
     }
 
-    const existingQualy = league.qualyGrid ?? [];
+    const existingQualy = (league.qualyGrid ?? []).filter((q) => q.userId.startsWith('usr_'));
     if (existingQualy.some((q) => q.userId === user.id)) {
       res.status(400).json({ error: 'Ya completaste tu vuelta única de Clasificación para esta ronda.' });
       return;
@@ -2788,6 +2916,7 @@ async function startServer() {
       varianceSpan: 0.4,
     });
 
+    // Hard Rule 1: Record ONLY real players' actual qualifying laps — never synthesize fake laps.
     const qualyMap = new Map(existingQualy.map((q) => [q.userId, q]));
     qualyMap.set(user.id, {
       userId: user.id,
@@ -2796,21 +2925,6 @@ async function startServer() {
       teamColor: save.onlineLivery.primaryColor,
       lapTimeSec,
       position: 1,
-    });
-
-    const circuit = CIRCUITS_CALENDAR.find((c) => c.id === league.nextCircuitId) ?? CIRCUITS_CALENDAR[0];
-    league.members.forEach((m, idx) => {
-      if (m.id !== user.id && !qualyMap.has(m.id)) {
-        const refLap = Number((circuit.baseLapSec + 0.15 + ((idx % 6) * 0.25) + Math.random() * 0.5).toFixed(3));
-        qualyMap.set(m.id, {
-          userId: m.id,
-          managerName: m.managerName,
-          teamName: m.teamName,
-          teamColor: m.teamColor,
-          lapTimeSec: refLap,
-          position: 1,
-        });
-      }
     });
 
     const sortedQualy = Array.from(qualyMap.values())
@@ -2827,279 +2941,17 @@ async function startServer() {
     const playerEntry = sortedQualy.find((q) => q.userId === user.id);
     res.json({
       lapTimeSec,
-      gridPosition: playerEntry?.position ?? 5,
+      gridPosition: playerEntry?.position ?? 1,
       qualyGrid: sortedQualy,
-      leagues: await listPublicLeaguesForUser(user.id),
+      leagues: await enrichLeaguesWithRaceMeta(await listPublicLeaguesForUser(user.id)),
     });
   }));
 
-  app.post('/api/online/leagues/:id/race', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
-    const user = (await getUserById(req.authUser!.id))!;
-    if (!requireOnlineUnlocked(user, res)) return;
-
-    const leagueId = sanitizePlainText(req.params.id, 64);
-    const league = await getPublicLeagueById(leagueId);
-    if (!league) {
-      res.status(404).json({ error: 'Liga no encontrada.' });
-      return;
-    }
-    if (!league.members.some((m) => m.id === user.id)) {
-      res.status(403).json({ error: 'Debes unirte a esta liga antes de puntuar en sus carreras.' });
-      return;
-    }
-
-    const sched = getLeagueScheduleStatus(league);
-    if (sched.phase === 'weekend_rest') {
-      res.status(403).json({
-        error: 'Sábado y domingo son días de descanso en ligas competitivas. ¡Disputa Carreras con la Comunidad!',
-      });
-      return;
-    }
-    if (sched.phase === 'completed_today') {
-      res.status(403).json({
-        error: 'Esta liga ya celebró su carrera diaria hoy (máximo 1 carrera al día L–V).',
-      });
-      return;
-    }
-    if (!sched.canJoinLive) {
-      res.status(403).json({
-        error: `La carrera oficial arranca automáticamente a las ${league.scheduleTime}.`,
-      });
-      return;
-    }
-
-    const clampPos = (v: unknown, def: number) => {
-      const n = Math.round(Number(v));
-      if (!Number.isFinite(n)) return def;
-      return Math.max(1, Math.min(20, n));
-    };
-    const p1Pos = clampPos(req.body?.p1Pos, 10);
-    const p2Pos = p1Pos; // Online tiene un único piloto titular
-    const raceClassification = Array.isArray(req.body?.raceClassification)
-      ? (req.body.raceClassification as {
-          id?: string;
-          name?: string;
-          teamName?: string;
-          teamColor?: string;
-          gapSec?: number;
-          position?: number;
-          isPlayer?: boolean;
-        }[])
-      : [];
-
-    const save = await getUserSave(user.id);
-    const bestPos = p1Pos;
-    const ptsEarned = PTS_TABLE[p1Pos] ?? 0;
-    const wonRace = bestPos === 1;
-    const podiumCount = p1Pos <= 3 ? 1 : 0;
-
-    const activeSp = ONLINE_SPONSORS.find((s) => s.id === save.onlineProfile.activeSponsorId);
-    const sponsorMet = activeSp ? bestPos <= activeSp.targetPos : false;
-    const coinsEarned = sponsorMet && activeSp ? activeSp.rewardCoins : 0;
-    const sponsorMoneyM = sponsorMet && activeSp ? activeSp.rewardMoneyM : 0;
-    const racePrizeM = Number(Math.max(0.5, (21 - bestPos) * 0.22).toFixed(2));
-    const totalPrizeM = Number((racePrizeM + sponsorMoneyM).toFixed(2));
-
-    const xpEarned = computeOnlinePlacementXp(bestPos);
-    const newTotalXp = save.onlineProfile.onlineXp + xpEarned;
-    const levelState = computeOnlineLevelProgress(newTotalXp);
-
-    const intelLvl =
-      save.onlineProfile.hqBuildings.find((b) => b.id === 'inteligencia')?.level ?? 1;
-    const intelligenceEarned = getIntelligencePointsPerRace(intelLvl);
-    const fiabilidadLvl =
-      save.onlineProfile.hqBuildings.find((b) => b.id === 'fiabilidad')?.level ?? 1;
-    const healthLoss = computeOnlineHealthLossPerRace(save.onlineProfile.titularDriver.physical);
-    const partWearMit = Math.min(0.45, (fiabilidadLvl - 1) * 0.012 + (save.onlineProfile.carStats.reliability / 100) * 0.22);
-
-    const onlineCircuitIds = ONLINE_CIRCUITS.map((c) => c.id);
-    const currentRound = league.roundNumber;
-    const totalRounds = league.totalRounds || 15;
-    const isSeasonFinish = currentRound >= totalRounds;
-    const nextRound = isSeasonFinish ? 1 : currentRound + 1;
-    const nextCircuitId = onlineCircuitIds[currentRound % onlineCircuitIds.length] ?? 'barein';
-    const currentSeason = league.seasonNumber ?? 1;
-
-    const scoredMembers = league.members
-      .map((m, idx) => {
-        if (m.id === user.id) {
-          return {
-            ...m,
-            points: m.points + ptsEarned,
-            wins: m.wins + (wonRace ? 1 : 0),
-            podiums: m.podiums + podiumCount,
-            fastestLaps: m.fastestLaps + (bestPos <= 2 ? 1 : 0),
-            racesCompleted: m.racesCompleted + 1,
-          };
-        }
-        const rivalMatch = raceClassification.find((rc) => rc?.teamName === m.teamName);
-        const rivalPos = clampPos(rivalMatch?.position, Math.min(18, 3 + idx * 2));
-        const rPts = PTS_TABLE[rivalPos] ?? 2;
-        return {
-          ...m,
-          points: m.points + rPts,
-          wins: m.wins + (rivalPos === 1 ? 1 : 0),
-          podiums: m.podiums + (rivalPos <= 3 ? 1 : 0),
-          racesCompleted: m.racesCompleted + 1,
-        };
-      })
-      .sort((a, b) => b.points - a.points || b.wins - a.wins);
-
-    let championAnnouncement: string | null = null;
-    const nextChatMessages = [...(league.chatMessages ?? []).slice(-95)];
-    let finalMembers = scoredMembers;
-    let nextSeasonNumber = currentSeason;
-    let lastChampionBanner = league.lastChampionBanner;
-
-    if (isSeasonFinish && scoredMembers.length > 0) {
-      const champ = scoredMembers[0];
-      championAnnouncement = `¡FIN DE TEMPORADA ${currentSeason}! ${champ.teamName} (${champ.managerName}) gana el campeonato de ${league.name} con ${champ.points} pts (${champ.wins} victorias). ¡Arranca la Temporada ${currentSeason + 1}!`;
-      nextChatMessages.push({
-        id: `msg-champ-${Date.now()}`,
-        userId: 'system',
-        username: 'Comisariado FIA Online',
-        teamName: 'Ceremonia de Campeonato',
-        text: championAnnouncement,
-        createdAt: Date.now(),
-        isSystem: true,
-      });
-      lastChampionBanner = championAnnouncement;
-      nextSeasonNumber = currentSeason + 1;
-      finalMembers = scoredMembers.map((m) => ({
-        ...m,
-        points: 0,
-        wins: 0,
-        podiums: 0,
-        fastestLaps: 0,
-        racesCompleted: 0,
-      }));
-    }
-
-    const updatedLeague: OnlineLeague = {
-      ...league,
-      seasonNumber: nextSeasonNumber,
-      roundNumber: nextRound,
-      totalRounds,
-      nextCircuitId,
-      lastRaceDayStamp: sched.todayStamp,
-      members: finalMembers,
-      chatMessages: nextChatMessages.slice(-100),
-      practiceEntries: [],
-      qualyGrid: [],
-      strategiesByUser: {},
-      lastChampionBanner,
-    };
-
-    const nextProfile = {
-      ...save.onlineProfile,
-      onlineXp: newTotalXp,
-      onlineLevel: levelState.level,
-      coins: save.onlineProfile.coins + coinsEarned,
-      intelligencePoints: isSeasonFinish
-        ? 0
-        : save.onlineProfile.intelligencePoints + intelligenceEarned,
-      ...(isSeasonFinish ? { carStats: { ...INITIAL_ONLINE_CAR_STATS } } : {}),
-      onlineBudgetM: Number((save.onlineProfile.onlineBudgetM + totalPrizeM).toFixed(2)),
-      onlineFama: Math.min(200, save.onlineProfile.onlineFama + (wonRace ? 4 : 1)),
-      weeklyWins: save.onlineProfile.weeklyWins + (wonRace ? 1 : 0),
-      weeklyPoints: save.onlineProfile.weeklyPoints + ptsEarned,
-      weeklyRaces: save.onlineProfile.weeklyRaces + 1,
-      sponsorProgressRaces: save.onlineProfile.sponsorProgressRaces + 1,
-      titularDriver: {
-        ...save.onlineProfile.titularDriver,
-        health: Math.max(
-          20,
-          Number((save.onlineProfile.titularDriver.health - healthLoss).toFixed(1))
-        ),
-        contractRaces: Math.max(1, save.onlineProfile.titularDriver.contractRaces - 1),
-      },
-      carParts: save.onlineProfile.carParts.map((part, idx) => {
-        const baseWear = idx === 1 ? 4.4 : 3.2;
-        const wear = Math.max(1.2, baseWear * (1 - partWearMit));
-        return {
-          ...part,
-          health: Math.max(10, Number((part.health - wear).toFixed(1))),
-        };
-      }),
-    };
-
-    const nextAccountXp = user.xp + xpEarned;
-    const nextAccountLevel = Math.floor(nextAccountXp / 100) + 1;
-
-    await withTransaction(async (session) => {
-      await savePublicLeague(updatedLeague, null, session);
-      await saveUserOnlineProfile(user.id, nextProfile, session);
-      if (isSeasonFinish) {
-        // Resetear también los Puntos de Inteligencia y mejoras del resto de miembros reales de la liga
-        for (const member of league.members) {
-          if (member.id === user.id || !member.id.startsWith('usr_')) continue;
-          const mSave = await getUserSave(member.id);
-          if (mSave.onlineProfile.activeLeagueId !== league.id) continue;
-          await saveUserOnlineProfile(
-            member.id,
-            {
-              ...mSave.onlineProfile,
-              intelligencePoints: 0,
-              carStats: { ...INITIAL_ONLINE_CAR_STATS },
-            },
-            session
-          );
-        }
-      }
-      await updateUserOnlineStats(
-        user.id,
-        nextAccountXp,
-        nextAccountLevel,
-        user.online_races + 1,
-        user.online_wins + (wonRace ? 1 : 0),
-        session
-      );
-    });
-
-    broadcastGlobal({ type: 'league:updated', leagueId });
-
-    const playedCircuit = CIRCUITS_CALENDAR.find((c) => c.id === league.nextCircuitId);
-    const podiumTop3 = raceClassification
-      .filter((r) => typeof r.position === 'number' && r.position >= 1 && r.position <= 3)
-      .sort((a, b) => (a.position ?? 99) - (b.position ?? 99))
-      .slice(0, 3)
-      .map((r) => ({
-        position: r.position ?? 1,
-        name: sanitizePlainText(r.name, 48) || 'Piloto',
-        teamName: sanitizePlainText(r.teamName, 48) || 'Escudería',
-        teamColor: sanitizeHexColor(r.teamColor, '#00dce3'),
-        gapSec: typeof r.gapSec === 'number' ? r.gapSec : 0,
-        isPlayer: Boolean(r.isPlayer),
-      }));
-
-    const podiumSummary: OnlinePodiumSummary = {
-      eventTitle: `${league.name} · Ronda ${currentRound}/${totalRounds}`,
-      circuitName: playedCircuit?.name ?? league.nextCircuitId,
-      podium: podiumTop3,
-      playerP1Pos: p1Pos,
-      playerP2Pos: p2Pos,
-      xpEarned,
-      intelligenceEarned,
-      prizeM: totalPrizeM,
-      coinsEarned,
-      isCommunity: false,
-      championAnnouncement,
-    };
-
-    const updatedUser = (await getUserById(user.id))!;
-    res.json({
-      account: toPublicAccount(updatedUser),
-      onlineProfile: nextProfile,
-      leagues: await listPublicLeaguesForUser(user.id),
-      rankedPlayers: await listRankedBoardForUser(user.id),
-      reward: {
-        xpEarned,
-        newOnlineLevel: levelState.level,
-        coinsEarned,
-        intelligenceEarned,
-        prizeM: totalPrizeM,
-      },
-      podiumSummary,
+  app.post('/api/online/leagues/:id/race', requireAuth, asyncRoute(async (_req: AuthedRequest, res) => {
+    // Hard Rule: Server is authoritative. Clients can never start or self-report league race results.
+    res.status(410).json({
+      error:
+        'Las carreras de liga las simula y cierra automáticamente el servidor a la hora programada. No se aceptan resultados enviados por el cliente.',
     });
   }));
 
@@ -3653,27 +3505,144 @@ export class ErrorOverlay extends HTMLElement {}
           type?: string;
           token?: string;
           room?: string;
+          leagueId?: string;
+          raceId?: string;
+          clientSentAt?: number;
+          clientCmdId?: string;
+          kind?: LeagueRaceCommandKind;
+          payload?: LeagueRaceCommandPayload;
         };
+        const state = wsClients.get(ws);
+        if (!state) return;
+
+        if (msg.type === 'clock:ping') {
+          ws.send(
+            JSON.stringify({
+              type: 'clock:pong',
+              clientSentAt: typeof msg.clientSentAt === 'number' ? msg.clientSentAt : 0,
+              serverNowUtc: Date.now(),
+            })
+          );
+          return;
+        }
+
         if (msg.type === 'auth' && typeof msg.token === 'string') {
           if (!verifySignedSessionToken(msg.token)) return;
           const user = await findUserBySessionHash(hashSessionToken(msg.token));
           if (!user) return;
-          const state = wsClients.get(ws);
-          if (state) {
-            state.userId = user.id;
-            state.username = user.username;
-            state.teamName = user.team_name || 'uRacer Racing Team';
-            ws.send(JSON.stringify({ type: 'ws:ready', userId: user.id }));
-          }
+          state.userId = user.id;
+          state.username = user.username;
+          state.teamName = user.team_name || 'uRacer Racing Team';
+          ws.send(JSON.stringify({ type: 'ws:ready', userId: user.id, serverNowUtc: Date.now() }));
         } else if (msg.type === 'subscribe' && typeof msg.room === 'string') {
-          const state = wsClients.get(ws);
-          const cleanRoom = sanitizePlainText(msg.room, 80);
-          if (state && cleanRoom) {
-            state.rooms.add(cleanRoom);
-          }
+          const cleanRoom = sanitizePlainText(msg.room, 128);
+          if (cleanRoom) state.rooms.add(cleanRoom);
         } else if (msg.type === 'unsubscribe' && typeof msg.room === 'string') {
-          const state = wsClients.get(ws);
-          if (state) state.rooms.delete(msg.room);
+          state.rooms.delete(msg.room);
+        } else if (msg.type === 'league:subscribe' && typeof msg.leagueId === 'string') {
+          const leagueId = sanitizePlainText(msg.leagueId, 64);
+          if (!leagueId) return;
+          state.rooms.add(`league:${leagueId}`);
+          const league = await getPublicLeagueById(leagueId);
+          if (league) {
+            const [enriched] = await enrichLeaguesWithRaceMeta([
+              {
+                ...league,
+                members: league.members.map((m) => ({
+                  ...m,
+                  isPlayer: Boolean(state.userId) && m.id === state.userId,
+                })),
+              },
+            ]);
+            ws.send(
+              JSON.stringify({
+                type: 'league:snapshot',
+                league: enriched,
+                nextRace: enriched.nextRace ?? null,
+                recentResults: enriched.recentResults ?? [],
+                serverNowUtc: Date.now(),
+              })
+            );
+          }
+        } else if (msg.type === 'league:unsubscribe' && typeof msg.leagueId === 'string') {
+          state.rooms.delete(`league:${sanitizePlainText(msg.leagueId, 64)}`);
+        } else if (msg.type === 'race:join' && typeof msg.raceId === 'string') {
+          const raceId = sanitizePlainText(msg.raceId, 128);
+          if (!raceId) return;
+          const snapshot = await raceScheduler.buildRaceSnapshotForClient(
+            raceId,
+            state.userId || null
+          );
+          if (!snapshot) {
+            ws.send(
+              JSON.stringify({
+                type: 'error',
+                code: 'RACE_NOT_FOUND',
+                message: 'Carrera no encontrada.',
+              })
+            );
+            return;
+          }
+          state.rooms.add(`race:${raceId}`);
+          ws.send(JSON.stringify({ type: 'race:snapshot', ...snapshot }));
+        } else if (msg.type === 'race:leave' && typeof msg.raceId === 'string') {
+          state.rooms.delete(`race:${sanitizePlainText(msg.raceId, 128)}`);
+        } else if (msg.type === 'race:command') {
+          if (!state.userId) {
+            ws.send(
+              JSON.stringify({
+                type: 'error',
+                code: 'UNAUTHENTICATED',
+                message: 'Debes iniciar sesión para enviar órdenes de estrategia.',
+              })
+            );
+            return;
+          }
+          const lim = wsCmdLimiter.hit(state.userId);
+          if (!lim.allowed) {
+            ws.send(
+              JSON.stringify({
+                type: 'error',
+                code: 'RATE_LIMITED',
+                message: 'Demasiadas órdenes en poco tiempo. Espera un segundo.',
+              })
+            );
+            return;
+          }
+          const raceId = sanitizePlainText(msg.raceId, 128);
+          const clientCmdId =
+            sanitizePlainText(msg.clientCmdId, 64) || `cmd_${crypto.randomUUID().slice(0, 12)}`;
+          const res = await raceScheduler.submitRaceCommand({
+            raceId,
+            userId: state.userId,
+            clientCmdId,
+            kind: msg.kind as LeagueRaceCommandKind,
+            payload: (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as LeagueRaceCommandPayload,
+          });
+          if (!res.ok) {
+            ws.send(
+              JSON.stringify({
+                type: 'race:command:ack',
+                raceId,
+                clientCmdId,
+                accepted: false,
+                code: res.code,
+                reason: res.message,
+              })
+            );
+            return;
+          }
+          ws.send(
+            JSON.stringify({
+              type: 'race:command:ack',
+              raceId,
+              clientCmdId,
+              seq: res.command.seq,
+              tick: res.command.tick,
+              accepted: true,
+              duplicate: res.duplicate,
+            })
+          );
         }
       } catch {
         // ignore malformed frames
@@ -3698,8 +3667,10 @@ export class ErrorOverlay extends HTMLElement {}
       .catch(() => {});
   }, 15000);
 
+  await raceScheduler.recoverAndStart();
+
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Server] Listening on http://0.0.0.0:${PORT} (HTTP + WS)`);
+    console.log(`[Server] Listening on http://0.0.0.0:${PORT} (HTTP + WS + RaceScheduler)`);
   });
 }
 

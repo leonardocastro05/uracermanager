@@ -30,7 +30,6 @@ import {
 import {
   HELMET_SKINS,
   hydrateOnlineProfile,
-  INITIAL_PUBLIC_LEAGUES,
   INTELLIGENCE_PACKS,
   MONEY_PACKS,
   ONLINE_SPONSORS,
@@ -54,6 +53,15 @@ import {
   InboxMessage,
   MarketDriver,
   MarketStaff,
+  LeagueRaceCancelReason,
+  LeagueRaceCarSnapshot,
+  LeagueRaceCommandKind,
+  LeagueRaceCommandPayload,
+  LeagueRaceEvent,
+  LeagueRaceResult,
+  LeagueRaceSnapshot,
+  LeagueRaceStatus,
+  LeagueRaceSummary,
   OnlineAuctionState,
   OnlineCarPartId,
   OnlineCarStatId,
@@ -817,6 +825,51 @@ interface GameContextValue {
   lastOnlinePodium: OnlinePodiumSummary | null;
   clearOnlinePodium: () => void;
   serverClockOffsetMs: number;
+  liveRaceSnapshot: LeagueRaceSnapshot | null;
+  liveRaceEvents: LeagueRaceEvent[];
+  lastRaceCommandAck: {
+    raceId: string;
+    clientCmdId: string;
+    accepted: boolean;
+    seq?: number;
+    tick?: number;
+    duplicate?: boolean;
+    code?: string;
+    reason?: string;
+    at: number;
+  } | null;
+  lastRaceFinished: {
+    raceId: string;
+    leagueId: string;
+    result: LeagueRaceResult;
+    nextRace?: LeagueRaceSummary | null;
+  } | null;
+  lastRaceCancelled: {
+    raceId: string;
+    leagueId: string;
+    reason: LeagueRaceCancelReason;
+    nextRace?: LeagueRaceSummary | null;
+  } | null;
+  wsConnected: boolean;
+  joinRaceRoom: (raceId: string) => () => void;
+  leaveRaceRoom: (raceId: string) => void;
+  sendRaceCommand: (
+    raceId: string,
+    kind: LeagueRaceCommandKind,
+    payload?: LeagueRaceCommandPayload
+  ) => string | null;
+  subscribeLeagueWs: (leagueId: string) => () => void;
+  refreshOnlineLeagues: () => Promise<void>;
+  fetchLeagueRaceDetail: (
+    leagueId: string,
+    raceId: string
+  ) => Promise<{
+    race: LeagueRaceSummary;
+    snapshot: LeagueRaceSnapshot | null;
+    result: LeagueRaceResult | null;
+    serverNowUtc: number;
+  } | null>;
+  clearLiveRaceState: () => void;
   startCoinCheckout: (packId: string) => Promise<{ ok: boolean; url?: string; error?: string }>;
   startCustomStoryCheckout: () => Promise<{
     ok: boolean;
@@ -861,6 +914,8 @@ interface GameContextValue {
     description: string;
     country: string;
     scheduleTime: string;
+    timezone?: string;
+    raceDays?: number[];
     discipline: DisciplineId;
     logoUrl: string;
   }) => Promise<boolean>;
@@ -993,7 +1048,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [onlineProfile, setOnlineProfile] = useState<OnlineProfileState>(() =>
     createFreshOnlineProfile()
   );
-  const [onlineLeagues, setOnlineLeagues] = useState<OnlineLeague[]>(INITIAL_PUBLIC_LEAGUES);
+  const [onlineLeagues, setOnlineLeagues] = useState<OnlineLeague[]>([]);
   const [onlineAuctions, setOnlineAuctions] = useState<OnlineAuctionState | null>(null);
   const [communityRooms, setCommunityRooms] = useState<CommunityRaceRoom[]>([]);
   const [rankedServerPlayers, setRankedServerPlayers] = useState<RankedServerPlayer[]>([]);
@@ -1001,9 +1056,38 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [latestSignupBanner, setLatestSignupBanner] = useState<RecentSignupEvent | null>(null);
   const [lastOnlinePodium, setLastOnlinePodium] = useState<OnlinePodiumSummary | null>(null);
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState<number>(0);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [liveRaceSnapshot, setLiveRaceSnapshot] = useState<LeagueRaceSnapshot | null>(null);
+  const [liveRaceEvents, setLiveRaceEvents] = useState<LeagueRaceEvent[]>([]);
+  const [lastRaceCommandAck, setLastRaceCommandAck] = useState<{
+    raceId: string;
+    clientCmdId: string;
+    accepted: boolean;
+    seq?: number;
+    tick?: number;
+    duplicate?: boolean;
+    code?: string;
+    reason?: string;
+    at: number;
+  } | null>(null);
+  const [lastRaceFinished, setLastRaceFinished] = useState<{
+    raceId: string;
+    leagueId: string;
+    result: LeagueRaceResult;
+    nextRace?: LeagueRaceSummary | null;
+  } | null>(null);
+  const [lastRaceCancelled, setLastRaceCancelled] = useState<{
+    raceId: string;
+    leagueId: string;
+    reason: LeagueRaceCancelReason;
+    nextRace?: LeagueRaceSummary | null;
+  } | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const subscribedRoomsRef = useRef<Set<string>>(new Set(['global']));
+  const subscribedLeagueIdsRef = useRef<Set<string>>(new Set());
+  const activeRaceRoomRef = useRef<string | null>(null);
+  const raceCmdCounterRef = useRef<number>(0);
 
   const [customizerReturnTarget, setCustomizerReturnTarget] = useState<
     'story_pc' | 'online_mode' | 'main_menu'
@@ -1165,7 +1249,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setStory(normalizeLoadedStory(payload.story, payload.account.teamName));
     setOnlineProfile(hydrateOnlineProfile(payload.onlineProfile));
     setOnlineLivery(payload.onlineLivery ?? { ...DEFAULT_ONLINE_LIVERY });
-    setOnlineLeagues(payload.leagues?.length ? payload.leagues : INITIAL_PUBLIC_LEAGUES);
+    setOnlineLeagues(Array.isArray(payload.leagues) ? payload.leagues : []);
     setOnlineAuctions(payload.auctions ?? null);
     if (typeof payload.serverNow === 'number') {
       setServerClockOffsetMs(payload.serverNow - Date.now());
@@ -1242,11 +1326,18 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setStory(null);
     setOnlineLivery({ ...DEFAULT_ONLINE_LIVERY });
     setOnlineProfile(createFreshOnlineProfile());
-    setOnlineLeagues(INITIAL_PUBLIC_LEAGUES);
+    setOnlineLeagues([]);
     setOnlineAuctions(null);
     setCommunityRooms([]);
     setRankedServerPlayers([]);
     setLastOnlinePodium(null);
+    setLiveRaceSnapshot(null);
+    setLiveRaceEvents([]);
+    setLastRaceCommandAck(null);
+    setLastRaceFinished(null);
+    setLastRaceCancelled(null);
+    activeRaceRoomRef.current = null;
+    subscribedLeagueIdsRef.current.clear();
     setSettingsOpen(false);
     setIsAuthenticated(false);
     setIntroReplayNonce((n) => n + 1);
@@ -1281,7 +1372,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setStory(normalizeLoadedStory(res.data.story, res.data.account.teamName));
     setOnlineProfile(hydrateOnlineProfile(res.data.onlineProfile));
     setOnlineLivery(res.data.onlineLivery ?? { ...DEFAULT_ONLINE_LIVERY });
-    setOnlineLeagues(res.data.leagues?.length ? res.data.leagues : INITIAL_PUBLIC_LEAGUES);
+    setOnlineLeagues(Array.isArray(res.data.leagues) ? res.data.leagues : []);
     setOnlineAuctions(res.data.auctions ?? null);
     setCommunityRooms(res.data.communityRooms ?? []);
     if (typeof res.data.serverNow === 'number') {
@@ -3621,6 +3712,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     description: string;
     country: string;
     scheduleTime: string;
+    timezone?: string;
+    raceDays?: number[];
     discipline: DisciplineId;
     logoUrl: string;
   }): Promise<boolean> => {
@@ -3645,13 +3738,37 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
+  const refreshOnlineLeagues = async () => {
+    if (!authTokenRef.current) return;
+    const r = await apiRequest<{ leagues: OnlineLeague[] }>('/api/online/leagues');
+    if (r.ok) {
+      setOnlineLeagues(Array.isArray(r.data.leagues) ? r.data.leagues : []);
+    }
+  };
+
+  const fetchLeagueRaceDetail = async (leagueId: string, raceId: string) => {
+    if (!authTokenRef.current) return null;
+    const r = await apiRequest<{
+      race: LeagueRaceSummary;
+      snapshot: LeagueRaceSnapshot | null;
+      result: LeagueRaceResult | null;
+      serverNowUtc: number;
+    }>(`/api/online/leagues/${encodeURIComponent(leagueId)}/races/${encodeURIComponent(raceId)}`);
+    if (!r.ok) return null;
+    if (typeof r.data.serverNowUtc === 'number') {
+      setServerClockOffsetMs(r.data.serverNowUtc - Date.now());
+    }
+    return r.data;
+  };
+
   useEffect(() => {
-    // Sincronizar reloj del servidor para cuenta atrás exacta (L–V, cierre 5 min y fin de semana)
+    // Sincronizar reloj del servidor para cuenta atrás exacta (UTC + zona horaria de liga)
     fetch('/api/online/server-clock')
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { nowMs?: number } | null) => {
-        if (data && typeof data.nowMs === 'number') {
-          setServerClockOffsetMs(data.nowMs - Date.now());
+      .then((data: { serverNowUtc?: number; nowMs?: number } | null) => {
+        const srv = typeof data?.serverNowUtc === 'number' ? data.serverNowUtc : data?.nowMs;
+        if (typeof srv === 'number') {
+          setServerClockOffsetMs(srv - Date.now());
         }
       })
       .catch(() => {});
@@ -3673,10 +3790,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(t);
   }, [latestSignupBanner]);
 
-  // WebSocket en tiempo real (chat, salas comunidad, ligas, monedas Stripe, altas nuevas)
+  // WebSocket en tiempo real (chat, salas comunidad, ligas, carreras autoritativas, monedas Stripe, altas nuevas)
   useEffect(() => {
     let closedByCleanup = false;
     let reconnectTimer: number | null = null;
+    let clockPingTimer: number | null = null;
 
     const connectWs = () => {
       if (closedByCleanup) return;
@@ -3685,18 +3803,33 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        setWsConnected(true);
+        ws.send(JSON.stringify({ type: 'clock:ping', clientSentAt: Date.now() }));
         if (authTokenRef.current) {
           ws.send(JSON.stringify({ type: 'auth', token: authTokenRef.current }));
         }
         subscribedRoomsRef.current.forEach((room) => {
           ws.send(JSON.stringify({ type: 'subscribe', room }));
         });
+        subscribedLeagueIdsRef.current.forEach((leagueId) => {
+          ws.send(JSON.stringify({ type: 'league:subscribe', leagueId }));
+        });
+        if (activeRaceRoomRef.current) {
+          ws.send(JSON.stringify({ type: 'race:join', raceId: activeRaceRoomRef.current }));
+        }
       };
 
       ws.onmessage = (evt) => {
         try {
           const msg = JSON.parse(String(evt.data)) as Record<string, unknown>;
-          if (msg.type === 'user:registered' && msg.event && typeof msg.event === 'object') {
+          if (msg.type === 'ws:ready' || msg.type === 'clock:pong') {
+            const srvNow = msg.serverNowUtc;
+            if (typeof srvNow === 'number') {
+              const clientSentAt = typeof msg.clientSentAt === 'number' ? msg.clientSentAt : Date.now();
+              const rtt = Math.max(0, Date.now() - clientSentAt);
+              setServerClockOffsetMs(srvNow + rtt / 2 - Date.now());
+            }
+          } else if (msg.type === 'user:registered' && msg.event && typeof msg.event === 'object') {
             const ev = msg.event as RecentSignupEvent;
             setRecentSignups((prev) => [ev, ...prev.filter((x) => x.id !== ev.id)].slice(0, 8));
             setLatestSignupBanner(ev);
@@ -3728,13 +3861,176 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                 })
               );
             }
+          } else if (msg.type === 'league:snapshot' && msg.league && typeof msg.league === 'object') {
+            const snapLeague = msg.league as OnlineLeague;
+            setOnlineLeagues((prev) => {
+              const exists = prev.some((l) => l.id === snapLeague.id);
+              if (!exists) return [...prev, snapLeague];
+              return prev.map((l) => (l.id === snapLeague.id ? snapLeague : l));
+            });
+          } else if (msg.type === 'race:snapshot' && msg.race && typeof msg.race === 'object') {
+            const snap = msg as unknown as LeagueRaceSnapshot;
+            if (typeof snap.serverNowUtc === 'number') {
+              setServerClockOffsetMs(snap.serverNowUtc - Date.now());
+            }
+            if (!activeRaceRoomRef.current || activeRaceRoomRef.current === snap.race.id) {
+              setLiveRaceSnapshot(snap);
+              setLiveRaceEvents(Array.isArray(snap.events) ? snap.events : []);
+            }
+          } else if (msg.type === 'race:tick' && typeof msg.raceId === 'string') {
+            const raceId = msg.raceId;
+            if (typeof msg.serverNowUtc === 'number') {
+              setServerClockOffsetMs(msg.serverNowUtc - Date.now());
+            }
+            setLiveRaceSnapshot((prev) => {
+              if (!prev || prev.race.id !== raceId) return prev;
+              return {
+                ...prev,
+                weather: (msg.weather as LeagueRaceSnapshot['weather']) ?? prev.weather,
+                cars: Array.isArray(msg.cars)
+                  ? (msg.cars as LeagueRaceCarSnapshot[])
+                  : prev.cars,
+                serverNowUtc: typeof msg.serverNowUtc === 'number' ? msg.serverNowUtc : prev.serverNowUtc,
+                race: {
+                  ...prev.race,
+                  status: 'running',
+                  lastTick: typeof msg.tick === 'number' ? msg.tick : prev.race.lastTick,
+                  simElapsedMs: typeof msg.simElapsedMs === 'number' ? msg.simElapsedMs : prev.race.simElapsedMs,
+                },
+              };
+            });
+          } else if (msg.type === 'race:event' && typeof msg.raceId === 'string' && msg.event) {
+            const ev = msg.event as LeagueRaceEvent;
+            if (activeRaceRoomRef.current === msg.raceId) {
+              setLiveRaceEvents((prev) => {
+                if (prev.some((x) => x.id === ev.id)) return prev;
+                return [...prev, ev].slice(-80);
+              });
+            }
+          } else if (msg.type === 'race:command:ack' && typeof msg.raceId === 'string') {
+            setLastRaceCommandAck({
+              raceId: msg.raceId,
+              clientCmdId: String(msg.clientCmdId ?? ''),
+              accepted: Boolean(msg.accepted),
+              seq: typeof msg.seq === 'number' ? msg.seq : undefined,
+              tick: typeof msg.tick === 'number' ? msg.tick : undefined,
+              duplicate: Boolean(msg.duplicate),
+              code: typeof msg.code === 'string' ? msg.code : undefined,
+              reason: typeof msg.reason === 'string' ? msg.reason : undefined,
+              at: Date.now(),
+            });
+          } else if (msg.type === 'race:lifecycle' && typeof msg.raceId === 'string' && typeof msg.leagueId === 'string') {
+            const raceId = msg.raceId;
+            const leagueId = msg.leagueId;
+            const status = msg.status as LeagueRaceStatus;
+            const cancelReason = (msg.cancelReason ?? null) as LeagueRaceCancelReason;
+            setOnlineLeagues((prev) =>
+              prev.map((lg) => {
+                if (lg.id !== leagueId || !lg.nextRace || lg.nextRace.id !== raceId) return lg;
+                return {
+                  ...lg,
+                  nextRace: {
+                    ...lg.nextRace,
+                    status,
+                    cancelReason,
+                    lobbyOpensAtUtc:
+                      typeof msg.lobbyOpensAtUtc === 'number' ? msg.lobbyOpensAtUtc : lg.nextRace.lobbyOpensAtUtc,
+                    scheduledStartAtUtc:
+                      typeof msg.scheduledStartAtUtc === 'number'
+                        ? msg.scheduledStartAtUtc
+                        : lg.nextRace.scheduledStartAtUtc,
+                    actualStartedAtUtc:
+                      typeof msg.actualStartedAtUtc === 'number' || msg.actualStartedAtUtc === null
+                        ? (msg.actualStartedAtUtc as number | null)
+                        : lg.nextRace.actualStartedAtUtc,
+                    finishedAtUtc:
+                      typeof msg.finishedAtUtc === 'number' || msg.finishedAtUtc === null
+                        ? (msg.finishedAtUtc as number | null)
+                        : lg.nextRace.finishedAtUtc,
+                    entrantCount:
+                      typeof msg.entrantCount === 'number' ? msg.entrantCount : lg.nextRace.entrantCount,
+                    settled: typeof msg.settled === 'boolean' ? msg.settled : lg.nextRace.settled,
+                  },
+                };
+              })
+            );
+            setLiveRaceSnapshot((prev) => {
+              if (!prev || prev.race.id !== raceId) return prev;
+              return {
+                ...prev,
+                race: {
+                  ...prev.race,
+                  status,
+                  cancelReason,
+                  actualStartedAtUtc:
+                    typeof msg.actualStartedAtUtc === 'number' || msg.actualStartedAtUtc === null
+                      ? (msg.actualStartedAtUtc as number | null)
+                      : prev.race.actualStartedAtUtc,
+                  finishedAtUtc:
+                    typeof msg.finishedAtUtc === 'number' || msg.finishedAtUtc === null
+                      ? (msg.finishedAtUtc as number | null)
+                      : prev.race.finishedAtUtc,
+                  entrantCount:
+                    typeof msg.entrantCount === 'number' ? msg.entrantCount : prev.race.entrantCount,
+                  settled: typeof msg.settled === 'boolean' ? msg.settled : prev.race.settled,
+                },
+              };
+            });
+            if (authTokenRef.current && (status === 'lobby' || status === 'running')) {
+              void refreshOnlineLeagues();
+            }
+          } else if (msg.type === 'race:finished' && typeof msg.raceId === 'string' && msg.result) {
+            const raceId = msg.raceId;
+            const leagueId = String(msg.leagueId ?? '');
+            const result = msg.result as LeagueRaceResult;
+            const nextRace = (msg.nextRace ?? null) as LeagueRaceSummary | null;
+            setLastRaceFinished({ raceId, leagueId, result, nextRace });
+            setLiveRaceSnapshot((prev) => {
+              if (!prev || prev.race.id !== raceId) return prev;
+              return {
+                ...prev,
+                race: { ...prev.race, status: 'finished', settled: true, finishedAtUtc: result.finishedAtUtc },
+              };
+            });
+            if (authTokenRef.current) {
+              void refreshOnlineLeagues();
+              void apiRequest<{
+                account?: AccountState;
+                onlineProfile?: OnlineProfileState;
+                rankedPlayers?: RankedServerPlayer[];
+              }>('/api/auth/me').then((r) => {
+                if (r.ok) {
+                  if (r.data.account) setAccount(r.data.account);
+                  if (r.data.onlineProfile) {
+                    setOnlineProfile(hydrateOnlineProfile(r.data.onlineProfile));
+                  }
+                  if (Array.isArray(r.data.rankedPlayers)) {
+                    setRankedServerPlayers(r.data.rankedPlayers);
+                  }
+                }
+              }).catch(() => {});
+            }
+          } else if (msg.type === 'race:cancelled' && typeof msg.raceId === 'string') {
+            const raceId = msg.raceId;
+            const leagueId = String(msg.leagueId ?? '');
+            const reason = (msg.reason ?? 'fewer_than_2_players') as LeagueRaceCancelReason;
+            const nextRace = (msg.nextRace ?? null) as LeagueRaceSummary | null;
+            setLastRaceCancelled({ raceId, leagueId, reason, nextRace });
+            setLiveRaceSnapshot((prev) => {
+              if (!prev || prev.race.id !== raceId) return prev;
+              return {
+                ...prev,
+                race: { ...prev.race, status: 'cancelled', cancelReason: reason, settled: true },
+              };
+            });
+            if (authTokenRef.current) {
+              void refreshOnlineLeagues();
+            }
           } else if (
             (msg.type === 'leagues:refresh' || msg.type === 'league:updated' || msg.type === 'league:deleted') &&
             authTokenRef.current
           ) {
-            void apiRequest<{ leagues: OnlineLeague[] }>('/api/online/leagues').then((r) => {
-              if (r.ok) setOnlineLeagues(r.data.leagues);
-            });
+            void refreshOnlineLeagues();
             if (msg.type === 'league:deleted' && typeof msg.leagueId === 'string') {
               const deletedId = msg.leagueId;
               setOnlineProfile((prev) => {
@@ -3773,20 +4069,29 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       };
 
       ws.onclose = () => {
+        setWsConnected(false);
         if (!closedByCleanup) {
-          reconnectTimer = window.setTimeout(connectWs, 3500);
+          reconnectTimer = window.setTimeout(connectWs, 2500);
         }
       };
     };
 
     connectWs();
+    clockPingTimer = window.setInterval(() => {
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'clock:ping', clientSentAt: Date.now() }));
+      }
+    }, 30000);
+
     return () => {
       closedByCleanup = true;
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (clockPingTimer !== null) window.clearInterval(clockPingTimer);
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
+      setWsConnected(false);
     };
   }, [isAuthenticated]);
 
@@ -3801,6 +4106,82 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         wsRef.current.send(JSON.stringify({ type: 'unsubscribe', room: roomKey }));
       }
     };
+  };
+
+  const subscribeLeagueWs = (leagueId: string) => {
+    subscribedLeagueIdsRef.current.add(leagueId);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'league:subscribe', leagueId }));
+    }
+    return () => {
+      subscribedLeagueIdsRef.current.delete(leagueId);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'league:unsubscribe', leagueId }));
+      }
+    };
+  };
+
+  const joinRaceRoom = (raceId: string) => {
+    activeRaceRoomRef.current = raceId;
+    setLastRaceFinished((prev) => (prev && prev.raceId === raceId ? prev : null));
+    setLastRaceCancelled((prev) => (prev && prev.raceId === raceId ? prev : null));
+    setLiveRaceSnapshot((prev) => (prev && prev.race.id === raceId ? prev : null));
+    setLiveRaceEvents([]);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'race:join', raceId }));
+    }
+    return () => {
+      if (activeRaceRoomRef.current === raceId) {
+        activeRaceRoomRef.current = null;
+      }
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'race:leave', raceId }));
+      }
+    };
+  };
+
+  const leaveRaceRoom = (raceId: string) => {
+    if (activeRaceRoomRef.current === raceId) {
+      activeRaceRoomRef.current = null;
+    }
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'race:leave', raceId }));
+    }
+  };
+
+  const sendRaceCommand = (
+    raceId: string,
+    kind: LeagueRaceCommandKind,
+    payload: LeagueRaceCommandPayload = {}
+  ): string | null => {
+    if (wsRef.current?.readyState !== WebSocket.OPEN) {
+      showToast('Reconectando al servidor de carrera...');
+      return null;
+    }
+    raceCmdCounterRef.current += 1;
+    const clientCmdId = `cmd_${Date.now().toString(36)}_${raceCmdCounterRef.current}`;
+    wsRef.current.send(
+      JSON.stringify({
+        type: 'race:command',
+        raceId,
+        clientCmdId,
+        kind,
+        payload,
+      })
+    );
+    return clientCmdId;
+  };
+
+  const clearLiveRaceState = () => {
+    if (activeRaceRoomRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'race:leave', raceId: activeRaceRoomRef.current }));
+    }
+    activeRaceRoomRef.current = null;
+    setLiveRaceSnapshot(null);
+    setLiveRaceEvents([]);
+    setLastRaceCommandAck(null);
+    setLastRaceFinished(null);
+    setLastRaceCancelled(null);
   };
 
   const pendingStripeSessionRef = useRef<{ kind: 'coins' | 'custom_story'; sid: string } | null>(null);
@@ -4395,6 +4776,19 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         lastOnlinePodium,
         clearOnlinePodium: () => setLastOnlinePodium(null),
         serverClockOffsetMs,
+        liveRaceSnapshot,
+        liveRaceEvents,
+        lastRaceCommandAck,
+        lastRaceFinished,
+        lastRaceCancelled,
+        wsConnected,
+        joinRaceRoom,
+        leaveRaceRoom,
+        sendRaceCommand,
+        subscribeLeagueWs,
+        refreshOnlineLeagues,
+        fetchLeagueRaceDetail,
+        clearLiveRaceState,
         startCoinCheckout,
         startCustomStoryCheckout,
         startDonationCheckout,

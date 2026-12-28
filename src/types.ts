@@ -643,12 +643,163 @@ export interface OnlinePodiumSummary {
   championAnnouncement?: string | null;
 }
 
+export type LeagueRaceStatus =
+  | 'scheduled'
+  | 'lobby'
+  | 'running'
+  | 'finished'
+  | 'cancelled';
+
+export type LeagueRaceCancelReason = 'fewer_than_2_players' | 'admin_cancelled' | 'league_deleted' | null;
+
+export type LeagueRacePaceMode = 'conservar' | 'normal' | 'empujar';
+
+export type LeagueRaceCommandKind =
+  | 'pace_mode'
+  | 'pit_request'
+  | 'pit_cancel'
+  | 'set_next_compound'
+  | 'set_refuel';
+
+export interface LeagueRaceCommandPayload {
+  paceMode?: LeagueRacePaceMode;
+  compound?: TyreCompoundId;
+  refuelTargetLiters?: 0 | 50 | 75 | 100;
+}
+
+export interface LeagueRaceEntrantSnapshot {
+  userId: string;
+  managerName: string;
+  teamName: string;
+  teamColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  number: string;
+  gridPosition: number;
+  driverName: string;
+  driverPace: number;
+  driverPhysical: number;
+  carBonusSec: number;
+  reliabilityMitigation: number;
+  strategy: OnlinePreRaceStrategy;
+}
+
+export interface LeagueRaceCarSnapshot {
+  userId: string;
+  managerName: string;
+  teamName: string;
+  teamColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  number: string;
+  driverName: string;
+  position: number;
+  gridPosition: number;
+  lap: number;
+  progress: number; // 0..1 around current lap
+  totalProgress: number; // monotonic race distance (lap + progress)
+  lateralOffset: number;
+  gapMs: number;
+  compound: TyreCompoundId;
+  nextCompound: TyreCompoundId;
+  tyreWear: number; // 0..100
+  fuelLiters: number;
+  refuelTargetLiters: 0 | 50 | 75 | 100;
+  paceMode: LeagueRacePaceMode;
+  inPit: boolean;
+  pitPhase: 'none' | 'entering' | 'stopped' | 'exiting';
+  pitProgress: number;
+  pitRequested: boolean;
+  pitStops: number;
+  bestLapMs: number | null;
+  lastLapMs: number | null;
+  finished: boolean;
+  finishTimeMs: number | null;
+  dnf: boolean;
+  wasAbsent: boolean;
+}
+
+export interface LeagueRaceEvent {
+  id: string;
+  tick: number;
+  simElapsedMs: number;
+  kind: 'race_start' | 'overtake' | 'pit_in' | 'pit_out' | 'fastest_lap' | 'weather_change' | 'finish' | 'race_finished';
+  userId?: string;
+  message: string;
+}
+
+export interface LeagueRaceStandingResult {
+  userId: string;
+  managerName: string;
+  teamName: string;
+  teamColor: string;
+  position: number;
+  gridPosition: number;
+  lapsCompleted: number;
+  totalTimeMs: number;
+  gapMs: number;
+  bestLapMs: number | null;
+  pitStops: number;
+  pointsAwarded: number;
+  fastestLap: boolean;
+  wasAbsent: boolean;
+  dnf: boolean;
+}
+
+export interface LeagueRaceResult {
+  raceId: string;
+  leagueId: string;
+  seasonNumber: number;
+  roundNumber: number;
+  circuitId: string;
+  finishedAtUtc: number;
+  simVersion: number;
+  rngSeed: string;
+  standings: LeagueRaceStandingResult[];
+  fastestLapUserId: string | null;
+  eventsSummary: LeagueRaceEvent[];
+}
+
+export interface LeagueRaceSummary {
+  id: string;
+  leagueId: string;
+  seasonNumber: number;
+  roundNumber: number;
+  circuitId: string;
+  discipline: DisciplineId;
+  timezone: string;
+  lobbyOpensAtUtc: number;
+  scheduledStartAtUtc: number;
+  actualStartedAtUtc: number | null;
+  finishedAtUtc: number | null;
+  status: LeagueRaceStatus;
+  cancelReason: LeagueRaceCancelReason;
+  totalLaps: number;
+  tickRateHz: number;
+  lastTick: number;
+  simElapsedMs: number;
+  entrantCount: number;
+  settled: boolean;
+}
+
+export interface LeagueRaceSnapshot {
+  race: LeagueRaceSummary;
+  weather: 'soleado' | 'nublado' | 'lluvia';
+  cars: LeagueRaceCarSnapshot[];
+  events: LeagueRaceEvent[];
+  yourLastCmdSeq: number;
+  serverNowUtc: number;
+}
+
 export interface OnlineLeague {
   id: string;
   name: string;
   description: string;
   country: string;
-  scheduleTime: string; // HH:MM exacto
+  scheduleTime: string; // HH:MM local in league timezone
+  timezone?: string; // IANA timezone, e.g. "Europe/Madrid"
+  raceDays?: number[]; // ISO weekdays 1..7
+  lobbyLeadSec?: number; // default 600 (10 minutes)
   discipline: DisciplineId;
   logoUrl: string; // 300x300 dataUrl o SVG local
   creatorName: string;
@@ -666,6 +817,8 @@ export interface OnlineLeague {
   qualyGrid?: OnlineQualyGridEntry[];
   strategiesByUser?: Record<string, OnlinePreRaceStrategy>;
   lastChampionBanner?: string;
+  nextRace?: LeagueRaceSummary | null;
+  recentResults?: LeagueRaceResult[];
 }
 
 export interface CommunityRaceRoom {
