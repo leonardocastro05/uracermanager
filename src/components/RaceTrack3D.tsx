@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CarLivery, CircuitSpec, DisciplineId, TrackSkinId } from '../types';
 import { buildCircuit3DWorld } from '../three/circuit3DBuilder';
 import {
@@ -11,6 +10,13 @@ import {
   ProceduralF1Handle,
 } from '../three/f1Builder';
 import { buildVehicleByDiscipline } from '../three/vehicleBuilders';
+import {
+  createCinematicComposer,
+  createRaymarchedSkyDome,
+  createVolumetricHeadlightRig,
+  generateBiomeHDRIEnv,
+  VolumetricHeadlightRig,
+} from '../three/volumetricSkyAndEffects';
 
 export type CameraMode3D =
   | 'satelite'
@@ -116,6 +122,7 @@ interface ManagedCar3D {
   vehicleTierIndex: number;
   container: THREE.Group;
   proc: ProceduralF1Handle;
+  headlights: VolumetricHeadlightRig;
   wheelMeshes: THREE.Object3D[];
   smoothProgress: number;
   smoothLateral: number;
@@ -308,17 +315,12 @@ export function RaceTrack3D({
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(viewW, viewH);
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     domElemRef.current = renderer.domElement;
     renderer.domElement.style.touchAction = stateRef.current.camMode === 'libre' ? 'none' : 'pan-y';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
-    roomEnv.dispose();
-    pmrem.dispose();
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const built = buildCircuit3DWorld(circuit, maxAniso, {
@@ -331,6 +333,13 @@ export function RaceTrack3D({
         teamName: playerTeamName,
       },
     });
+
+    const envTarget = generateBiomeHDRIEnv(renderer, built.biome, {
+      flashbackMode,
+      weather: stateRef.current.weather,
+    });
+    scene.environment = envTarget.texture;
+    scene.environmentIntensity = built.biome.isNight ? 0.92 : 1.08;
 
     // Métricas espaciales reales del circuito para escalar cámaras, niebla, sombras y lluvia proporcionalmente
     const circuitCenter = new THREE.Vector3();
@@ -405,73 +414,39 @@ export function RaceTrack3D({
     const activeSky = baseSkyColor.clone();
     scene.background = activeSky;
     const baseFogDensity =
-      (flashbackMode
-        ? 0.0009
-        : trackSkin === 'underwater_abyss'
-          ? 0.00145
-          : built.isNight
-            ? 0.00105
-            : built.isDesert
-              ? 0.00074
-              : 0.00062) * fogDistScale;
+      (flashbackMode ? 0.00088 : built.biome.fogDensity) * fogDistScale;
     const fog = new THREE.FogExp2(activeSky.getHex(), baseFogDensity);
     scene.fog = fog;
     scene.add(built.worldGroup);
 
-    // Iluminación balanceada (adaptada a desiertos cálidos, skins temáticas, noche urbana y flashback)
+    const skyDome = createRaymarchedSkyDome(
+      built.biome,
+      Math.max(2000, circuitRadius * 5.2)
+    );
+    scene.add(skyDome.mesh);
+
+    // Iluminación balanceada basada en el bioma del circuito (y override cálido en flashback)
     const hemi = new THREE.HemisphereLight(
-      flashbackMode
-        ? 0xffbf7a
-        : trackSkin === 'underwater_abyss'
-          ? 0x5eead4
-          : trackSkin === 'arctic_glacier'
-            ? 0xbae6fd
-            : trackSkin === 'volcanic_caldera'
-              ? 0xfb923c
-              : built.isDesert
-                ? built.isNight
-                  ? 0x7a8bb5
-                  : 0xffebd2
-                : built.isNight
-                  ? 0x60a5fa
-                  : 0xcce8ff,
-      flashbackMode
-        ? 0x4d2814
-        : trackSkin === 'underwater_abyss'
-          ? 0x083344
-          : trackSkin === 'volcanic_caldera'
-            ? 0x431407
-            : built.isDesert
-              ? built.isNight
-                ? 0x3d2a18
-                : 0xa67443
-              : built.isNight
-                ? 0x111827
-                : 0x243326,
-      flashbackMode ? 0.95 : built.isDesert ? (built.isNight ? 0.72 : 0.9) : built.isNight ? 0.68 : 0.8
+      flashbackMode ? 0xffbf7a : built.biome.hemiSky,
+      flashbackMode ? 0x4d2814 : built.biome.hemiGround,
+      flashbackMode ? 0.95 : built.biome.hemiIntensity
     );
     scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(
-      flashbackMode
-        ? 0xffab52
-        : trackSkin === 'underwater_abyss'
-          ? 0x67e8f9
-          : trackSkin === 'volcanic_caldera'
-            ? 0xfdba74
-            : built.isDesert
-              ? built.isNight
-                ? 0xf5d0a9
-                : 0xffe8c2
-              : built.isNight
-                ? 0xcbd5e1
-                : 0xfff5e4,
-      flashbackMode ? 1.7 : built.isDesert ? (built.isNight ? 1.35 : 1.72) : built.isNight ? 1.25 : 1.55
+      flashbackMode ? 0xffab52 : built.biome.sunColor,
+      flashbackMode ? 1.7 : built.biome.sunIntensity
     );
-    sun.position.set(165, flashbackMode ? 135 : 195, 130);
+    const baseSunDir = new THREE.Vector3(...built.biome.sunDir).normalize();
+    if (flashbackMode) {
+      sun.position.set(165, 135, 130);
+    } else {
+      sun.position.copy(baseSunDir).multiplyScalar(225);
+    }
     if (!isSoftwareGl) {
       sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.radius = 4.5;
       sun.shadow.camera.near = 15;
       sun.shadow.camera.far = Math.max(720, circuitRadius * 2.4);
       const d = Math.min(420, Math.max(290, circuitRadius * 1.02));
@@ -480,19 +455,13 @@ export function RaceTrack3D({
       sun.shadow.camera.top = d;
       sun.shadow.camera.bottom = -d;
       sun.shadow.bias = -0.0005;
-      sun.shadow.normalBias = 0.02;
+      sun.shadow.normalBias = 0.025;
     }
     scene.add(sun);
 
     const rim = new THREE.DirectionalLight(
-      flashbackMode
-        ? 0xff701f
-        : trackSkin === 'galactic'
-          ? 0xc084fc
-          : built.isDesert
-            ? 0xf59e0b
-            : 0x00dce3,
-      flashbackMode ? 0.78 : built.isDesert ? 0.62 : 0.55
+      flashbackMode ? 0xff701f : built.biome.rimColor,
+      flashbackMode ? 0.78 : built.biome.rimIntensity
     );
     rim.position.set(-190, 70, -160);
     scene.add(rim);
@@ -656,18 +625,25 @@ export function RaceTrack3D({
       seriesTierIndex
     );
     playerContainer.add(defaultPlayerCar.group);
+    const playerHeadlights = createVolumetricHeadlightRig(0xfff3cf, 15.5);
+    playerContainer.add(playerHeadlights.group);
     scene.add(playerContainer);
 
     let playerWheelMeshes: THREE.Object3D[] = defaultPlayerCar.wheelMeshes;
 
     const rivalMain = buildVehicleByDiscipline(discipline, RIVAL_LIVERIES[0], seriesTierIndex);
+    const rivalHeadlights = createVolumetricHeadlightRig(0xfff3cf, 14.5);
+    rivalMain.group.add(rivalHeadlights.group);
     scene.add(rivalMain.group);
 
     const packCars = RIVAL_LIVERIES.slice(1).map((liv, idx) => {
       const car = buildVehicleByDiscipline(discipline, liv, seriesTierIndex);
+      const headlights = createVolumetricHeadlightRig(0xfff3cf, 14.0);
+      car.group.add(headlights.group);
       scene.add(car.group);
       return {
         car,
+        headlights,
         offset: 0.14 + idx * 0.18,
         speedBias: 0.94 + idx * 0.025,
         laneOffset: idx % 2 === 0 ? -1.4 : 1.4,
@@ -740,6 +716,9 @@ export function RaceTrack3D({
         proc.group.add(tCam);
       }
 
+      const headlights = createVolumetricHeadlightRig(0xfff3cf, 15.0);
+      containerObj.add(headlights.group);
+
       multiCarGroup.add(containerObj);
       const entry: ManagedCar3D = {
         id: input.id,
@@ -748,6 +727,7 @@ export function RaceTrack3D({
         vehicleTierIndex: targetTier,
         container: containerObj,
         proc,
+        headlights,
         wheelMeshes: proc.wheelMeshes,
         smoothProgress: input.progress,
         smoothLateral: input.lateralOffset ?? 0,
@@ -822,6 +802,16 @@ export function RaceTrack3D({
       controls.target.copy(_look);
     }
 
+    const cinematic = createCinematicComposer(
+      renderer,
+      scene,
+      camera,
+      viewW,
+      viewH,
+      isSoftwareGl,
+      built.biome.grade
+    );
+
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
@@ -843,7 +833,7 @@ export function RaceTrack3D({
 
     capturePhotoRef.current = () => {
       try {
-        renderer.render(scene, camera);
+        cinematic.render(timer.getElapsed());
         const url = renderer.domElement.toDataURL('image/png');
         const link = document.createElement('a');
         link.href = url;
@@ -1058,11 +1048,21 @@ export function RaceTrack3D({
       let p1Input: RaceCar3DInput | undefined;
       let p2Input: RaceCar3DInput | undefined;
 
+      // Intensidad de faros volumétricos direccionales (noche, atardecer de resistencia y lluvia)
+      const hlTarget = built.isNight
+        ? 1.15
+        : nf > 0.15
+          ? THREE.MathUtils.clamp((nf - 0.15) * 1.65, 0, 1.15)
+          : s.weather === 'lluvia'
+            ? 0.55
+            : 0;
+
       if (useMulti && multiCars) {
         const wheelSpinBase = dt * 26;
         for (let i = 0; i < multiCars.length; i++) {
           const mc = multiCars[i];
           const entry = getOrCreateManagedCar(mc, multiCars.length);
+          entry.headlights.setIntensity(hlTarget);
           if (mc.tyreCompound && entry.lastCompound !== mc.tyreCompound) {
             entry.lastCompound = mc.tyreCompound;
             entry.proc.updateTyreCompound?.(mc.tyreCompound);
@@ -1140,11 +1140,14 @@ export function RaceTrack3D({
 
         const wheelSpin = dt * (s.drsActive ? 28 : 21);
         placeCarOnCurve(playerContainer, smoothPlayerProgress, 0.85, wheelSpin, playerWheelMeshes);
+        playerHeadlights.setIntensity(hlTarget);
         placeCarOnCurve(rivalMain.group, smoothRivalProgress, -1.0, wheelSpin * 0.96, rivalMain.wheelMeshes);
+        rivalHeadlights.setIntensity(hlTarget);
 
         packCars.forEach((pk) => {
           const pt = (smoothPlayerProgress + pk.offset + elapsed * 0.015 * pk.speedBias) % 1;
           placeCarOnCurve(pk.car.group, pt, pk.laneOffset, wheelSpin * pk.speedBias, pk.car.wheelMeshes);
+          pk.headlights.setIntensity(hlTarget);
         });
       }
 
@@ -1390,7 +1393,16 @@ export function RaceTrack3D({
         splashInst.instanceMatrix.needsUpdate = true;
       }
 
-      renderer.render(scene, camera);
+      skyDome.update({
+        time: elapsed,
+        nightFactor: nf,
+        weather: s.weather,
+        flashbackMode: s.flashbackMode,
+        sunDir: sun.position,
+        cameraPos: camera.position,
+      });
+
+      cinematic.render(elapsed);
 
       // Proyectar etiquetas flotantes de Piloto 1 y Piloto 2 directamente al DOM (0 re-renders)
       if (
@@ -1475,6 +1487,7 @@ export function RaceTrack3D({
       camera.aspect = viewW / viewH;
       camera.updateProjectionMatrix();
       renderer.setSize(viewW, viewH);
+      cinematic.setSize(viewW, viewH);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
@@ -1494,8 +1507,10 @@ export function RaceTrack3D({
       timer.dispose();
       controls.dispose();
       carPool.clear();
+      cinematic.dispose();
+      skyDome.dispose();
       disposeObject3D(scene);
-      if (scene.environment) scene.environment.dispose();
+      envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

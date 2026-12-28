@@ -73,6 +73,64 @@ function createRainNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
 }
 
 /**
+ * Generates procedural combustion & mechanical intake noise shaped uniquely per engine layout
+ * (crisper high-RPM induction on Monoplazas, choppy V8 pulse noise on GT, smooth turbo hiss on Hypercar).
+ */
+function createCombustionNoiseBuffer(
+  ctx: BaseAudioContext,
+  discipline: DisciplineId,
+  tierIndex: number
+): AudioBuffer {
+  const len = Math.floor(ctx.sampleRate * 1.6);
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let prev = 0;
+  let b1 = 0;
+  let b2 = 0;
+  const pulseHz =
+    discipline === 'gt'
+      ? tierIndex === 0
+        ? 44
+        : 52
+      : discipline === 'resistencia'
+        ? 78
+        : tierIndex <= 0
+          ? 64
+          : tierIndex === 1
+            ? 88
+            : 112;
+  const sr = ctx.sampleRate;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const white = Math.random() * 2 - 1;
+    // Pink-ish weighted filter for warm texture
+    b1 = 0.84 * b1 + 0.16 * white;
+    b2 = 0.62 * b2 + 0.38 * (white - prev);
+    prev = white;
+    // Cyclic combustion pulse envelope synchronized to cylinder firing character
+    const phase = (t * pulseHz) % 1;
+    const pulse = discipline === 'gt' ? 0.35 + 0.65 * Math.pow(Math.max(0, Math.sin(phase * Math.PI)), 2.2) : 0.55 + 0.45 * Math.sin(phase * Math.PI * 2);
+    const grit = discipline === 'gt' ? b1 * 1.45 + b2 * 0.25 : b1 * 0.9 + b2 * 0.42;
+    data[i] = Math.max(-0.92, Math.min(0.92, grit * pulse));
+  }
+  return buffer;
+}
+
+function createPopNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const len = Math.floor(ctx.sampleRate * 0.12);
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let lp = 0;
+  for (let i = 0; i < len; i++) {
+    const env = Math.exp((-i / len) * 6.5);
+    const w = Math.random() * 2 - 1;
+    lp = lp * 0.58 + w * 0.42;
+    data[i] = Math.max(-0.95, Math.min(0.95, lp * env * 1.8));
+  }
+  return buffer;
+}
+
+/**
  * Genera una onda armónica específica por tipo de motor para evitar el zumbido estático
  * de una onda diente de sierra pura.
  */
@@ -302,6 +360,11 @@ class RaceAudioEngine {
   private lfoGain: GainNode | null = null;
   private exhaustNoiseSource: AudioBufferSourceNode | null = null;
   private exhaustNoiseGain: GainNode | null = null;
+  private combustionNoiseSource: AudioBufferSourceNode | null = null;
+  private combustionFilter: BiquadFilterNode | null = null;
+  private combustionNoiseGain: GainNode | null = null;
+  private popBuffer: AudioBuffer | null = null;
+  private compNode: DynamicsCompressorNode | null = null;
   private oscWhine: OscillatorNode | null = null;
   private whineGain: GainNode | null = null;
   private aeroSource: AudioBufferSourceNode | null = null;
@@ -448,6 +511,24 @@ class RaceAudioEngine {
     exhaustBp.connect(exhaustNoiseGain);
     exhaustNoiseGain.connect(shaper);
 
+    // Textura procedural de combustión / admisión específica por arquitectura de motor
+    const combustionNoiseSource = ctx.createBufferSource();
+    combustionNoiseSource.buffer = createCombustionNoiseBuffer(ctx, discipline, tierIndex);
+    combustionNoiseSource.loop = true;
+    const combustionFilter = ctx.createBiquadFilter();
+    combustionFilter.type = 'bandpass';
+    combustionFilter.frequency.value =
+      discipline === 'gt' ? 280 : discipline === 'resistencia' ? 540 : 620 + tierIndex * 110;
+    combustionFilter.Q.value = discipline === 'gt' ? 1.15 : 0.9;
+    const combustionNoiseGain = ctx.createGain();
+    combustionNoiseGain.gain.value =
+      discipline === 'gt' ? 0.14 : discipline === 'resistencia' ? 0.11 : 0.085 + tierIndex * 0.015;
+    combustionNoiseSource.connect(combustionFilter);
+    combustionFilter.connect(combustionNoiseGain);
+    combustionNoiseGain.connect(shaper);
+
+    const popBuffer = createPopNoiseBuffer(ctx);
+
     // Silbido suave opcional (apagado en F3 / GT, sutil en F1/F2/Resistencia cuando aplica)
     const oscWhine = ctx.createOscillator();
     oscWhine.type = 'sine';
@@ -501,11 +582,13 @@ class RaceAudioEngine {
     oscSub.start(now);
     lfoOsc.start(now);
     exhaustNoiseSource.start(now);
+    combustionNoiseSource.start(now);
     oscWhine.start(now);
     aeroSource.start(now);
     rainSource.start(now);
 
     this.masterGain = master;
+    this.compNode = comp;
     this.filter = filter;
     this.oscMain = oscMain;
     this.oscSub = oscSub;
@@ -513,6 +596,10 @@ class RaceAudioEngine {
     this.lfoGain = lfoGain;
     this.exhaustNoiseSource = exhaustNoiseSource;
     this.exhaustNoiseGain = exhaustNoiseGain;
+    this.combustionNoiseSource = combustionNoiseSource;
+    this.combustionFilter = combustionFilter;
+    this.combustionNoiseGain = combustionNoiseGain;
+    this.popBuffer = popBuffer;
     this.oscWhine = oscWhine;
     this.whineGain = whineGain;
     this.aeroSource = aeroSource;
@@ -547,12 +634,43 @@ class RaceAudioEngine {
     osc.stop(when + 0.05);
   }
 
+  private triggerShiftPop(ctx: AudioContext, isUpshift: boolean) {
+    if (!this.popBuffer || !this.compNode) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.popBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value =
+      this.currentDiscipline === 'gt'
+        ? isUpshift
+          ? 240
+          : 185
+        : this.currentDiscipline === 'resistencia'
+          ? isUpshift
+            ? 520
+            : 340
+          : isUpshift
+            ? 740
+            : 460;
+    bp.Q.value = this.currentDiscipline === 'monoplazas' ? 1.8 : 1.1;
+    const g = ctx.createGain();
+    const peak = this.currentDiscipline === 'gt' ? 0.16 : 0.11;
+    g.gain.setValueAtTime(peak, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.095);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.compNode);
+    src.start(ctx.currentTime);
+    src.stop(ctx.currentTime + 0.11);
+  }
+
   private teardownGraph() {
     const nodes: (OscillatorNode | AudioBufferSourceNode | null)[] = [
       this.oscMain,
       this.oscSub,
       this.lfoOsc,
       this.exhaustNoiseSource,
+      this.combustionNoiseSource,
       this.oscWhine,
       this.aeroSource,
       this.rainSource,
@@ -579,6 +697,11 @@ class RaceAudioEngine {
     this.lfoGain = null;
     this.exhaustNoiseSource = null;
     this.exhaustNoiseGain = null;
+    this.combustionNoiseSource = null;
+    this.combustionFilter = null;
+    this.combustionNoiseGain = null;
+    this.popBuffer = null;
+    this.compNode = null;
     this.oscWhine = null;
     this.whineGain = null;
     this.aeroSource = null;
@@ -647,9 +770,11 @@ class RaceAudioEngine {
         this.currentGear += 1;
         this.gearRpm = 0.63;
         this.shiftDipUntil = now + 0.055;
+        this.triggerShiftPop(ctx, true);
       } else if (this.gearRpm <= 0.44 && this.currentGear > 2 && this.smoothThrottle < 0.62) {
         this.currentGear -= 1;
         this.gearRpm = 0.77;
+        this.triggerShiftPop(ctx, false);
       }
     }
 
@@ -686,6 +811,28 @@ class RaceAudioEngine {
     if (this.exhaustNoiseGain) {
       this.exhaustNoiseGain.gain.setTargetAtTime(
         prof.exhaustNoiseGain * (0.65 + this.smoothThrottle * 0.55),
+        now,
+        0.07
+      );
+    }
+    if (this.combustionNoiseSource && this.combustionFilter && this.combustionNoiseGain) {
+      // Shift procedural noise playback rate & bandpass slightly with RPM for authentic intake/combustion grit
+      this.combustionNoiseSource.playbackRate.setTargetAtTime(0.75 + rpmNorm * 0.65, now, 0.06);
+      const cBase =
+        params.discipline === 'gt'
+          ? 240 + rpmNorm * 420
+          : params.discipline === 'resistencia'
+            ? 420 + rpmNorm * 680
+            : 480 + rpmNorm * 880;
+      this.combustionFilter.frequency.setTargetAtTime(cBase, now, 0.06);
+      const baseC =
+        params.discipline === 'gt'
+          ? 0.14
+          : params.discipline === 'resistencia'
+            ? 0.11
+            : 0.085 + tierIdx * 0.014;
+      this.combustionNoiseGain.gain.setTargetAtTime(
+        baseC * (0.55 + this.smoothThrottle * 0.65) * (params.boostActive ? 1.18 : 1.0),
         now,
         0.07
       );

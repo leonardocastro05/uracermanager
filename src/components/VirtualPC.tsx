@@ -117,7 +117,7 @@ export function VirtualPC() {
   // PANTALLA DE BLOQUEO DE LA TABLET (Estilo luminoso y translúcido del Modo Online)
   if (!story.tabletUnlocked) {
     return (
-      <div className="h-screen w-full overflow-hidden flex flex-col relative bg-sky-100 text-slate-900">
+      <div className="h-[100dvh] w-full overflow-hidden flex flex-col relative bg-sky-100 text-slate-900">
         <div className="fixed inset-0 z-0 pointer-events-none">
           <ImageWithFallback
             src={ASSETS.onlineCardBg}
@@ -132,8 +132,8 @@ export function VirtualPC() {
           <MainHeader />
         </div>
 
-        <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-0 sm:p-5 font-store">
-          <div className="w-full max-w-[1040px] h-full sm:max-h-[680px] rounded-none sm:rounded-[26px] border-0 sm:border-[6px] border-white/80 bg-white/30 backdrop-blur-md shadow-[0_28px_80px_rgba(14,116,144,0.22)] overflow-hidden relative flex flex-col justify-between">
+        <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-0 sm:p-5 short:p-0 font-store">
+          <div className="w-full max-w-[1040px] h-full sm:max-h-[680px] rounded-none sm:rounded-[26px] short:rounded-none border-0 sm:border-[6px] short:border-0 border-white/80 bg-white/30 backdrop-blur-md shadow-[0_28px_80px_rgba(14,116,144,0.22)] overflow-hidden relative flex flex-col justify-between">
             {/* Fondo luminoso de pantalla de la tablet */}
             <img
               src={ASSETS.onlineCardBg}
@@ -143,9 +143,9 @@ export function VirtualPC() {
             <div className="absolute inset-0 bg-gradient-to-b from-sky-950/35 via-sky-900/15 to-amber-950/40" />
 
             {/* Barra superior de tablet */}
-            <div className="relative z-10 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 text-[11px] sm:text-xs font-bold text-white drop-shadow">
+            <div className="relative z-10 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 short:py-1.5 text-[11px] sm:text-xs font-bold text-white drop-shadow">
               <span>APEX PAD OS</span>
-              <div className="w-3 h-3 rounded-full bg-white/40 border border-white/70 hidden sm:block" />
+              <div className="w-3 h-3 rounded-full bg-white/40 border border-white/70 hidden sm:block short:hidden" />
               <div className="flex items-center gap-3 tabular-nums">
                 <span>5G PADDOCK</span>
                 <span>94%</span>
@@ -153,17 +153,17 @@ export function VirtualPC() {
             </div>
 
             {/* Reloj central + notificación urgente */}
-            <div className="relative z-10 text-center px-4 sm:px-6 space-y-5 my-auto">
+            <div className="relative z-10 text-center px-4 sm:px-6 space-y-5 short:space-y-2 my-auto">
               <div>
-                <p className="text-xs font-extrabold tracking-[3px] text-amber-200 drop-shadow">
+                <p className="text-xs short:text-[10px] font-extrabold tracking-[3px] text-amber-200 drop-shadow">
                   MIÉRCOLES · TEMPORADA 2026
                 </p>
-                <h1 className="text-6xl sm:text-8xl font-extrabold text-white tracking-tight mt-1 drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)] tabular-nums">
+                <h1 className="text-6xl sm:text-8xl short:text-4xl font-extrabold text-white tracking-tight mt-1 short:mt-0.5 drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)] tabular-nums">
                   09:42
                 </h1>
               </div>
 
-              <div className="max-w-md mx-auto bg-white/88 backdrop-blur-md border border-white/95 p-4 text-left space-y-1 shadow-[0_18px_40px_rgba(15,23,42,0.22)]">
+              <div className="max-w-md mx-auto bg-white/88 backdrop-blur-md border border-white/95 p-4 short:p-2.5 text-left space-y-1 short:space-y-0.5 shadow-[0_18px_40px_rgba(15,23,42,0.22)]">
                 <div className="flex items-center justify-between text-[11px] font-extrabold text-amber-700">
                   <span className="flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-base">mail</span>
@@ -171,17 +171,17 @@ export function VirtualPC() {
                   </span>
                   <span className="text-slate-500">Ahora</span>
                 </div>
-                <p className="font-extrabold text-sm text-slate-900">
+                <p className="font-extrabold text-sm short:text-xs text-slate-900">
                   Junta Liquidadora · {story.teamName}
                 </p>
-                <p className="text-xs text-slate-700">
+                <p className="text-xs short:text-[11px] text-slate-700">
                   Tienes una oferta urgente para quedarte con la escudería en bancarrota...
                 </p>
               </div>
             </div>
 
             {/* Slider interactivo Arrastrar para desbloquear */}
-            <div className="relative z-10 px-6 pb-10 pt-4">
+            <div className="relative z-10 px-6 pb-10 pt-4 short:pb-3 short:pt-2">
               <div
                 ref={trackRef}
                 onPointerMove={(e) => {
@@ -198,9 +198,9 @@ export function VirtualPC() {
                     if (dragPct < 84) setDragPct(0);
                   }
                 }}
-                className="max-w-md mx-auto h-14 rounded-full bg-white/75 backdrop-blur-md border border-white/95 relative flex items-center justify-center select-none touch-none px-1.5 shadow-[0_10px_30px_rgba(15,23,42,0.2)]"
+                className="max-w-md mx-auto h-14 short:h-11 rounded-full bg-white/75 backdrop-blur-md border border-white/95 relative flex items-center justify-center select-none touch-none px-1.5 shadow-[0_10px_30px_rgba(15,23,42,0.2)]"
               >
-                <span className="text-xs font-extrabold tracking-[2px] text-slate-800 pointer-events-none">
+                <span className="text-xs short:text-[10px] font-extrabold tracking-[2px] text-slate-800 pointer-events-none">
                   ARRASTRA PARA DESBLOQUEAR →
                 </span>
                 <div
@@ -220,7 +220,7 @@ export function VirtualPC() {
                   style={{
                     left: `calc(${dragPct}% * 0.84 + 6px)`,
                   }}
-                  className="absolute w-11 h-11 rounded-full bg-gradient-to-br from-sky-500 to-amber-400 text-white flex items-center justify-center shadow-[0_6px_18px_rgba(2,132,199,0.45)] cursor-grab active:cursor-grabbing"
+                  className="absolute w-11 h-11 short:w-9 short:h-9 rounded-full bg-gradient-to-br from-sky-500 to-amber-400 text-white flex items-center justify-center shadow-[0_6px_18px_rgba(2,132,199,0.45)] cursor-grab active:cursor-grabbing"
                 >
                   <span className="material-symbols-outlined text-xl">chevron_right</span>
                 </div>
@@ -235,7 +235,7 @@ export function VirtualPC() {
   const isFullscreenTrack = storyTab === 'calendar' && trackFullscreen;
 
   return (
-    <div className="h-screen w-full overflow-hidden flex flex-col relative bg-sky-100 text-slate-900">
+    <div className="h-[100dvh] w-full overflow-hidden flex flex-col relative bg-sky-100 text-slate-900">
       {/* Fondo luminoso idéntico al Modo Online */}
       {!isFullscreenTrack && (
         <div className="fixed inset-0 z-0 pointer-events-none">
@@ -260,25 +260,25 @@ export function VirtualPC() {
         className={
           isFullscreenTrack
             ? 'fixed inset-0 z-40 flex flex-col bg-[#06080f]'
-            : 'relative z-10 flex-1 min-h-0 w-full max-w-[1480px] mx-auto px-0 sm:px-4 py-0 sm:py-2.5 flex flex-col font-store'
+            : 'relative z-10 flex-1 min-h-0 w-full max-w-[1480px] mx-auto px-0 sm:px-4 short:px-0 py-0 sm:py-2.5 short:py-0 flex flex-col font-store'
         }
       >
         <div
           className={
             isFullscreenTrack
               ? 'flex-1 min-h-0 bg-[#06080f] overflow-hidden flex flex-col relative'
-              : 'flex-1 min-h-0 rounded-none sm:rounded-[20px] border-0 sm:border border-white/85 bg-white/30 backdrop-blur-sm shadow-[0_20px_60px_rgba(14,116,144,0.18)] overflow-hidden flex flex-col relative'
+              : 'flex-1 min-h-0 rounded-none sm:rounded-[20px] short:rounded-none border-0 sm:border short:border-0 border-white/85 bg-white/30 backdrop-blur-sm shadow-[0_20px_60px_rgba(14,116,144,0.18)] overflow-hidden flex flex-col relative'
           }
         >
           {/* Barra superior de estado del OS (translúcida estilo Online) */}
           {!isFullscreenTrack && (
-            <div className="shrink-0 bg-white/85 backdrop-blur-md border-b border-white/95 shadow-sm px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2.5 sm:gap-4 min-w-0">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-extrabold text-sky-700 block truncate">
+            <div className="shrink-0 bg-white/85 backdrop-blur-md border-b border-white/95 shadow-sm px-3 sm:px-5 short:px-2.5 py-2 short:py-1 flex flex-wrap short:flex-nowrap items-center justify-between gap-2 short:gap-1.5 overflow-x-auto">
+              <div className="flex flex-wrap short:flex-nowrap items-center gap-2.5 sm:gap-4 short:gap-2 min-w-0">
+                <div className="min-w-0 shrink-0">
+                  <span className="text-[10px] short:text-[8.5px] font-extrabold text-sky-700 block truncate leading-tight">
                     {leagueName}
                   </span>
-                  <span className="text-sm sm:text-base font-extrabold text-slate-900 truncate block leading-tight">
+                  <span className="text-sm sm:text-base short:text-xs font-extrabold text-slate-900 truncate block leading-tight">
                     {story.teamName}
                   </span>
                 </div>
@@ -293,12 +293,12 @@ export function VirtualPC() {
                       showFama={story.difficulty === 'estresante'}
                     />
 
-                    <div className="px-2.5 py-1 bg-white/90 border border-emerald-200 shadow-sm">
-                      <span className="text-[9px] font-bold text-emerald-700 block leading-tight uppercase">
+                    <div className="px-2.5 py-1 short:px-2 short:py-0.5 bg-white/90 border border-emerald-200 shadow-sm shrink-0">
+                      <span className="text-[9px] short:text-[8px] font-bold text-emerald-700 block leading-tight uppercase">
                         Saldo
                       </span>
                       <span
-                        className={`text-xs sm:text-sm font-extrabold tabular-nums leading-tight ${
+                        className={`text-xs sm:text-sm short:text-[11px] font-extrabold tabular-nums leading-tight ${
                           story.budgetM < 2 ? 'text-rose-600' : 'text-slate-900'
                         }`}
                       >
@@ -309,12 +309,12 @@ export function VirtualPC() {
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 ml-auto">
+              <div className="flex items-center gap-1.5 short:gap-1 ml-auto shrink-0">
                 {story.bankruptcyOfferAccepted && (
                   <button
                     type="button"
                     onClick={() => setStoryTab(storyTab === 'garage' ? 'home' : 'garage')}
-                    className={`px-3 py-1.5 min-h-[36px] text-xs font-extrabold cursor-pointer whitespace-nowrap transition-colors ${
+                    className={`px-3 py-1.5 short:px-2 short:py-1 min-h-[36px] short:min-h-[28px] text-xs short:text-[11px] font-extrabold cursor-pointer whitespace-nowrap transition-colors ${
                       storyTab === 'garage'
                         ? 'bg-sky-600 text-white shadow-sm'
                         : 'bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800'
@@ -326,14 +326,14 @@ export function VirtualPC() {
                 <button
                   type="button"
                   onClick={saveAndExitStory}
-                  className="px-3 py-1.5 min-h-[36px] bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+                  className="px-3 py-1.5 short:px-2 short:py-1 min-h-[36px] short:min-h-[28px] bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs short:text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
                 >
                   Salir
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="px-3 py-1.5 min-h-[36px] bg-white/85 hover:bg-rose-50 border border-rose-300 text-rose-700 text-xs font-extrabold cursor-pointer whitespace-nowrap transition-colors"
+                  className="px-3 py-1.5 short:px-2 short:py-1 min-h-[36px] short:min-h-[28px] bg-white/85 hover:bg-rose-50 border border-rose-300 text-rose-700 text-xs short:text-[11px] font-extrabold cursor-pointer whitespace-nowrap transition-colors"
                 >
                   Reiniciar
                 </button>
@@ -389,8 +389,8 @@ export function VirtualPC() {
                   isFullscreenTrack || storyTab === 'garage'
                     ? 'w-full h-full min-h-full'
                     : storyTab === 'hq'
-                      ? 'max-w-[1440px] mx-auto px-2.5 sm:px-5 py-2 sm:py-3 h-full min-h-0 flex flex-col'
-                      : 'max-w-[1400px] mx-auto px-2.5 sm:px-6 py-3 sm:py-4'
+                      ? 'max-w-[1440px] mx-auto px-2.5 sm:px-5 short:px-2 py-2 sm:py-3 short:py-1 h-full min-h-0 flex flex-col'
+                      : 'max-w-[1400px] mx-auto px-2.5 sm:px-6 py-3 sm:py-4 short:py-2'
                 }
               >
                 {storyTab === 'hq' && <HQ3DView onBackToCampus={travelToCampus} />}
@@ -418,12 +418,12 @@ export function VirtualPC() {
 
           {/* Dock inferior: Campus + Edificios + Email y Calendario EXCLUSIVOS del footer */}
           {!isFullscreenTrack && (
-            <nav className="shrink-0 bg-white/90 border-t border-white shadow-[0_-6px_24px_rgba(14,116,144,0.1)] px-2 sm:px-4 py-1.5 flex items-center justify-between gap-2 overflow-x-auto">
+            <nav className="shrink-0 bg-white/90 border-t border-white shadow-[0_-6px_24px_rgba(14,116,144,0.1)] px-2 sm:px-4 py-1.5 short:py-1 flex items-center justify-between gap-2 short:gap-1 overflow-x-auto">
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => (storyTab === 'hq' ? travelToCampus() : setStoryTab('home'))}
-                  className={`px-3 sm:px-3.5 py-2 min-h-[42px] rounded-xl text-xs font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap transition-all ${
+                  className={`px-3 sm:px-3.5 short:px-2.5 py-2 short:py-1 min-h-[42px] short:min-h-[32px] rounded-xl short:rounded-lg text-xs short:text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap transition-all ${
                     storyTab === 'home'
                       ? 'bg-sky-600 text-white shadow-sm'
                       : 'bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900'
@@ -433,7 +433,7 @@ export function VirtualPC() {
                   <span className="hidden sm:inline">Campus</span>
                 </button>
 
-                <span className="h-6 w-px bg-slate-200 mx-1 hidden md:block" />
+                <span className="h-6 short:h-4 w-px bg-slate-200 mx-1 hidden md:block" />
 
                 {CAMPUS_FOOTER_BUILDINGS.map((item) => {
                   const enabled = story.bankruptcyOfferAccepted;
@@ -451,7 +451,7 @@ export function VirtualPC() {
                         if (item.id === 'hq') travelToHQ();
                         else setStoryTab(item.targetTab);
                       }}
-                      className={`px-2.5 sm:px-3 py-2 min-h-[42px] rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all ${
+                      className={`px-2.5 sm:px-3 short:px-2 py-2 short:py-1 min-h-[42px] short:min-h-[32px] rounded-xl short:rounded-lg text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all ${
                         !enabled
                           ? 'opacity-35 text-slate-400 cursor-not-allowed'
                           : active
@@ -470,7 +470,7 @@ export function VirtualPC() {
               </div>
 
               {/* Sección exclusiva del footer: Email y Calendario */}
-              <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-slate-200">
+              <div className="flex items-center gap-1.5 short:gap-1 shrink-0 pl-2 border-l border-slate-200">
                 {FOOTER_ONLY_APPS.map((app) => {
                   const isCal = app.id === 'calendar';
                   const enabled = story.bankruptcyOfferAccepted || app.id === 'inbox';
@@ -482,7 +482,7 @@ export function VirtualPC() {
                       type="button"
                       disabled={!enabled}
                       onClick={() => enabled && setStoryTab(app.targetTab)}
-                      className={`px-3 py-2 min-h-[42px] rounded-xl text-xs font-extrabold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all ${
+                      className={`px-3 short:px-2.5 py-2 short:py-1 min-h-[42px] short:min-h-[32px] rounded-xl short:rounded-lg text-xs short:text-[11px] font-extrabold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all ${
                         !enabled
                           ? 'opacity-35 text-slate-400 cursor-not-allowed'
                           : active
@@ -504,7 +504,7 @@ export function VirtualPC() {
                       </span>
                       <span className="hidden sm:inline">{app.label}</span>
                       {app.id === 'inbox' && unreadCount > 0 && (
-                        <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                        <span className="w-5 h-5 short:w-4 short:h-4 rounded-full bg-rose-600 text-white text-[10px] short:text-[9px] font-extrabold flex items-center justify-center tabular-nums">
                           {unreadCount}
                         </span>
                       )}

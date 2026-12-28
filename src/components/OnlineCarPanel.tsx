@@ -8,6 +8,10 @@ import { useTranslation } from '../i18n/translations';
 import { ONLINE_CAR_STAT_META } from '../data/onlineData';
 import { afterDraw, detectSoftwareGl, disposeObject3D } from '../three/f1Builder';
 import { buildOnlineGarage3D, OnlineGarage3DBuild } from '../three/onlineGarage3DBuilder';
+import {
+  createCinematicComposer,
+  STUDIO_GRADE_PRESETS,
+} from '../three/volumetricSkyAndEffects';
 import { CarLivery, DisciplineId, OnlineCarPartId, OnlineCarStatId } from '../types';
 import { CarDesignControls } from './CarDesignControls';
 
@@ -125,7 +129,7 @@ export function OnlineCarPanel() {
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 0.96;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -133,13 +137,13 @@ export function OnlineCarPanel() {
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xdfe8f2);
-    scene.fog = new THREE.FogExp2(0xdfe8f2, 0.022);
+    scene.background = new THREE.Color(0xc2cedd);
+    scene.fog = new THREE.Fog(0xc2cedd, 19, 46);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
-    scene.environmentIntensity = 0.92;
+    scene.environmentIntensity = 0.64;
     roomEnv.dispose();
     pmrem.dispose();
 
@@ -158,15 +162,16 @@ export function OnlineCarPanel() {
       0
     );
 
-    // Iluminación de estudio de 3 puntos + softboxes cenitales
-    const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x94a3b8, 0.88);
+    // Iluminación de estudio de 3 puntos + softboxes cenitales equilibrados
+    const hemi = new THREE.HemisphereLight(0xeef6ff, 0x64748b, 0.56);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff7e6, 1.85);
+    const keyLight = new THREE.DirectionalLight(0xfff5e4, 1.4);
     keyLight.position.set(6, 9, 6);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.radius = 4.5;
       keyLight.shadow.camera.left = -4.5;
       keyLight.shadow.camera.right = 4.5;
       keyLight.shadow.camera.top = 4.5;
@@ -176,13 +181,13 @@ export function OnlineCarPanel() {
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.72);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.68);
     rimLight.position.set(-6, 4.5, -5);
     scene.add(rimLight);
 
     if (!isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      const softbox = new THREE.RectAreaLight(0xffffff, 3.2, 8, 2.2);
+      const softbox = new THREE.RectAreaLight(0xffffff, 1.25, 8, 2.2);
       softbox.position.set(0, 4.75, 0);
       softbox.lookAt(0, 0, 0);
       scene.add(softbox);
@@ -196,6 +201,16 @@ export function OnlineCarPanel() {
       showHelmetStand: true,
     });
     scene.add(garage.root);
+
+    const cinematic = createCinematicComposer(
+      renderer,
+      scene,
+      camera,
+      width,
+      height,
+      isSoftwareGl,
+      STUDIO_GRADE_PRESETS.garage
+    );
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -254,7 +269,7 @@ export function OnlineCarPanel() {
 
       garage.update(dt, elapsed, !isSoftwareGl && autoRotateRef.current);
       controls.update();
-      renderer.render(scene, camera);
+      cinematic.render(elapsed);
 
       const next = () => {
         if (!disposed) rafId = requestAnimationFrame(tick);
@@ -281,6 +296,7 @@ export function OnlineCarPanel() {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      cinematic.setSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
@@ -293,6 +309,7 @@ export function OnlineCarPanel() {
       ro.disconnect();
       timer.dispose();
       controls.dispose();
+      cinematic.dispose();
       disposeObject3D(scene);
       if (scene.environment) scene.environment.dispose();
       renderer.dispose();
@@ -324,7 +341,7 @@ export function OnlineCarPanel() {
   }, [hudHidden, cameraPreset]);
 
   return (
-    <div className="relative w-full h-[calc(100vh-142px)] min-h-[620px] overflow-hidden bg-slate-200 font-store text-slate-900">
+    <div className="relative w-full h-[calc(100dvh-142px)] short:h-[calc(100dvh-96px)] min-h-[280px] overflow-hidden bg-slate-200 font-store text-slate-900">
       {/* Canvas 3D Pantalla Completa */}
       <div ref={mountRef} className="w-full h-full" />
 
@@ -338,7 +355,7 @@ export function OnlineCarPanel() {
 
       {/* PANEL LATERAL IZQUIERDO: Puntos de Inteligencia + 8 Estadísticas / Reparación / Proveedores */}
       {!hudHidden && (
-        <aside className="absolute top-3 left-3 sm:top-4 sm:left-5 bottom-20 w-[calc(100%-24px)] sm:w-[375px] z-10 bg-white/92 border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+        <aside className="absolute top-3 left-3 sm:top-4 sm:left-5 short:top-2 short:left-2 bottom-20 short:bottom-2 w-[calc(100%-24px)] sm:w-[340px] lg:w-[375px] short:w-[270px] z-10 bg-white/92 border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
           {/* Resumen Puntos de Inteligencia + Valoración */}
           <div className="p-4 border-b border-slate-200 bg-sky-50/75 flex items-center justify-between gap-3 shrink-0">
             <div>

@@ -3,6 +3,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CarLivery, HelmetSkinId, TyreCompoundId } from '../types';
 import { buildProceduralHelmet } from './helmetBuilder';
+import { createCarContactAOShadow, getCarPaintFlakeMaps } from './proceduralTextures';
 
 let cachedSoftwareGl: boolean | null = null;
 
@@ -112,12 +113,15 @@ export function disposeObject3D(root: THREE.Object3D) {
 
 function disposeMaterialTextures(mat: THREE.Material) {
   const std = mat as THREE.MeshStandardMaterial;
-  std.map?.dispose();
-  std.normalMap?.dispose();
-  std.roughnessMap?.dispose();
-  std.metalnessMap?.dispose();
-  std.aoMap?.dispose();
-  std.emissiveMap?.dispose();
+  const kill = (t: THREE.Texture | null | undefined) => {
+    if (t && !t.userData?.shared) t.dispose();
+  };
+  kill(std.map);
+  kill(std.normalMap);
+  kill(std.roughnessMap);
+  kill(std.metalnessMap);
+  kill(std.aoMap);
+  kill(std.emissiveMap);
   mat.dispose();
 }
 
@@ -188,18 +192,40 @@ function paintNoseDecalCanvas(
 
 function finishParams(finish: CarLivery['finish']) {
   if (finish === 'brillo') {
-    return { roughness: 0.14, metalness: 0.38, clearcoat: 1.0, clearcoatRoughness: 0.05 };
+    return {
+      roughness: 0.11,
+      metalness: 0.48,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.032,
+      envMapIntensity: 1.38,
+      reflectivity: 1.0,
+    };
   }
   if (finish === 'carbono') {
-    return { roughness: 0.38, metalness: 0.58, clearcoat: 0.42, clearcoatRoughness: 0.22 };
+    return {
+      roughness: 0.34,
+      metalness: 0.62,
+      clearcoat: 0.56,
+      clearcoatRoughness: 0.18,
+      envMapIntensity: 1.15,
+      reflectivity: 0.85,
+    };
   }
-  return { roughness: 0.68, metalness: 0.16, clearcoat: 0.08, clearcoatRoughness: 0.55 };
+  return {
+    roughness: 0.62,
+    metalness: 0.18,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.48,
+    envMapIntensity: 0.85,
+    reflectivity: 0.5,
+  };
 }
 
 export function buildProceduralF1Car(livery: CarLivery): ProceduralF1Handle {
   const group = new THREE.Group();
   const fp = finishParams(livery.finish);
   const carbonTex = createF1CarbonWeaveTexture();
+  const flakeMaps = getCarPaintFlakeMaps();
 
   const decalCanvas = document.createElement('canvas');
   decalCanvas.width = 128;
@@ -210,25 +236,35 @@ export function buildProceduralF1Car(livery: CarLivery): ProceduralF1Handle {
 
   const primaryMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.primaryColor),
+    normalMap: flakeMaps.normalMap,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    roughnessMap: flakeMaps.roughnessMap,
     ...fp,
   });
   const secondaryMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.secondaryColor),
-    roughness: Math.min(0.85, fp.roughness + 0.12),
-    metalness: 0.3,
-    clearcoat: fp.clearcoat * 0.65,
+    normalMap: flakeMaps.normalMap,
+    normalScale: new THREE.Vector2(0.12, 0.12),
+    roughness: Math.min(0.82, fp.roughness + 0.1),
+    metalness: 0.36,
+    clearcoat: fp.clearcoat * 0.82,
+    clearcoatRoughness: Math.min(0.45, fp.clearcoatRoughness + 0.03),
+    envMapIntensity: fp.envMapIntensity * 0.92,
   });
   const accentMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.accentColor),
-    roughness: 0.22,
-    metalness: 0.46,
-    clearcoat: 0.9,
+    roughness: 0.16,
+    metalness: 0.54,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.32,
   });
   const carbonMat = new THREE.MeshStandardMaterial({
     map: carbonTex,
     color: 0xffffff,
-    roughness: 0.56,
-    metalness: 0.28,
+    roughness: 0.52,
+    metalness: 0.3,
+    envMapIntensity: 0.92,
   });
   const darkTubMat = new THREE.MeshStandardMaterial({
     color: 0x0b0d14,
@@ -715,6 +751,9 @@ export function buildProceduralF1Car(livery: CarLivery): ProceduralF1Handle {
     tyreStripeMat.color.setHex(hex);
     tyreStripeMat.emissive.setHex(hex);
   };
+
+  const contactAO = createCarContactAOShadow(2.5, 5.55);
+  group.add(contactAO);
 
   return { group, wheelMeshes, updateLivery, updateTyreCompound };
 }

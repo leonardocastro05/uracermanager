@@ -9,6 +9,10 @@ import {
   StoryHubCampusBuild,
   StoryHubTargetId,
 } from '../three/storyHub3DBuilder';
+import {
+  createCinematicComposer,
+  STUDIO_GRADE_PRESETS,
+} from '../three/volumetricSkyAndEffects';
 
 interface StoryHub3DViewProps {
   unlocked: boolean;
@@ -133,8 +137,9 @@ export function StoryHub3DView({
     scene.environment = envTarget.texture;
     scene.environmentIntensity = 0.78;
 
+    const isShortViewport = height < 360;
     const camera = new THREE.PerspectiveCamera(44, width / height, 0.5, 360);
-    camera.position.set(4, 24, 46);
+    camera.position.set(4, isShortViewport ? 30 : 24, isShortViewport ? 60 : 46);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSw;
@@ -144,7 +149,7 @@ export function StoryHub3DView({
     controls.minPolarAngle = Math.PI * 0.16;
     controls.maxPolarAngle = Math.PI * 0.44;
     controls.minDistance = 20;
-    controls.maxDistance = 78;
+    controls.maxDistance = 88;
     controls.target.set(3.5, 2.2, 0.5);
     controls.update();
 
@@ -157,6 +162,7 @@ export function StoryHub3DView({
     keyLight.castShadow = !isSw;
     if (!isSw) {
       keyLight.shadow.mapSize.set(2048, 2048);
+      keyLight.shadow.radius = 4.5;
       keyLight.shadow.camera.left = -45;
       keyLight.shadow.camera.right = 45;
       keyLight.shadow.camera.top = 38;
@@ -180,6 +186,16 @@ export function StoryHub3DView({
       maxAniso
     );
     scene.add(campus.root);
+
+    const cinematic = createCinematicComposer(
+      renderer,
+      scene,
+      camera,
+      width,
+      height,
+      isSw,
+      STUDIO_GRADE_PRESETS.hqDay
+    );
 
     if (!isSw) {
       renderer.compile(scene, camera);
@@ -238,6 +254,7 @@ export function StoryHub3DView({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      cinematic.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
     const ro = new ResizeObserver(onResize);
@@ -255,8 +272,12 @@ export function StoryHub3DView({
           el.style.pointerEvents = 'none';
           return;
         }
-        const sx = (_projVec.x * 0.5 + 0.5) * w;
-        const sy = (-_projVec.y * 0.5 + 0.5) * h;
+        const rawX = (_projVec.x * 0.5 + 0.5) * w;
+        const rawY = (-_projVec.y * 0.5 + 0.5) * h;
+        const padX = h < 340 ? 58 : 74;
+        const padTop = h < 340 ? 46 : 64;
+        const sx = Math.max(padX, Math.min(w - padX, rawX));
+        const sy = Math.max(padTop, Math.min(h - 6, rawY));
         el.style.opacity = '1';
         el.style.pointerEvents = 'auto';
         el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
@@ -275,7 +296,7 @@ export function StoryHub3DView({
       const elapsed = clock.elapsedTime;
       controls.update();
       campus.update(dt, elapsed, hoveredRef.current);
-      renderer.render(scene, camera);
+      cinematic.render(elapsed);
       updateProjectedLabels();
 
       if (isSw) {
@@ -297,6 +318,7 @@ export function StoryHub3DView({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.dispose();
+      cinematic.dispose();
       disposeObject3D(campus.root);
       envTarget.dispose();
       pmrem.dispose();
@@ -311,26 +333,26 @@ export function StoryHub3DView({
   if (!story) return null;
 
   return (
-    <div className="relative w-full h-full min-h-[460px] overflow-hidden select-none bg-[#cde4f7]">
+    <div className="relative w-full h-full min-h-0 overflow-hidden select-none bg-[#cde4f7]">
       {/* Dedicated WebGL mount container */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
       {/* Minimal Top-Left Campus Badge (opaque/rgba, NO backdrop-blur over WebGL) */}
       <div
-        className="absolute top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none px-4 py-2.5 rounded-2xl border border-white/90 shadow-lg"
+        className="absolute top-3 left-3 sm:top-4 sm:left-4 short:top-2 short:left-2 z-10 pointer-events-none px-4 py-2.5 short:px-2.5 short:py-1 rounded-2xl short:rounded-xl border border-white/90 shadow-lg"
         style={{ backgroundColor: 'rgba(255, 255, 255, 0.9)' }}
       >
-        <span className="text-[10px] font-extrabold uppercase tracking-widest text-sky-700 block">
+        <span className="text-[10px] short:text-[8.5px] font-extrabold uppercase tracking-widest text-sky-700 block leading-tight">
           Campus · Nivel cuenta {account.level} · Temp. completas {story.seasonsCompleted}
         </span>
-        <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 leading-tight">
+        <h1 className="text-lg sm:text-xl short:text-sm font-extrabold text-slate-900 leading-tight">
           {unlocked ? story.teamName : 'Recepción de la Escudería'}
         </h1>
       </div>
 
       {/* Top-Right Compact Interaction Hint */}
       <div
-        className="hidden sm:flex absolute top-4 right-4 z-10 pointer-events-none items-center gap-2 px-3 py-1.5 rounded-xl border border-white/80 text-[11px] font-bold text-slate-700 shadow-md"
+        className="hidden sm:flex short:hidden absolute top-4 right-4 z-10 pointer-events-none items-center gap-2 px-3 py-1.5 rounded-xl border border-white/80 text-[11px] font-bold text-slate-700 shadow-md"
         style={{ backgroundColor: 'rgba(255, 255, 255, 0.86)' }}
       >
         <span className="material-symbols-outlined text-base text-sky-600">3d_rotation</span>
@@ -373,7 +395,7 @@ export function StoryHub3DView({
                 opacity: 0,
                 transition: 'opacity 180ms ease, box-shadow 150ms ease, border-color 150ms ease',
               }}
-              className={`absolute flex items-center gap-2 px-2.5 py-1.5 rounded-xl border-2 shadow-lg whitespace-nowrap ${
+              className={`absolute flex items-center gap-2 short:gap-1 px-2.5 py-1.5 short:px-1.5 short:py-0.5 rounded-xl short:rounded-lg border-2 short:border shadow-lg whitespace-nowrap ${
                 lbl.borderClass
               } ${
                 unlocked
@@ -382,24 +404,24 @@ export function StoryHub3DView({
               } ${isHov ? 'scale-105' : ''}`}
             >
               <span
-                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                className={`w-7 h-7 short:w-5 short:h-5 rounded-lg short:rounded flex items-center justify-center shrink-0 ${
                   !unlocked ? 'bg-slate-300 text-slate-600' : lbl.badgeClass
                 }`}
               >
-                <span className="material-symbols-outlined text-base">
+                <span className="material-symbols-outlined text-base short:text-[13px]">
                   {!unlocked ? 'lock' : lbl.icon}
                 </span>
               </span>
               <span className="text-left leading-tight">
                 <span
-                  className={`block text-[11px] sm:text-xs font-extrabold ${
+                  className={`block text-[11px] sm:text-xs short:text-[10px] font-extrabold ${
                     isEast && !isHov ? 'text-white' : 'text-slate-900'
                   }`}
                 >
                   {lbl.title}
                 </span>
                 <span
-                  className={`block text-[9px] font-bold ${
+                  className={`block short:hidden text-[9px] font-bold ${
                     isEast && !isHov ? 'text-sky-200' : 'text-slate-600'
                   }`}
                 >

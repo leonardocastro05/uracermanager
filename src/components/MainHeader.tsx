@@ -42,7 +42,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full h-14 sm:h-16 bg-[#0f1016]/95 border-b border-outline-variant/40 px-2.5 sm:px-8 px-safe flex items-center justify-between gap-2 sm:gap-4 shadow-[0_0_24px_rgba(245,158,11,0.08)]">
+    <header className="sticky top-0 z-40 w-full h-14 sm:h-16 short:h-10 bg-[#0f1016]/95 border-b border-outline-variant/40 px-2.5 sm:px-8 short:px-2.5 px-safe flex items-center justify-between gap-2 sm:gap-4 shadow-[0_0_24px_rgba(245,158,11,0.08)]">
       {/* Izquierda: Logo + Nombre */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         {onBack && (
@@ -60,7 +60,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
           onClick={() => setView('main_menu')}
           className="flex items-center gap-2 sm:gap-3 cursor-pointer group shrink-0"
         >
-          <svg viewBox="0 0 36 36" className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" fill="none" aria-hidden="true">
+          <svg viewBox="0 0 36 36" className="h-7 w-7 sm:h-8 sm:w-8 short:h-6 short:w-6 shrink-0" fill="none" aria-hidden="true">
             <polygon
               points="18,2 33,10 33,26 18,34 3,26 3,10"
               stroke="#f59e0b"
@@ -71,10 +71,10 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
             <rect x="13" y="24.5" width="10" height="2.2" fill="#dc2626" />
           </svg>
           <div className="text-left">
-            <span className="font-display-lg text-sm sm:text-lg text-primary group-hover:text-primary-fixed-dim transition-colors whitespace-nowrap block leading-none">
+            <span className="font-display-lg text-sm sm:text-lg short:text-sm text-primary group-hover:text-primary-fixed-dim transition-colors whitespace-nowrap block leading-none">
               uRacer Manager
             </span>
-            <span className="font-label-caps text-[9px] text-on-surface-variant tracking-widest hidden sm:block mt-0.5">
+            <span className="font-label-caps text-[9px] text-on-surface-variant tracking-widest hidden sm:block short:hidden mt-0.5">
               PADDOCK COMMAND
             </span>
           </div>
@@ -94,8 +94,8 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
           </div>
         )}
 
-        <div className="flex items-center gap-1.5 sm:gap-2.5 glass-panel px-2 sm:px-3 py-1 sm:py-1.5 border border-outline-variant/35">
-          <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-full overflow-hidden border border-primary-fixed-dim/50 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 glass-panel px-2 sm:px-3 py-1 sm:py-1.5 short:py-0.5 short:px-2 border border-outline-variant/35">
+          <div className="w-6 h-6 sm:w-8 sm:h-8 short:w-5 short:h-5 rounded-full overflow-hidden border border-primary-fixed-dim/50 shrink-0">
             <ImageWithFallback
               src={ASSETS.managerAvatar}
               alt="Perfil de cuenta"
@@ -125,7 +125,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
         <button
           type="button"
           onClick={handleOpenPatchNotes}
-          className={`relative p-1.5 sm:p-2 min-w-[36px] min-h-[36px] flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
+          className={`relative p-1.5 sm:p-2 short:p-1 min-w-[36px] min-h-[36px] short:min-w-[28px] short:min-h-[28px] flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
             hasUnreadPatch
               ? 'border-primary-fixed-dim/70 bg-primary-fixed-dim/10 text-primary-fixed-dim hover:bg-primary-fixed-dim/20'
               : 'border-outline-variant/40 text-on-surface-variant hover:text-primary-fixed-dim hover:border-primary-fixed-dim'
@@ -133,7 +133,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
           title={`${t('headerPatchNotes')} (${LATEST_PATCH_VERSION})`}
           aria-label={`${t('headerPatchNotes')} ${LATEST_PATCH_VERSION}`}
         >
-          <span className="material-symbols-outlined text-lg block">
+          <span className="material-symbols-outlined text-lg short:text-base block">
             {hasUnreadPatch ? 'mark_email_unread' : 'mail'}
           </span>
           {hasUnreadPatch && (
@@ -152,7 +152,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
         <button
           type="button"
           onClick={() => updateSettings({ audioEnabled: !settings.audioEnabled })}
-          className={`p-1.5 sm:p-2 min-w-[36px] min-h-[36px] flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
+          className={`p-1.5 sm:p-2 short:p-1 min-w-[36px] min-h-[36px] short:min-w-[28px] short:min-h-[28px] flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
             settings.audioEnabled
               ? 'border-outline-variant/40 text-primary-fixed-dim hover:border-primary-fixed-dim'
               : 'border-secondary/45 text-secondary hover:bg-secondary/10'
@@ -160,7 +160,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
           title={settings.audioEnabled ? t('headerMute') : t('headerUnmute')}
           aria-label={settings.audioEnabled ? t('headerMute') : t('headerUnmute')}
         >
-          <span className="material-symbols-outlined text-lg block">
+          <span className="material-symbols-outlined text-lg short:text-base block">
             {settings.audioEnabled ? 'volume_up' : 'volume_off'}
           </span>
         </button>
@@ -169,24 +169,24 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
         <button
           type="button"
           onClick={() => setSettingsOpen(true)}
-          className="px-2 sm:px-2.5 py-1.5 sm:py-2 min-w-[36px] min-h-[36px] border border-outline-variant/40 text-on-surface hover:text-primary-fixed-dim hover:border-primary-fixed-dim transition-colors cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
+          className="px-2 sm:px-2.5 short:px-1.5 py-1.5 sm:py-2 short:py-1 min-w-[36px] min-h-[36px] short:min-w-[28px] short:min-h-[28px] border border-outline-variant/40 text-on-surface hover:text-primary-fixed-dim hover:border-primary-fixed-dim transition-colors cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
           title={t('headerSettings')}
           aria-label={t('headerSettings')}
         >
-          <span className="material-symbols-outlined text-lg block">settings</span>
-          <span className="hidden md:inline font-label-caps text-[10px]">{t('headerSettings')}</span>
+          <span className="material-symbols-outlined text-lg short:text-base block">settings</span>
+          <span className="hidden md:inline short:hidden font-label-caps text-[10px]">{t('headerSettings')}</span>
         </button>
 
         {/* Botón Cerrar Sesión */}
         <button
           type="button"
           onClick={logoutAccount}
-          className="px-2 sm:px-2.5 py-1.5 sm:py-2 min-w-[36px] min-h-[36px] border border-secondary/45 text-secondary hover:bg-secondary/15 transition-colors cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
+          className="px-2 sm:px-2.5 short:px-1.5 py-1.5 sm:py-2 short:py-1 min-w-[36px] min-h-[36px] short:min-w-[28px] short:min-h-[28px] border border-secondary/45 text-secondary hover:bg-secondary/15 transition-colors cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
           title={t('headerLogout')}
           aria-label={t('headerLogout')}
         >
-          <span className="material-symbols-outlined text-lg block">logout</span>
-          <span className="hidden sm:inline font-label-caps text-[10px] whitespace-nowrap">
+          <span className="material-symbols-outlined text-lg short:text-base block">logout</span>
+          <span className="hidden sm:inline short:hidden font-label-caps text-[10px] whitespace-nowrap">
             {t('headerLogout')}
           </span>
         </button>

@@ -1220,35 +1220,35 @@ export function WeekendManagerView({
 
   if (!rosterDone) {
     return (
-      <div className="glass-panel p-8 sm:p-12 border border-secondary/45 text-center space-y-5 max-w-2xl mx-auto my-8">
-        <span className="material-symbols-outlined text-6xl text-secondary">lock</span>
-        <h2 className="font-display-lg text-2xl sm:text-3xl text-primary">
+      <div className="glass-panel p-5 sm:p-10 short:p-3.5 border border-secondary/45 text-center space-y-4 short:space-y-2 max-w-2xl mx-auto my-3 sm:my-6 short:my-1">
+        <span className="material-symbols-outlined text-5xl sm:text-6xl short:text-3xl text-secondary">lock</span>
+        <h2 className="font-display-lg text-xl sm:text-3xl short:text-lg text-primary leading-tight">
           CALENDARIO BLOQUEADO
         </h2>
-        <p className="text-base text-on-surface-variant leading-relaxed">
+        <p className="text-xs sm:text-base short:text-xs text-on-surface-variant leading-snug">
           Completa tu plantilla oficial antes de competir en{' '}
           <strong className="text-white">{tierMeta.name}</strong>:{' '}
           <strong>{reqDrivers} Pilotos</strong>, <strong>1 Ingeniero de Carrera</strong>,{' '}
           <strong>1 Ingeniero Técnico</strong> y <strong>1 Estratega</strong>.
         </p>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-data-mono pt-2">
-          <div className="p-3 bg-surface-container-lowest border border-outline-variant/30">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 text-[11px] sm:text-xs font-data-mono pt-1">
+          <div className="p-2 sm:p-3 bg-surface-container-lowest border border-outline-variant/30">
             PILOTOS: {story.drivers.length}/{reqDrivers}
           </div>
-          <div className="p-3 bg-surface-container-lowest border border-outline-variant/30">
+          <div className="p-2 sm:p-3 bg-surface-container-lowest border border-outline-variant/30">
             ING. CARRERA: {story.staff.race_engineer ? 'OK' : '0/1'}
           </div>
-          <div className="p-3 bg-surface-container-lowest border border-outline-variant/30">
+          <div className="p-2 sm:p-3 bg-surface-container-lowest border border-outline-variant/30">
             ING. TÉCNICO: {story.staff.tech_engineer ? 'OK' : '0/1'}
           </div>
-          <div className="p-3 bg-surface-container-lowest border border-outline-variant/30">
+          <div className="p-2 sm:p-3 bg-surface-container-lowest border border-outline-variant/30">
             ESTRATEGA: {story.staff.strategist ? 'OK' : '0/1'}
           </div>
         </div>
         <button
           type="button"
           onClick={onGoMarket}
-          className="px-8 py-3.5 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer"
+          className="px-6 sm:px-8 py-2.5 sm:py-3.5 short:py-2 bg-secondary-container text-on-secondary-container font-headline-md text-xs tracking-widest hover:brightness-110 cursor-pointer"
         >
           COMPLETAR PLANTILLA EN EL MERCADO
         </button>
@@ -1258,13 +1258,15 @@ export function WeekendManagerView({
 
   if (!story.rosterUnlockedNotified) {
     return (
-      <div className="glass-panel p-8 sm:p-12 border border-primary-fixed-dim/60 text-center space-y-6 max-w-2xl mx-auto my-8 shadow-[0_0_45px_rgba(0,247,255,0.22)]">
-        <span className="material-symbols-outlined text-6xl text-primary-fixed-dim">lock_open</span>
-        <span className="font-label-caps text-primary-fixed-dim block tracking-[3px]">
+      <div className="glass-panel p-5 sm:p-10 short:p-3.5 border border-primary-fixed-dim/60 text-center space-y-4 short:space-y-2 max-w-2xl mx-auto my-3 sm:my-6 short:my-1 shadow-[0_0_45px_rgba(0,247,255,0.22)]">
+        <span className="material-symbols-outlined text-5xl sm:text-6xl short:text-3xl text-primary-fixed-dim">lock_open</span>
+        <span className="font-label-caps text-[10px] sm:text-xs text-primary-fixed-dim block tracking-[2px] sm:tracking-[3px]">
           PLANTILLA COMPLETA · {tierMeta.name.toUpperCase()}
         </span>
-        <h2 className="font-display-lg text-3xl text-white">¡CALENDARIO DESBLOQUEADO!</h2>
-        <p className="text-base text-on-surface-variant">
+        <h2 className="font-display-lg text-xl sm:text-3xl short:text-lg text-white leading-tight">
+          ¡CALENDARIO DESBLOQUEADO!
+        </h2>
+        <p className="text-xs sm:text-base short:text-xs text-on-surface-variant leading-snug">
           Tu escudería ya cuenta con sus {reqDrivers} pilotos y especialistas técnicos. Accede al
           calendario de {seasonCalendar.length} carreras oficiales, clasificaciones y fines de
           semana de carrera.
@@ -1272,7 +1274,7 @@ export function WeekendManagerView({
         <button
           type="button"
           onClick={acknowledgeCalendarUnlock}
-          className="px-8 py-4 bg-primary-fixed-dim text-on-primary font-headline-md text-sm tracking-widest hover:brightness-110 cursor-pointer"
+          className="px-6 sm:px-8 py-2.5 sm:py-3.5 short:py-2 bg-primary-fixed-dim text-on-primary font-headline-md text-xs sm:text-sm tracking-widest hover:brightness-110 cursor-pointer"
         >
           ABRIR CALENDARIO OFICIAL
         </button>

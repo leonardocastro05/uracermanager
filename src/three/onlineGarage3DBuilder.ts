@@ -17,20 +17,34 @@ function createGarageFloorTexture(maxAniso: number): THREE.CanvasTexture {
   c.height = 512;
   const ctx = c.getContext('2d')!;
 
-  // Epoxi arquitectónico claro de paddock luminoso
-  ctx.fillStyle = '#e8eef5';
+  // Epoxi arquitectónico gris-azulado de alto contraste para destacar la laca PBR del coche
+  ctx.fillStyle = '#c4cfdc';
   ctx.fillRect(0, 0, 512, 512);
 
   for (let y = 0; y < 512; y += 64) {
     for (let x = 0; x < 512; x += 64) {
-      const alt = ((x / 64 + y / 64) % 2 === 0) ? '#eff4fa' : '#e2e9f2';
+      const alt = (x / 64 + y / 64) % 2 === 0 ? '#cdd7e3' : '#bdc8d6';
       ctx.fillStyle = alt;
       ctx.fillRect(x + 1, y + 1, 62, 62);
-      ctx.strokeStyle = 'rgba(100, 116, 139, 0.16)';
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.24)';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x, y, 64, 64);
     }
   }
+
+  // Ruido mineral sutil para realismo de hormigón pulido epoxi
+  const img = ctx.getImageData(0, 0, 512, 512);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const px = (i >> 2) & 511;
+    const py = (i >> 11) & 511;
+    const h = Math.sin(px * 12.9898 + py * 78.233) * 43758.5453;
+    const n = (h - Math.floor(h) - 0.5) * 14;
+    d[i] = Math.min(255, Math.max(0, d[i] + n));
+    d[i + 1] = Math.min(255, Math.max(0, d[i + 1] + n));
+    d[i + 2] = Math.min(255, Math.max(0, d[i + 2] + n));
+  }
+  ctx.putImageData(img, 0, 0);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -94,14 +108,14 @@ export function buildOnlineGarage3D(options: {
   const root = new THREE.Group();
   const maxAniso = options.maxAnisotropy;
 
-  // 1. Suelo de taller de epoxi claro reflectante
+  // 1. Suelo de taller de epoxi pulido reflectante con contraste equilibrado
   const floorTex = createGarageFloorTexture(maxAniso);
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(32, 64),
     new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.34,
-      metalness: 0.12,
+      roughness: 0.36,
+      metalness: 0.14,
     })
   );
   floor.rotation.x = -Math.PI / 2;
@@ -114,8 +128,8 @@ export function buildOnlineGarage3D(options: {
   contactCanvas.height = 256;
   const cctx = contactCanvas.getContext('2d')!;
   const grad = cctx.createRadialGradient(128, 128, 22, 128, 128, 126);
-  grad.addColorStop(0, 'rgba(15, 23, 42, 0.55)');
-  grad.addColorStop(0.55, 'rgba(15, 23, 42, 0.22)');
+  grad.addColorStop(0, 'rgba(15, 23, 42, 0.68)');
+  grad.addColorStop(0.55, 'rgba(15, 23, 42, 0.28)');
   grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
   cctx.fillStyle = grad;
   cctx.fillRect(0, 0, 256, 256);
@@ -130,9 +144,9 @@ export function buildOnlineGarage3D(options: {
 
   // 2. Plataforma giratoria limpia de exhibición
   const turntableMat = new THREE.MeshStandardMaterial({
-    color: 0xf8fafc,
-    roughness: 0.26,
-    metalness: 0.28,
+    color: 0xd6dfe9,
+    roughness: 0.28,
+    metalness: 0.32,
   });
   const turntable = new THREE.Mesh(new THREE.CylinderGeometry(3.35, 3.55, 0.06, 64), turntableMat);
   turntable.position.y = -0.02;
@@ -142,7 +156,7 @@ export function buildOnlineGarage3D(options: {
   const ringMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(options.livery.primaryColor || '#0284c7'),
     emissive: new THREE.Color(options.livery.primaryColor || '#0284c7'),
-    emissiveIntensity: 0.65,
+    emissiveIntensity: 0.55,
     roughness: 0.2,
     metalness: 0.5,
   });
@@ -151,14 +165,14 @@ export function buildOnlineGarage3D(options: {
   ring.position.y = 0.02;
   root.add(ring);
 
-  // 3. Muros arquitectónicos luminosos del box (atrás y laterales) + vigas LED cenitales
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.58, metalness: 0.14 });
-  const ribMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.72 });
+  // 3. Muros arquitectónicos del box (contraste limpio sin deslumbramiento) + vigas LED cenitales
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xcad4e1, roughness: 0.62, metalness: 0.14 });
+  const ribMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.36, metalness: 0.72 });
   const ledStripMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0xe0f2fe,
-    emissiveIntensity: 1.5,
-    roughness: 0.15,
+    color: 0xf1f5f9,
+    emissive: 0xdbeafe,
+    emissiveIntensity: 0.92,
+    roughness: 0.2,
   });
 
   // Pared trasera del box

@@ -3,6 +3,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CircuitSpec, TrackSkinId } from '../types';
 import { RIVAL_TEAMS_DATA } from '../data/gameData';
 import { CIRCUIT_WORLD_SCALE, getCircuitTrackHalfWidth } from '../utils/racePhysics';
+import { resolveTrackBiome, TrackBiomeProfile } from './trackBiomes';
+import {
+  createAsphaltPBRSet,
+  createKerbPBRSet,
+  createTerrainPBRSet,
+} from './proceduralTextures';
 
 export interface BuiltCircuit3D {
   worldGroup: THREE.Group;
@@ -12,6 +18,7 @@ export interface BuiltCircuit3D {
   isNight: boolean;
   isDesert: boolean;
   skyColor: THREE.Color;
+  biome: TrackBiomeProfile;
   startPoint: THREE.Vector3;
   startTangent: THREE.Vector3;
   startT: number;
@@ -60,6 +67,8 @@ const _headlightDummy = new THREE.Object3D();
 const _taillightDummy = new THREE.Object3D();
 const _crowdDummy = new THREE.Object3D();
 const _bubbleDummy = new THREE.Object3D();
+const _ambientDummy = new THREE.Object3D();
+const _flagDummy = new THREE.Object3D();
 
 function mergeGeoParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const normalized: THREE.BufferGeometry[] = [];
@@ -683,17 +692,24 @@ function buildTrackRibbonGeometry(
   segments: number,
   innerOffset: number,
   outerOffset: number,
-  yOffset: number
+  yOffset: number,
+  tileMeters = 0
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   const lastRight = new THREE.Vector3(1, 0, 0);
+  const prevPt = curve.getPointAt(0);
+  let arcDist = 0;
 
   for (let i = 0; i <= segments; i++) {
     const t = (i % segments) / segments;
     const pt = curve.getPointAt(t);
+    if (i > 0) {
+      arcDist += pt.distanceTo(prevPt);
+    }
+    prevPt.copy(pt);
     const tangent = curve.getTangentAt(t);
     if (tangent.lengthSq() > 1e-6) {
       tangent.normalize();
@@ -714,8 +730,10 @@ function buildTrackRibbonGeometry(
     positions.push(pInner.x, pt.y + yOffset, pInner.z);
     positions.push(pOuter.x, pt.y + yOffset, pOuter.z);
 
-    uvs.push(0, i / segments);
-    uvs.push(1, i / segments);
+    // Real-world arc-length UV mapping so textures never stretch across long vs short circuits
+    const vCoord = tileMeters > 0 ? arcDist / tileMeters : i / segments;
+    uvs.push(0, vCoord);
+    uvs.push(1, vCoord);
 
     if (i < segments) {
       const a = i * 2;
@@ -727,8 +745,11 @@ function buildTrackRibbonGeometry(
   }
 
   const geo = new THREE.BufferGeometry();
+  const uvArr = new THREE.Float32BufferAttribute(uvs, 2);
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('uv', uvArr);
+  // Three.js r151+ / r187 reads aoMap from uv1
+  geo.setAttribute('uv1', uvArr.clone());
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -741,18 +762,25 @@ function buildOpenRibbonGeometry(
   outerOffset: number,
   yOffset: number,
   tStart = 0,
-  tEnd = 1
+  tEnd = 1,
+  tileMeters = 0
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   const lastRight = new THREE.Vector3(1, 0, 0);
+  const prevPt = curve.getPointAt(tStart);
+  let arcDist = 0;
 
   for (let i = 0; i <= segments; i++) {
     const frac = i / segments;
     const t = tStart + (tEnd - tStart) * frac;
     const pt = curve.getPointAt(t);
+    if (i > 0) {
+      arcDist += pt.distanceTo(prevPt);
+    }
+    prevPt.copy(pt);
     const tangent = curve.getTangentAt(t);
     if (tangent.lengthSq() > 1e-6) {
       tangent.normalize();
@@ -773,8 +801,9 @@ function buildOpenRibbonGeometry(
     positions.push(pInner.x, pt.y + yOffset, pInner.z);
     positions.push(pOuter.x, pt.y + yOffset, pOuter.z);
 
-    uvs.push(0, frac);
-    uvs.push(1, frac);
+    const vCoord = tileMeters > 0 ? arcDist / tileMeters : frac;
+    uvs.push(0, vCoord);
+    uvs.push(1, vCoord);
 
     if (i < segments) {
       const a = i * 2;
@@ -786,8 +815,10 @@ function buildOpenRibbonGeometry(
   }
 
   const geo = new THREE.BufferGeometry();
+  const uvArr = new THREE.Float32BufferAttribute(uvs, 2);
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('uv', uvArr);
+  geo.setAttribute('uv1', uvArr.clone());
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -1478,77 +1509,40 @@ export function buildCircuit3DWorld(
   } = {}
 ): BuiltCircuit3D {
   const skin: TrackSkinId = options.trackSkin ?? 'default';
+  const biome = resolveTrackBiome(circuit, skin);
   const trackHalfWidth = getCircuitTrackHalfWidth(
     circuit.id,
     circuit.characteristics,
     Boolean(options.wideTrack)
   );
   const worldGroup = new THREE.Group();
-  const isUrban =
-    URBAN_CIRCUIT_IDS.has(circuit.id) || /urbano/i.test(circuit.characteristics ?? '');
+  const isUrban = biome.isUrban || URBAN_CIRCUIT_IDS.has(circuit.id);
   const hasCustomSkin = skin !== 'default';
-  const isDesert =
-    skin === 'solar_desert' ||
-    skin === 'sahara_dunes' ||
-    (!hasCustomSkin && DESERT_CIRCUIT_IDS.has(circuit.id));
-  const isNight = hasCustomSkin
-    ? skin === 'galactic' ||
-      skin === 'neon_cyber' ||
-      skin === 'lunar_base' ||
-      skin === 'orbital_station' ||
-      skin === 'volcanic_caldera' ||
-      skin === 'underwater_abyss'
-    : circuit.id === 'singapur' ||
-      circuit.id === 'abudabi' ||
-      circuit.id === 'barein' ||
-      circuit.id === 'monaco';
+  const isDesert = biome.isDesert;
+  const isNight = biome.isNight;
 
-  const customSkyHex: Partial<Record<TrackSkinId, number>> = {
-    galactic: 0x050211,
-    neon_cyber: 0x060b19,
-    solar_desert: 0xb87642,
-    tropical_beach: 0x5cc7f2,
-    underwater_abyss: 0x083e59,
-    lunar_base: 0x040711,
-    volcanic_caldera: 0x2b1008,
-    sakura_spring: 0x8fd0f8,
-    sahara_dunes: 0x67b6e8,
-    arctic_glacier: 0x163452,
-    orbital_station: 0x050a18,
-    autumn_redwood: 0xd99b5a,
-  };
-  const skyColor = new THREE.Color(
-    customSkyHex[skin] ??
-      (isDesert
-        ? isNight
-          ? circuit.id === 'abudabi'
-            ? 0x161224
-            : 0x1a131a
-          : 0xd1a46e
-        : isNight
-          ? 0x080c18
-          : 0x162238)
-  );
+  const skyColor = new THREE.Color(biome.skyHorizon);
 
   const rawPts = sampleSvgTrackToPoints(circuit);
   const curve = new THREE.CatmullRomCurve3(rawPts, true, 'catmullrom', 0.35);
-  const denseSamples = curve.getPoints(420);
+  const denseSamples = curve.getPoints(480);
 
-  // 1. Terreno extenso hasta el horizonte
-  const terrainTex = createTerrainTexture(isNight, maxAniso, skin, isDesert);
+  // 1. Terreno extenso PBR hasta el horizonte con mapa normal, rugosidad y oclusión ambiental (uv1)
+  const terrainPBR = createTerrainPBRSet(biome, skin, maxAniso);
   const terrainMat = new THREE.MeshStandardMaterial({
-    map: terrainTex,
-    roughness:
-      skin === 'galactic' || skin === 'orbital_station'
-        ? 0.62
-        : skin === 'arctic_glacier'
-          ? 0.45
-          : isDesert || skin === 'tropical_beach'
-            ? 0.96
-            : 0.92,
-    metalness: skin === 'orbital_station' ? 0.42 : skin === 'galactic' ? 0.22 : 0.03,
+    map: terrainPBR.map,
+    normalMap: terrainPBR.normalMap,
+    normalScale: new THREE.Vector2(biome.isDesert ? 1.1 : 0.72, biome.isDesert ? 1.1 : 0.72),
+    roughnessMap: terrainPBR.roughnessMap,
+    aoMap: terrainPBR.aoMap,
+    aoMapIntensity: 0.92,
+    roughness: 1.0,
+    metalness: biome.terrainMetalness,
+    envMapIntensity: biome.isNight ? 0.45 : 0.72,
   });
-  const terrain = new THREE.Mesh(new THREE.CircleGeometry(1050, 64), terrainMat);
+  const terrainGeo = new THREE.CircleGeometry(1080, 72);
+  terrainGeo.setAttribute('uv1', terrainGeo.getAttribute('uv').clone());
+  const terrain = new THREE.Mesh(terrainGeo, terrainMat);
   terrain.rotation.x = -Math.PI / 2;
   terrain.position.y = 0;
   terrain.receiveShadow = true;
@@ -1702,109 +1696,103 @@ export function buildCircuit3DWorld(
     );
     aurora.position.y = 140;
     worldGroup.add(aurora);
-  } else if (COASTAL_NIGHT_HARBOR_IDS.has(circuit.id) && !hasCustomSkin) {
-    // Bahía / agua decorativa solo en circuitos costeros nocturnos por defecto
+  } else if ((COASTAL_NIGHT_HARBOR_IDS.has(circuit.id) || biome.hasWater) && !hasCustomSkin) {
+    // Bahía / costa decorativa en circuitos costeros y puertos (día o noche)
     const waterMat = new THREE.MeshPhysicalMaterial({
-      color: 0x051828,
-      roughness: 0.18,
-      metalness: 0.72,
-      clearcoat: 0.9,
+      color: biome.waterColor,
+      roughness: 0.14,
+      metalness: biome.isNight ? 0.72 : 0.28,
+      clearcoat: 0.96,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: biome.isNight ? 1.15 : 1.35,
     });
-    const innerWaterR = circuit.id === 'abudabi' ? 520 : 420;
-    const water = new THREE.Mesh(new THREE.RingGeometry(innerWaterR, 1040, 64), waterMat);
+    const innerWaterR = biome.waterInnerRadius;
+    const water = new THREE.Mesh(new THREE.RingGeometry(innerWaterR, 1060, 72), waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.y = 0.015;
     worldGroup.add(water);
   }
 
-  // 2. Cama / escapatoria y asfalto de la pista
+  // 2. Cama / escapatoria, pianos PBR y asfalto PBR con mapeo UV por longitud real + AO (uv1)
   const apronGeo = buildTrackRibbonGeometry(
     curve,
-    560,
-    -(trackHalfWidth + CURB_WIDTH + 1.6),
-    trackHalfWidth + CURB_WIDTH + 1.6,
-    0.03
+    680,
+    -(trackHalfWidth + CURB_WIDTH + 1.85),
+    trackHalfWidth + CURB_WIDTH + 1.85,
+    0.03,
+    18
   );
-  const apronColors: Partial<Record<TrackSkinId, number>> = {
-    galactic: 0x1e1038,
-    tropical_beach: 0xd6b16e,
-    underwater_abyss: 0x0d4760,
-    lunar_base: 0x525a66,
-    volcanic_caldera: 0x3b180e,
-    sakura_spring: 0x2c6e3f,
-    arctic_glacier: 0xbae6fd,
-    orbital_station: 0x27344a,
-    autumn_redwood: 0x593a1d,
-  };
   const apronMat = new THREE.MeshStandardMaterial({
-    color:
-      apronColors[skin] ??
-      (isDesert
-        ? isNight
-          ? 0x453220
-          : 0x9b7245
-        : 0x181a22),
+    color: biome.apronColor,
     roughness: 0.92,
     metalness: 0.04,
+    envMapIntensity: biome.isNight ? 0.5 : 0.75,
   });
   const apronMesh = new THREE.Mesh(apronGeo, apronMat);
   apronMesh.receiveShadow = true;
   worldGroup.add(apronMesh);
 
-  // Pianos bicolores en ambos bordes
-  const kerbTex = createKerbTexture(maxAniso, skin);
-  const kerbGlowHex: Partial<Record<TrackSkinId, number>> = {
-    galactic: 0x6d28d9,
-    neon_cyber: 0x0284c7,
-    underwater_abyss: 0x0d9488,
-    volcanic_caldera: 0xc2410c,
-    orbital_station: 0x4f46e5,
-  };
+  // Pianos bicolores PBR en ambos bordes (relieve normal + desgaste + AO de junta)
+  const kerbPBR = createKerbPBRSet(biome, maxAniso);
   const kerbMat = new THREE.MeshStandardMaterial({
-    map: kerbTex,
-    emissive: new THREE.Color(kerbGlowHex[skin] ?? 0x000000),
-    emissiveIntensity: kerbGlowHex[skin] ? 0.48 : 0,
-    roughness: 0.65,
+    map: kerbPBR.map,
+    normalMap: kerbPBR.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: kerbPBR.roughnessMap,
+    aoMap: kerbPBR.aoMap,
+    aoMapIntensity: 0.95,
+    emissive: new THREE.Color(biome.kerbEmissive),
+    emissiveIntensity: biome.kerbEmissive ? 0.5 : 0,
+    roughness: 1.0,
     metalness: 0.08,
+    envMapIntensity: 0.95,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
   const leftKerbGeo = buildTrackRibbonGeometry(
     curve,
-    560,
+    680,
     -(trackHalfWidth + CURB_WIDTH),
     -trackHalfWidth,
-    0.06
+    0.06,
+    4.6
   );
   const rightKerbGeo = buildTrackRibbonGeometry(
     curve,
-    560,
+    680,
     trackHalfWidth,
     trackHalfWidth + CURB_WIDTH,
-    0.06
+    0.06,
+    4.6
   );
-  worldGroup.add(new THREE.Mesh(leftKerbGeo, kerbMat));
-  worldGroup.add(new THREE.Mesh(rightKerbGeo, kerbMat));
+  const leftKerbMesh = new THREE.Mesh(leftKerbGeo, kerbMat);
+  leftKerbMesh.receiveShadow = true;
+  const rightKerbMesh = new THREE.Mesh(rightKerbGeo, kerbMat);
+  rightKerbMesh.receiveShadow = true;
+  worldGroup.add(leftKerbMesh, rightKerbMesh);
 
-  // Asfalto principal (2-3 coches máximo en paralelo)
-  const asphaltTex = createAsphaltTexture(maxAniso, skin);
+  // Asfalto principal PBR (ruido mineral procedural, línea de goma pulida, mapa normal y AO)
+  const asphaltPBR = createAsphaltPBRSet(biome, skin, maxAniso);
   const asphaltMat = new THREE.MeshStandardMaterial({
-    map: asphaltTex,
-    roughness:
-      skin === 'galactic' || skin === 'orbital_station'
-        ? 0.56
-        : skin === 'arctic_glacier' || skin === 'underwater_abyss'
-          ? 0.48
-          : 0.78,
-    metalness: skin === 'galactic' || skin === 'orbital_station' ? 0.25 : 0.08,
+    map: asphaltPBR.map,
+    normalMap: asphaltPBR.normalMap,
+    normalScale: new THREE.Vector2(0.88, 0.88),
+    roughnessMap: asphaltPBR.roughnessMap,
+    aoMap: asphaltPBR.aoMap,
+    aoMapIntensity: 0.88,
+    roughness: 1.0,
+    metalness:
+      skin === 'galactic' || skin === 'orbital_station' || skin === 'neon_cyber' ? 0.28 : 0.1,
+    envMapIntensity: biome.isNight ? 0.85 : 1.05,
   });
   const roadGeo = buildTrackRibbonGeometry(
     curve,
-    560,
+    680,
     -trackHalfWidth,
     trackHalfWidth,
-    0.09
+    0.09,
+    16
   );
   const roadMesh = new THREE.Mesh(roadGeo, asphaltMat);
   roadMesh.receiveShadow = true;
@@ -1905,12 +1893,12 @@ export function buildCircuit3DWorld(
   const pitAwaySign: 1 | -1 = awayDir.dot(pitMidRight) >= 0 ? 1 : -1;
   const pitSide: 1 | -1 = pitMid.clone().sub(startPoint).dot(startRight) >= 0 ? 1 : -1;
 
-  // Calzada principal del Pit Lane (Fast Lane) siguiendo pitCurve
-  const pitAsphaltGeo = buildOpenRibbonGeometry(pitCurve, 64, -2.15, 2.15, 0.084);
+  // Calzada principal del Pit Lane (Fast Lane) siguiendo pitCurve con UV por distancia real
+  const pitAsphaltGeo = buildOpenRibbonGeometry(pitCurve, 72, -2.15, 2.15, 0.084, 0, 1, 14);
   const pitAsphaltMat = new THREE.MeshStandardMaterial({
-    color: skin === 'galactic' ? 0x1a1333 : 0x1e2330,
-    roughness: 0.78,
-    metalness: 0.09,
+    color: skin === 'galactic' ? 0x1a1333 : biome.isDesert ? 0x26201c : 0x1d222e,
+    roughness: 0.76,
+    metalness: 0.12,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -1922,11 +1910,11 @@ export function buildCircuit3DWorld(
   // Zona de trabajo frente a los boxes (Working Apron)
   const apronInner = pitAwaySign > 0 ? 1.85 : -4.85;
   const apronOuter = pitAwaySign > 0 ? 4.85 : -1.85;
-  const pitWorkGeo = buildOpenRibbonGeometry(pitCurve, 42, apronInner, apronOuter, 0.082, 0.16, 0.84);
+  const pitWorkGeo = buildOpenRibbonGeometry(pitCurve, 48, apronInner, apronOuter, 0.082, 0.16, 0.84, 10);
   const pitWorkMat = new THREE.MeshStandardMaterial({
     color: 0x2b3142,
-    roughness: 0.85,
-    metalness: 0.08,
+    roughness: 0.84,
+    metalness: 0.1,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -3339,9 +3327,178 @@ export function buildCircuit3DWorld(
       crowdLeftArmInst.instanceMatrix.needsUpdate = true;
       crowdRightArmInst.instanceMatrix.needsUpdate = true;
     }
+
+    // Animar banderas de pista ondeando y partículas ambientales GPU-instanced por bioma
+    if (flagInst && flagAnchors.length > 0) {
+      for (let i = 0; i < flagAnchors.length; i++) {
+        const fl = flagAnchors[i];
+        _flagDummy.position.set(fl.x, 4.9, fl.z);
+        _flagDummy.rotation.set(
+          Math.sin(elapsed * 3.4 + fl.phase) * 0.08,
+          fl.yaw + Math.sin(elapsed * 2.6 + fl.phase) * 0.22,
+          0
+        );
+        _flagDummy.scale.set(1 + Math.sin(elapsed * 4.2 + fl.phase) * 0.06, 1, 1);
+        _flagDummy.updateMatrix();
+        flagInst.setMatrixAt(i, _flagDummy.matrix);
+      }
+      flagInst.instanceMatrix.needsUpdate = true;
+    }
+
+    if (ambientInst && ambientSeeds.length > 0) {
+      const mode = biome.ambientParticleMode;
+      for (let i = 0; i < ambientSeeds.length; i++) {
+        const s = ambientSeeds[i];
+        if (mode === 'birds') {
+          const ang = s.phase + elapsed * s.speed * 0.08;
+          const r = s.rad;
+          const bx = Math.cos(ang) * r;
+          const bz = Math.sin(ang) * r;
+          const by = s.y + Math.sin(elapsed * 1.1 + s.phase) * 4.5;
+          _ambientDummy.position.set(bx, by, bz);
+          _ambientDummy.rotation.set(0, -ang, Math.sin(elapsed * 6.5 + s.phase) * 0.35);
+          _ambientDummy.scale.set(s.scale, s.scale * 0.4, s.scale * 0.7);
+        } else if (mode === 'snow' || mode === 'petals') {
+          const y = ((s.y - elapsed * s.speed * 1.6) % 44 + 44) % 44 + 1.0;
+          const x = s.x + Math.sin(elapsed * 0.9 + s.phase) * 5.2;
+          const z = s.z + Math.cos(elapsed * 0.7 + s.phase) * 4.4;
+          _ambientDummy.position.set(x, y, z);
+          _ambientDummy.rotation.set(elapsed * 1.2 + s.phase, elapsed * 0.8, elapsed * 0.5);
+          _ambientDummy.scale.setScalar(s.scale);
+        } else if (mode === 'embers') {
+          const y = ((s.y + elapsed * s.speed * 2.2) % 42) + 0.8;
+          const x = s.x + Math.sin(elapsed * 1.6 + s.phase) * 2.8;
+          const z = s.z + Math.cos(elapsed * 1.3 + s.phase) * 2.8;
+          _ambientDummy.position.set(x, y, z);
+          _ambientDummy.rotation.set(0, 0, 0);
+          _ambientDummy.scale.setScalar(s.scale * (1 - y / 52));
+        } else {
+          const x = s.x + Math.sin(elapsed * 0.45 + s.phase) * 8.0;
+          const z = s.z + Math.cos(elapsed * 0.38 + s.phase) * 6.5;
+          const y = s.y + Math.sin(elapsed * 0.9 + s.phase) * 1.8;
+          _ambientDummy.position.set(x, y, z);
+          _ambientDummy.rotation.set(elapsed * 0.4, s.phase, 0);
+          _ambientDummy.scale.setScalar(s.scale);
+        }
+        _ambientDummy.updateMatrix();
+        ambientInst.setMatrixAt(i, _ambientDummy.matrix);
+      }
+      ambientInst.instanceMatrix.needsUpdate = true;
+    }
   };
 
-  // Posicionar vehículos y público en t = 0
+  // GPU-instanced Banderas ondeantes en los bordes de pista (vida visual en todos los circuitos)
+  let flagInst: THREE.InstancedMesh | null = null;
+  const flagAnchors: { x: number; z: number; yaw: number; phase: number }[] = [];
+  {
+    const poleGeo = new THREE.CylinderGeometry(0.08, 0.11, 5.6, 5);
+    poleGeo.translate(0, 2.8, 0);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.72, roughness: 0.32 });
+    const flagGeo = new THREE.PlaneGeometry(1.9, 1.05, 3, 1);
+    flagGeo.translate(0.95, 0, 0);
+    const flagMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.65,
+      side: THREE.DoubleSide,
+      emissive: biome.isNight ? new THREE.Color(biome.rimColor) : new THREE.Color(0x000000),
+      emissiveIntensity: biome.isNight ? 0.45 : 0,
+    });
+    const flagCandidates: { x: number; z: number; yaw: number; phase: number; color: number }[] = [];
+    const palette = [
+      new THREE.Color(options.playerColors?.primary ?? '#00dce3').getHex(),
+      new THREE.Color(options.playerColors?.accent ?? '#facc15').getHex(),
+      new THREE.Color(biome.kerbA).getHex(),
+      0xffffff,
+    ];
+    for (let i = 0; i < 42; i++) {
+      const t = i / 42;
+      const p = curve.getPointAt(t);
+      const tang = curve.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tang, new THREE.Vector3(0, 1, 0)).normalize();
+      const side = i % 2 === 0 ? 1 : -1;
+      const candX = p.x + right.x * side * (trackHalfWidth + 6.4);
+      const candZ = p.z + right.z * side * (trackHalfWidth + 6.4);
+      if (
+        minDistanceToTrack(candX, candZ, denseSamples) >= trackHalfWidth + 4.8 &&
+        minDistanceToTrack(candX, candZ, pitSamples) >= 9.5
+      ) {
+        flagCandidates.push({
+          x: candX,
+          z: candZ,
+          yaw: Math.atan2(tang.x, tang.z) + (i % 3) * 0.18,
+          phase: i * 0.9,
+          color: palette[i % palette.length],
+        });
+      }
+    }
+    if (flagCandidates.length > 0) {
+      const poles = new THREE.InstancedMesh(poleGeo, poleMat, flagCandidates.length);
+      flagInst = new THREE.InstancedMesh(flagGeo, flagMat, flagCandidates.length);
+      const col = new THREE.Color();
+      flagCandidates.forEach((fc, i) => {
+        _flagDummy.position.set(fc.x, 0, fc.z);
+        _flagDummy.rotation.set(0, fc.yaw, 0);
+        _flagDummy.scale.set(1, 1, 1);
+        _flagDummy.updateMatrix();
+        poles.setMatrixAt(i, _flagDummy.matrix);
+        flagAnchors.push({ x: fc.x, z: fc.z, yaw: fc.yaw, phase: fc.phase });
+        _flagDummy.position.set(fc.x, 4.9, fc.z);
+        _flagDummy.updateMatrix();
+        flagInst!.setMatrixAt(i, _flagDummy.matrix);
+        col.setHex(fc.color);
+        flagInst!.setColorAt(i, col);
+      });
+      poles.instanceMatrix.needsUpdate = true;
+      flagInst.instanceMatrix.needsUpdate = true;
+      if (flagInst.instanceColor) flagInst.instanceColor.needsUpdate = true;
+      poles.computeBoundingSphere();
+      flagInst.computeBoundingSphere();
+      worldGroup.add(poles, flagInst);
+    }
+  }
+
+  // GPU-instanced Vida atmosférica según bioma (aves, pétalos sakura/otoño, polvo desértico, esporas, brasas, nieve)
+  let ambientInst: THREE.InstancedMesh | null = null;
+  const ambientSeeds: { x: number; y: number; z: number; rad: number; speed: number; phase: number; scale: number }[] = [];
+  if (biome.ambientParticleMode !== 'none') {
+    const mode = biome.ambientParticleMode;
+    const count = mode === 'birds' ? 28 : mode === 'snow' || mode === 'petals' ? 140 : 90;
+    const ambGeo =
+      mode === 'birds'
+        ? (() => {
+            const g = new THREE.ConeGeometry(0.9, 1.9, 3);
+            g.rotateX(Math.PI / 2);
+            return g;
+          })()
+        : mode === 'petals'
+          ? new THREE.PlaneGeometry(0.55, 0.36)
+          : new THREE.OctahedronGeometry(mode === 'embers' ? 0.32 : 0.28, 0);
+    const ambMat = new THREE.MeshBasicMaterial({
+      color: biome.ambientParticleColor,
+      transparent: mode !== 'birds',
+      opacity: mode === 'dust' ? 0.42 : mode === 'spores' ? 0.72 : 0.85,
+      side: mode === 'petals' ? THREE.DoubleSide : THREE.FrontSide,
+      depthWrite: mode === 'birds',
+    });
+    ambientInst = new THREE.InstancedMesh(ambGeo, ambMat, count);
+    ambientInst.frustumCulled = false;
+    for (let i = 0; i < count; i++) {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const rad = 110 + (i % 14) * 28;
+      ambientSeeds.push({
+        x: Math.cos(ang) * rad,
+        y: mode === 'birds' ? 42 + (i % 7) * 8 : 2 + (i % 19) * 2.2,
+        z: Math.sin(ang) * rad,
+        rad,
+        speed: 0.7 + (i % 6) * 0.24,
+        phase: i * 1.13,
+        scale: mode === 'birds' ? 0.85 + (i % 4) * 0.22 : 0.65 + (i % 4) * 0.28,
+      });
+    }
+    worldGroup.add(ambientInst);
+  }
+
+  // Posicionar vehículos, banderas y público en t = 0
   updateWorld(0, 0, 0);
 
   // Torres de iluminación en circuitos nocturnos (incluyendo desiertos nocturnos)
@@ -3688,29 +3845,43 @@ export function buildCircuit3DWorld(
       })(),
     ]);
 
-    const preferConifer = skin === 'arctic_glacier' || CONIFER_BIOME_IDS.has(circuit.id);
+    const preferConifer =
+      biome.foliageMode === 'conifer' ||
+      skin === 'arctic_glacier' ||
+      CONIFER_BIOME_IDS.has(circuit.id);
     const broadSpots: { x: number; z: number; scale: number; yaw: number; hue: number; sat: number; lum: number }[] = [];
     const pineSpots: { x: number; z: number; scale: number; yaw: number; hue: number; sat: number; lum: number }[] = [];
 
-    collectClearSpots(310, 13.5, 13.5).forEach((sp) => {
+    collectClearSpots(340, 13.5, 13.0).forEach((sp) => {
       const i = sp.idx;
       const isPine =
-        skin === 'sakura_spring'
-          ? false
-          : skin === 'arctic_glacier'
-            ? true
-            : preferConifer
-              ? i % 3 !== 0
-              : i % 3 === 0;
-      const isSakura = skin === 'sakura_spring' || (circuit.id === 'japon' && !isPine && i % 5 === 0);
-      let hue = isSakura ? 0.92 + (i % 3) * 0.015 : isPine ? 0.37 + (i % 4) * 0.015 : 0.29 + (i % 5) * 0.022;
-      let sat = isSakura ? 0.68 : 0.44 + (i % 3) * 0.06;
-      let lum = isNight ? 0.24 + (i % 3) * 0.04 : isSakura ? 0.74 : 0.34 + (i % 4) * 0.045;
+        biome.foliageMode === 'cypress'
+          ? true
+          : biome.foliageMode === 'sakura' || skin === 'sakura_spring'
+            ? false
+            : biome.foliageMode === 'broadleaf'
+              ? false
+              : skin === 'arctic_glacier'
+                ? true
+                : preferConifer
+                  ? i % 4 !== 0
+                  : i % 3 === 0;
+      const isSakura =
+        biome.foliageMode === 'sakura' ||
+        skin === 'sakura_spring' ||
+        (circuit.id === 'japon' && !isPine && i % 4 === 0);
+      let hue = isSakura
+        ? 0.92 + (i % 3) * 0.015
+        : isPine
+          ? biome.foliageHueBase + (i % 4) * 0.014
+          : biome.foliageHueBase + (i % 5) * 0.022;
+      let sat = isSakura ? 0.68 : biome.foliageSat + (i % 3) * 0.05;
+      let lum = isNight ? 0.22 + (i % 3) * 0.04 : isSakura ? 0.75 : biome.foliageLum + (i % 4) * 0.04;
 
-      if (skin === 'autumn_redwood') {
+      if (biome.foliageMode === 'autumn' || skin === 'autumn_redwood') {
         hue = i % 3 === 0 ? 0.03 : i % 3 === 1 ? 0.08 : 0.12;
-        sat = 0.78;
-        lum = 0.48 + (i % 3) * 0.05;
+        sat = 0.76;
+        lum = 0.44 + (i % 3) * 0.05;
       } else if (skin === 'arctic_glacier') {
         hue = 0.55;
         sat = 0.35;
@@ -3720,7 +3891,10 @@ export function buildCircuit3DWorld(
       const spot = {
         x: sp.x,
         z: sp.z,
-        scale: 0.88 + (i % 6) * 0.085,
+        scale:
+          biome.foliageMode === 'cypress'
+            ? 0.95 + (i % 5) * 0.12
+            : 0.88 + (i % 6) * 0.09,
         yaw: i * 1.13,
         hue,
         sat,
@@ -3733,7 +3907,8 @@ export function buildCircuit3DWorld(
     const spawnTreeBatch = (
       trunkGeo: THREE.BufferGeometry,
       crownGeo: THREE.BufferGeometry,
-      spots: typeof broadSpots
+      spots: typeof broadSpots,
+      scaleX = 1
     ) => {
       if (spots.length === 0) return;
       const trunks = new THREE.InstancedMesh(trunkGeo, barkMat, spots.length);
@@ -3746,7 +3921,7 @@ export function buildCircuit3DWorld(
       spots.forEach((tr, idx) => {
         dummy.position.set(tr.x, 0, tr.z);
         dummy.rotation.set(0, tr.yaw, 0);
-        dummy.scale.setScalar(tr.scale);
+        dummy.scale.set(tr.scale * scaleX, tr.scale, tr.scale * scaleX);
         dummy.updateMatrix();
         trunks.setMatrixAt(idx, dummy.matrix);
         crowns.setMatrixAt(idx, dummy.matrix);
@@ -3762,8 +3937,46 @@ export function buildCircuit3DWorld(
       worldGroup.add(trunks, crowns);
     };
 
-    spawnTreeBatch(broadTrunkGeo, broadCrownGeo, broadSpots);
-    spawnTreeBatch(pineTrunkGeo, pineCrownGeo, pineSpots);
+    if (biome.foliageMode !== 'none') {
+      spawnTreeBatch(broadTrunkGeo, broadCrownGeo, broadSpots, 1);
+      spawnTreeBatch(
+        pineTrunkGeo,
+        pineCrownGeo,
+        pineSpots,
+        biome.foliageMode === 'cypress' ? 0.56 : 1
+      );
+    }
+
+    // GPU-instanced Arbustos / matorrales bajos y rocas para mayor densidad en los bordes
+    const bushSpots = collectClearSpots(190, 9.5, 11.5);
+    if (bushSpots.length > 0 && biome.foliageMode !== 'none') {
+      const bushGeo = new THREE.IcosahedronGeometry(1.15, 1);
+      bushGeo.scale(1.25, 0.72, 1.15);
+      bushGeo.translate(0, 0.45, 0);
+      const bushMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.9,
+        metalness: 0.02,
+      });
+      const bushInst = new THREE.InstancedMesh(bushGeo, bushMat, bushSpots.length);
+      bushInst.receiveShadow = true;
+      const bDummy = new THREE.Object3D();
+      const bCol = new THREE.Color();
+      bushSpots.forEach((sp, i) => {
+        bDummy.position.set(sp.x, 0, sp.z);
+        bDummy.rotation.set(0, sp.idx * 1.7, 0);
+        bDummy.scale.setScalar(0.55 + (sp.idx % 5) * 0.16);
+        bDummy.updateMatrix();
+        bushInst.setMatrixAt(i, bDummy.matrix);
+        const hue = biome.foliageMode === 'autumn' ? 0.08 + (i % 3) * 0.02 : biome.foliageHueBase;
+        bCol.setHSL(hue, biome.foliageSat * 0.85, biome.isNight ? 0.16 : biome.foliageLum * 0.92);
+        bushInst.setColorAt(i, bCol);
+      });
+      bushInst.instanceMatrix.needsUpdate = true;
+      if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
+      bushInst.computeBoundingSphere();
+      worldGroup.add(bushInst);
+    }
 
     // Icebergs cristalinos extra en Ártico Polar
     if (skin === 'arctic_glacier') {
@@ -3798,6 +4011,126 @@ export function buildCircuit3DWorld(
     }
   }
 
+  // GPU-instanced Rocas y cordillera lejana esculpida según bioma (diferencia visual fuerte entre Alpes, Cañón Rojo, Desierto, Bosques...)
+  {
+    const peakCount = 34;
+    const peakGeo =
+      biome.id === 'red_canyon'
+        ? new THREE.CylinderGeometry(28, 48, 44, 7)
+        : new THREE.ConeGeometry(54, 78, 7);
+    peakGeo.translate(0, biome.id === 'red_canyon' ? 20 : 34, 0);
+    const peakMat = new THREE.MeshStandardMaterial({
+      color: biome.mountainColor,
+      roughness: 0.94,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    const peakInst = new THREE.InstancedMesh(peakGeo, peakMat, peakCount);
+    const pDummy = new THREE.Object3D();
+    const pCol = new THREE.Color();
+    const capSpots: { x: number; z: number; sx: number; sy: number; yaw: number }[] = [];
+    for (let i = 0; i < peakCount; i++) {
+      const ang = (i / peakCount) * Math.PI * 2 + (i % 3) * 0.07;
+      const dist = 560 + (i % 4) * 95;
+      const px = Math.cos(ang) * dist;
+      const pz = Math.sin(ang) * dist;
+      const sx = 1.0 + (i % 4) * 0.36;
+      const sy = biome.mountainHeightScale * (0.72 + (i % 5) * 0.24);
+      const yaw = i * 1.1;
+      pDummy.position.set(px, -4, pz);
+      pDummy.rotation.set(0, yaw, 0);
+      pDummy.scale.set(sx, sy, sx * 0.85);
+      pDummy.updateMatrix();
+      peakInst.setMatrixAt(i, pDummy.matrix);
+      pCol.setHex(biome.mountainColor).offsetHSL(0, (i % 3 - 1) * 0.03, (i % 3 - 1) * 0.04);
+      peakInst.setColorAt(i, pCol);
+      if (biome.mountainCapColor && biome.id !== 'red_canyon') {
+        capSpots.push({ x: px, z: pz, sx, sy, yaw });
+      }
+    }
+    peakInst.instanceMatrix.needsUpdate = true;
+    if (peakInst.instanceColor) peakInst.instanceColor.needsUpdate = true;
+    peakInst.computeBoundingSphere();
+    worldGroup.add(peakInst);
+
+    if (capSpots.length > 0 && biome.mountainCapColor) {
+      const capGeo = new THREE.ConeGeometry(23, 30, 7);
+      capGeo.translate(0, 58, 0);
+      const capMat = new THREE.MeshStandardMaterial({
+        color: biome.mountainCapColor,
+        roughness: 0.72,
+        flatShading: true,
+      });
+      const capInst = new THREE.InstancedMesh(capGeo, capMat, capSpots.length);
+      capSpots.forEach((cs, idx) => {
+        pDummy.position.set(cs.x, -4, cs.z);
+        pDummy.rotation.set(0, cs.yaw, 0);
+        pDummy.scale.set(cs.sx, cs.sy, cs.sx * 0.85);
+        pDummy.updateMatrix();
+        capInst.setMatrixAt(idx, pDummy.matrix);
+      });
+      capInst.instanceMatrix.needsUpdate = true;
+      capInst.computeBoundingSphere();
+      worldGroup.add(capInst);
+    }
+
+    // Cactus GPU-instanced exclusivos en desiertos y cañones
+    if (biome.foliageMode === 'cactus') {
+      const cSpots = collectClearSpots(110, 12.5, 14.5);
+      if (cSpots.length > 0) {
+        const cactusGeo = mergeGeoParts([
+          (() => { const s = new THREE.CylinderGeometry(0.28, 0.34, 3.6, 6); s.translate(0, 1.8, 0); return s; })(),
+          (() => { const a = new THREE.CylinderGeometry(0.18, 0.22, 1.35, 6); a.rotateZ(Math.PI * 0.42); a.translate(0.58, 2.2, 0); return a; })(),
+          (() => { const b = new THREE.CylinderGeometry(0.18, 0.2, 1.2, 6); b.translate(1.05, 2.75, 0); return b; })(),
+          (() => { const c = new THREE.CylinderGeometry(0.16, 0.2, 1.15, 6); c.rotateZ(-Math.PI * 0.42); c.translate(-0.5, 1.85, 0); return c; })(),
+        ]);
+        const cMat = new THREE.MeshStandardMaterial({ color: 0x3f6b36, roughness: 0.9 });
+        const cInst = new THREE.InstancedMesh(cactusGeo, cMat, cSpots.length);
+        cInst.castShadow = true;
+        cSpots.forEach((sp, i) => {
+          pDummy.position.set(sp.x, 0, sp.z);
+          pDummy.rotation.set(0, sp.idx * 1.4, 0);
+          pDummy.scale.setScalar(0.85 + (sp.idx % 5) * 0.2);
+          pDummy.updateMatrix();
+          cInst.setMatrixAt(i, pDummy.matrix);
+        });
+        cInst.instanceMatrix.needsUpdate = true;
+        cInst.computeBoundingSphere();
+        worldGroup.add(cInst);
+      }
+    }
+
+    // Rocas y cantos rodados GPU-instanced cerca de escapatorias en todos los biomas
+    const rockSpots = collectClearSpots(110, 10.5, 16);
+    if (rockSpots.length > 0 && skin !== 'orbital_station') {
+      const rockGeo = new THREE.DodecahedronGeometry(1.1, 0);
+      rockGeo.scale(1.3, 0.65, 1.0);
+      rockGeo.translate(0, 0.35, 0);
+      const rockMat = new THREE.MeshStandardMaterial({
+        color: biome.mountainColor,
+        roughness: 0.95,
+        metalness: 0.05,
+        flatShading: true,
+      });
+      const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockSpots.length);
+      rockInst.castShadow = true;
+      rockInst.receiveShadow = true;
+      rockSpots.forEach((sp, i) => {
+        pDummy.position.set(sp.x, 0, sp.z);
+        pDummy.rotation.set((sp.idx % 3) * 0.14, sp.idx * 1.3, 0);
+        pDummy.scale.setScalar(0.55 + (sp.idx % 5) * 0.28);
+        pDummy.updateMatrix();
+        rockInst.setMatrixAt(i, pDummy.matrix);
+        pCol.setHex(biome.mountainColor).offsetHSL(0, 0, ((i % 4) - 1.5) * 0.045);
+        rockInst.setColorAt(i, pCol);
+      });
+      rockInst.instanceMatrix.needsUpdate = true;
+      if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
+      rockInst.computeBoundingSphere();
+      worldGroup.add(rockInst);
+    }
+  }
+
   return {
     worldGroup,
     curve,
@@ -3806,6 +4139,7 @@ export function buildCircuit3DWorld(
     isNight,
     isDesert,
     skyColor,
+    biome,
     startPoint,
     startTangent,
     startT: bestT,

@@ -52,16 +52,16 @@ export function MoralRepMeters({
 
   if (compact) {
     return (
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0 font-store">
+      <div className="flex items-center gap-2 short:gap-1 sm:gap-3 shrink-0 font-store">
         {/* MORAL */}
-        <div className="bg-white/85 backdrop-blur-sm border border-sky-200 px-2 sm:px-2.5 py-1 min-w-[74px] sm:min-w-[96px] shadow-sm">
-          <div className="flex items-center justify-between gap-1.5 mb-0.5">
-            <span className="flex items-center gap-1 text-[9px] font-bold text-slate-600 uppercase">
-              <span className="material-symbols-outlined text-[12px] text-sky-600">mood</span>
+        <div className="bg-white/85 backdrop-blur-sm border border-sky-200 px-2 sm:px-2.5 short:px-1.5 py-1 short:py-0.5 min-w-[74px] sm:min-w-[96px] short:min-w-[68px] shadow-sm">
+          <div className="flex items-center justify-between gap-1.5 short:gap-1 mb-0.5">
+            <span className="flex items-center gap-1 short:gap-0.5 text-[9px] short:text-[8px] font-bold text-slate-600 uppercase">
+              <span className="material-symbols-outlined text-[12px] short:text-[11px] text-sky-600">mood</span>
               Moral
             </span>
             <span
-              className="text-[11px] font-extrabold tabular-nums"
+              className="text-[11px] short:text-[10px] font-extrabold tabular-nums"
               style={{ color: moralColor }}
             >
               {m}%
@@ -71,14 +71,14 @@ export function MoralRepMeters({
         </div>
 
         {/* REPUTACIÓN */}
-        <div className="bg-white/85 backdrop-blur-sm border border-amber-200 px-2 sm:px-2.5 py-1 min-w-[82px] sm:min-w-[104px] shadow-sm">
-          <div className="flex items-center justify-between gap-1.5 mb-0.5">
-            <span className="flex items-center gap-1 text-[9px] font-bold text-slate-600 uppercase">
-              <span className="material-symbols-outlined text-[12px] text-amber-600">verified</span>
+        <div className="bg-white/85 backdrop-blur-sm border border-amber-200 px-2 sm:px-2.5 short:px-1.5 py-1 short:py-0.5 min-w-[82px] sm:min-w-[104px] short:min-w-[72px] shadow-sm">
+          <div className="flex items-center justify-between gap-1.5 short:gap-1 mb-0.5">
+            <span className="flex items-center gap-1 short:gap-0.5 text-[9px] short:text-[8px] font-bold text-slate-600 uppercase">
+              <span className="material-symbols-outlined text-[12px] short:text-[11px] text-amber-600">verified</span>
               Rep.
             </span>
             <span
-              className="text-[11px] font-extrabold tabular-nums"
+              className="text-[11px] short:text-[10px] font-extrabold tabular-nums"
               style={{ color: repColor }}
             >
               {r}%
@@ -88,13 +88,13 @@ export function MoralRepMeters({
         </div>
 
         {showFama && (
-          <div className="hidden md:block bg-white/85 backdrop-blur-sm border border-violet-200 px-2.5 py-1 min-w-[90px] shadow-sm">
-            <div className="flex items-center justify-between gap-1.5 mb-0.5">
-              <span className="flex items-center gap-1 text-[9px] font-bold text-violet-700 uppercase">
-                <span className="material-symbols-outlined text-[12px]">star</span>
+          <div className="hidden md:block bg-white/85 backdrop-blur-sm border border-violet-200 px-2.5 short:px-1.5 py-1 short:py-0.5 min-w-[90px] short:min-w-[68px] shadow-sm">
+            <div className="flex items-center justify-between gap-1.5 short:gap-1 mb-0.5">
+              <span className="flex items-center gap-1 short:gap-0.5 text-[9px] short:text-[8px] font-bold text-violet-700 uppercase">
+                <span className="material-symbols-outlined text-[12px] short:text-[11px]">star</span>
                 Fama
               </span>
-              <span className="text-[11px] font-extrabold text-violet-700 tabular-nums">
+              <span className="text-[11px] short:text-[10px] font-extrabold text-violet-700 tabular-nums">
                 {f}%
               </span>
             </div>

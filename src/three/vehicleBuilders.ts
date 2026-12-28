@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CarLivery, DisciplineId, TyreCompoundId } from '../types';
 import { buildProceduralF1Car, ProceduralF1Handle } from './f1Builder';
+import { createCarContactAOShadow, getCarPaintFlakeMaps } from './proceduralTextures';
 
 const VEHICLE_COMPOUND_HEX: Record<TyreCompoundId, number> = {
   S: 0xef4444,
@@ -80,12 +81,33 @@ function createBodyworkPanelTexture(numberText: string, accentHex: string): THRE
 
 function finishParams(finish: CarLivery['finish']) {
   if (finish === 'brillo') {
-    return { roughness: 0.16, metalness: 0.35, clearcoat: 1.0, clearcoatRoughness: 0.06 };
+    return {
+      roughness: 0.12,
+      metalness: 0.46,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.035,
+      envMapIntensity: 1.38,
+      reflectivity: 1.0,
+    };
   }
   if (finish === 'carbono') {
-    return { roughness: 0.42, metalness: 0.55, clearcoat: 0.38, clearcoatRoughness: 0.25 };
+    return {
+      roughness: 0.36,
+      metalness: 0.6,
+      clearcoat: 0.52,
+      clearcoatRoughness: 0.19,
+      envMapIntensity: 1.15,
+      reflectivity: 0.85,
+    };
   }
-  return { roughness: 0.72, metalness: 0.15, clearcoat: 0.05, clearcoatRoughness: 0.6 };
+  return {
+    roughness: 0.64,
+    metalness: 0.18,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.5,
+    envMapIntensity: 0.85,
+    reflectivity: 0.5,
+  };
 }
 
 /**
@@ -103,6 +125,7 @@ export function buildProceduralGTCar(
   const fp = finishParams(livery.finish);
   const carbonTex = createCarbonMicroPixelTexture();
   const bodyTex = createBodyworkPanelTexture(livery.number, livery.accentColor);
+  const flakeMaps = getCarPaintFlakeMaps();
 
   const clampedTier = Math.max(0, Math.min(3, Math.round(tierIndex)));
   const isTouring = clampedTier === 0;
@@ -112,25 +135,35 @@ export function buildProceduralGTCar(
   const primaryMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.primaryColor),
     map: bodyTex,
+    normalMap: flakeMaps.normalMap,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    roughnessMap: flakeMaps.roughnessMap,
     ...fp,
   });
   const secondaryMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.secondaryColor),
-    roughness: Math.min(0.85, fp.roughness + 0.14),
-    metalness: 0.28,
-    clearcoat: fp.clearcoat * 0.65,
+    normalMap: flakeMaps.normalMap,
+    normalScale: new THREE.Vector2(0.12, 0.12),
+    roughness: Math.min(0.82, fp.roughness + 0.1),
+    metalness: 0.36,
+    clearcoat: fp.clearcoat * 0.82,
+    clearcoatRoughness: Math.min(0.45, fp.clearcoatRoughness + 0.03),
+    envMapIntensity: fp.envMapIntensity * 0.92,
   });
   const accentMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.accentColor),
-    roughness: 0.24,
-    metalness: 0.48,
-    clearcoat: 0.9,
+    roughness: 0.17,
+    metalness: 0.54,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.32,
   });
   const carbonMat = new THREE.MeshStandardMaterial({
     map: carbonTex,
     color: 0xffffff,
-    roughness: 0.58,
-    metalness: 0.28,
+    roughness: 0.54,
+    metalness: 0.3,
+    envMapIntensity: 0.9,
   });
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x071722,
@@ -453,6 +486,7 @@ export function buildProceduralGTCar(
     tyreStripeMat.emissive.setHex(hex);
   };
 
+  group.add(createCarContactAOShadow(2.48, 5.25));
   return { group, wheelMeshes, updateLivery, updateTyreCompound };
 }
 
@@ -469,33 +503,47 @@ export function buildProceduralEnduranceCar(livery: CarLivery): ProceduralF1Hand
   const fp = finishParams(livery.finish);
   const carbonTex = createCarbonMicroPixelTexture();
   const bodyTex = createBodyworkPanelTexture(livery.number, livery.accentColor);
+  const flakeMaps = getCarPaintFlakeMaps();
 
   const primaryMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.primaryColor),
     map: bodyTex,
+    normalMap: flakeMaps.normalMap,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    roughnessMap: flakeMaps.roughnessMap,
     ...fp,
   });
   const solidPrimaryMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.primaryColor),
+    normalMap: flakeMaps.normalMap,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    roughnessMap: flakeMaps.roughnessMap,
     ...fp,
   });
   const secondaryMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.secondaryColor),
-    roughness: Math.min(0.84, fp.roughness + 0.14),
-    metalness: 0.34,
-    clearcoat: fp.clearcoat * 0.72,
+    normalMap: flakeMaps.normalMap,
+    normalScale: new THREE.Vector2(0.12, 0.12),
+    roughness: Math.min(0.82, fp.roughness + 0.1),
+    metalness: 0.38,
+    clearcoat: fp.clearcoat * 0.85,
+    clearcoatRoughness: Math.min(0.45, fp.clearcoatRoughness + 0.03),
+    envMapIntensity: fp.envMapIntensity * 0.94,
   });
   const accentMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(livery.accentColor),
-    roughness: 0.2,
-    metalness: 0.52,
-    clearcoat: 0.94,
+    roughness: 0.16,
+    metalness: 0.56,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.038,
+    envMapIntensity: 1.35,
   });
   const carbonMat = new THREE.MeshStandardMaterial({
     map: carbonTex,
     color: 0xffffff,
-    roughness: 0.52,
-    metalness: 0.3,
+    roughness: 0.5,
+    metalness: 0.32,
+    envMapIntensity: 0.94,
   });
   const canopyGlassMat = new THREE.MeshPhysicalMaterial({
     color: 0x071b28,
@@ -904,6 +952,7 @@ export function buildProceduralEnduranceCar(livery: CarLivery): ProceduralF1Hand
     tyreStripeMat.emissive.setHex(hex);
   };
 
+  group.add(createCarContactAOShadow(2.58, 5.5));
   return { group, wheelMeshes, updateLivery, updateTyreCompound };
 }
 

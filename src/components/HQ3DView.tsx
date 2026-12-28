@@ -5,6 +5,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isTyreBuildingUnlocked, useGame } from '../context/GameContext';
 import { afterDraw, detectSoftwareGl, disposeObject3D } from '../three/f1Builder';
 import { buildHQ3DCampus, HQCampusBuild } from '../three/hq3DBuilder';
+import {
+  createCinematicComposer,
+  STUDIO_GRADE_PRESETS,
+} from '../three/volumetricSkyAndEffects';
 import { HQBuildingId, HQModuleId } from '../types';
 
 const BUILDING_LABELS: { id: HQBuildingId; label: string; icon: string }[] = [
@@ -175,6 +179,7 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
     if (!isSw) {
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.radius = 4.5;
       sun.shadow.camera.left = -46;
       sun.shadow.camera.right = 46;
       sun.shadow.camera.top = 46;
@@ -274,6 +279,17 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
     };
     controls.addEventListener('start', onUserOrbitStart);
 
+    const cinematic = createCinematicComposer(
+      renderer,
+      scene,
+      camera,
+      width,
+      height,
+      isSw,
+      skyModeRef.current === 'night' ? STUDIO_GRADE_PRESETS.hqNight : STUDIO_GRADE_PRESETS.hqDay
+    );
+    let lastGradeNight = skyModeRef.current === 'night';
+
     const timer = new THREE.Timer();
     timer.connect(document);
     let rafId = 0;
@@ -286,6 +302,12 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
       const dt = Math.min(0.06, Math.max(0.001, timer.getDelta()));
       const elapsed = timer.getElapsed();
       const isNight = skyModeRef.current === 'night';
+      if (isNight !== lastGradeNight) {
+        lastGradeNight = isNight;
+        cinematic.setGrade(
+          isNight ? STUDIO_GRADE_PRESETS.hqNight : STUDIO_GRADE_PRESETS.hqDay
+        );
+      }
 
       daySkyDome.visible = !isNight;
       nightSkyDome.visible = isNight;
@@ -354,7 +376,7 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
       campus.update(dt, elapsed, isNight);
 
       controls.update();
-      renderer.render(scene, camera);
+      cinematic.render(elapsed);
 
       const scheduleNext = () => {
         if (!disposed) rafId = requestAnimationFrame(tick);
@@ -385,6 +407,7 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      cinematic.setSize(w, h);
     };
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
@@ -402,6 +425,7 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       timer.dispose();
       controls.dispose();
+      cinematic.dispose();
       disposeObject3D(scene);
       envTarget.dispose();
       pmrem.dispose();
@@ -491,19 +515,19 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
   };
 
   return (
-    <div className="flex flex-col lg:h-full lg:min-h-0 gap-2.5 sm:gap-3 font-store text-slate-900">
+    <div className="flex flex-col md:h-full md:min-h-0 short:h-full short:min-h-0 gap-2.5 sm:gap-3 short:gap-1.5 font-store text-slate-900">
       {/* Cabecera compacta translúcida */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-white/85 backdrop-blur-md border border-white/95 shadow-sm px-4 py-2.5">
-        <div className="min-w-0">
-          <span className="text-[11px] font-extrabold text-sky-700 block">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 short:gap-1.5 bg-white/85 backdrop-blur-md border border-white/95 shadow-sm px-4 py-2.5 short:px-2.5 short:py-1">
+        <div className="min-w-0 flex items-baseline gap-2">
+          <span className="text-[11px] short:hidden font-extrabold text-sky-700 block">
             Cuartel General 3D · {story.teamName}
           </span>
-          <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 truncate leading-tight">
+          <h2 className="text-lg sm:text-2xl short:text-sm font-extrabold text-slate-900 truncate leading-tight">
             Campus Técnico
           </h2>
         </div>
-        <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-          <div className="text-xs font-semibold text-slate-600 flex flex-wrap items-center gap-3 sm:gap-4 tabular-nums">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4 short:gap-2">
+          <div className="text-xs short:text-[11px] font-semibold text-slate-600 flex flex-wrap items-center gap-3 sm:gap-4 short:gap-2 tabular-nums">
             <span>
               Presupuesto{' '}
               <strong className="text-emerald-700 font-extrabold">€{story.budgetM.toFixed(2)}M</strong>
@@ -527,9 +551,9 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
             <button
               type="button"
               onClick={onBackToCampus}
-              className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors whitespace-nowrap"
+              className="px-3.5 py-2 short:px-2.5 short:py-1 rounded-xl short:rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs short:text-[11px] font-extrabold flex items-center gap-1 cursor-pointer shadow-sm transition-colors whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-base">west</span>
+              <span className="material-symbols-outlined text-base short:text-sm">west</span>
               Volver al Campus
             </button>
           )}
@@ -537,17 +561,17 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
       </div>
 
       {/* Panel del Edificio conectados en la misma pantalla */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 short:grid-cols-12 gap-3 short:gap-2">
         {/* Visor 3D Satélite */}
-        <div className="lg:col-span-7 xl:col-span-8 relative border border-white/90 bg-sky-100 shadow-[0_12px_32px_rgba(14,116,144,0.14)] overflow-hidden min-h-[250px] sm:min-h-[320px] lg:min-h-0">
-          <div ref={mountRef} className="w-full h-full min-h-[250px] sm:min-h-[320px] lg:min-h-0" />
+        <div className="md:col-span-6 lg:col-span-7 xl:col-span-8 short:col-span-6 relative border border-white/90 bg-sky-100 shadow-[0_12px_32px_rgba(14,116,144,0.14)] overflow-hidden min-h-[200px] md:min-h-0 short:min-h-0">
+          <div ref={mountRef} className="w-full h-full min-h-[200px] md:min-h-0 short:min-h-0" />
 
           {/* Controles mínimos en esquina: solo Satélite y Sol/Luna */}
-          <div className="absolute bottom-2.5 right-2.5 z-10 bg-white/88 backdrop-blur-md border border-white p-1 flex items-center gap-1 shadow-lg">
+          <div className="absolute bottom-2.5 right-2.5 short:bottom-1.5 short:right-1.5 z-10 bg-white/88 backdrop-blur-md border border-white p-1 short:p-0.5 flex items-center gap-1 short:gap-0.5 shadow-lg">
             <button
               type="button"
               onClick={() => setCameraFocus('satellite')}
-              className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-colors ${
+              className={`w-9 h-9 short:w-7 short:h-7 flex items-center justify-center cursor-pointer transition-colors ${
                 cameraFocus === 'satellite'
                   ? 'bg-sky-600 text-white'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -555,15 +579,15 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
               title="Vista satélite"
               aria-label="Vista satélite"
             >
-              <span className="material-symbols-outlined text-[18px]">public</span>
+              <span className="material-symbols-outlined text-[18px] short:text-[15px]">public</span>
             </button>
 
-            <div className="w-px h-5 bg-slate-300" />
+            <div className="w-px h-5 short:h-4 bg-slate-300" />
 
             <button
               type="button"
               onClick={() => setSkyMode('day')}
-              className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-colors ${
+              className={`w-9 h-9 short:w-7 short:h-7 flex items-center justify-center cursor-pointer transition-colors ${
                 skyMode === 'day'
                   ? 'bg-amber-400 text-slate-950'
                   : 'text-slate-600 hover:text-amber-700 hover:bg-amber-50'
@@ -571,13 +595,13 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
               title="Día"
               aria-label="Día"
             >
-              <span className="material-symbols-outlined text-[18px]">light_mode</span>
+              <span className="material-symbols-outlined text-[18px] short:text-[15px]">light_mode</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSkyMode('night')}
-              className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-colors ${
+              className={`w-9 h-9 short:w-7 short:h-7 flex items-center justify-center cursor-pointer transition-colors ${
                 skyMode === 'night'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-600 hover:text-indigo-700 hover:bg-indigo-50'
@@ -585,15 +609,15 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
               title="Noche"
               aria-label="Noche"
             >
-              <span className="material-symbols-outlined text-[18px]">dark_mode</span>
+              <span className="material-symbols-outlined text-[18px] short:text-[15px]">dark_mode</span>
             </button>
           </div>
         </div>
 
         {/* Panel del Edificio conectado al instante en la misma pantalla */}
-        <section className="lg:col-span-5 xl:col-span-4 bg-white/85 backdrop-blur-md border border-white/95 shadow-[0_12px_32px_rgba(14,116,144,0.12)] p-3.5 sm:p-4 flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto custom-scrollbar">
+        <section className="md:col-span-6 lg:col-span-5 xl:col-span-4 short:col-span-6 bg-white/85 backdrop-blur-md border border-white/95 shadow-[0_12px_32px_rgba(14,116,144,0.12)] p-3.5 sm:p-4 short:p-2 flex flex-col gap-3 short:gap-2 min-h-0 overflow-y-auto custom-scrollbar">
           {/* Selector rápido de edificio conectado con la vista 3D */}
-          <div className="grid grid-cols-5 gap-1 border-b border-slate-200 pb-2.5 shrink-0">
+          <div className="grid grid-cols-5 gap-1 border-b border-slate-200 pb-2.5 short:pb-1.5 shrink-0">
             {BUILDING_LABELS.map((b) => {
               const active = selectedBuilding === b.id;
               const locked = b.id === 'tyres' && !tyresUnlocked;
@@ -605,22 +629,22 @@ export function HQ3DView({ onBackToCampus }: { onBackToCampus?: () => void } = {
                     setSelectedBuilding(b.id);
                     setCameraFocus(b.id);
                   }}
-                  className={`py-2 px-0.5 min-h-[46px] flex flex-col items-center justify-center gap-1 border font-bold text-[9.5px] cursor-pointer transition-colors ${
+                  className={`py-2 short:py-1 px-0.5 min-h-[46px] short:min-h-[34px] flex flex-col items-center justify-center gap-1 short:gap-0.5 border font-bold text-[9.5px] short:text-[8.5px] cursor-pointer transition-colors ${
                     active
                       ? 'border-sky-600 bg-sky-600 text-white shadow-sm'
                       : 'border-slate-200 bg-white/80 text-slate-700 hover:bg-white'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-base leading-none">
+                  <span className="material-symbols-outlined text-base short:text-sm leading-none">
                     {locked ? 'lock' : b.icon}
                   </span>
-                  <span className="leading-none whitespace-nowrap">{b.label}</span>
+                  <span className="leading-none truncate max-w-full">{b.label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div key={selectedBuilding} className="animate-msg-slide space-y-3">
+          <div key={selectedBuilding} className="animate-msg-slide space-y-3 short:space-y-2">
             {selectedBuilding === 'engine' && (
               <div className="space-y-2.5">
                 <span className="text-xs font-extrabold text-rose-700 block">

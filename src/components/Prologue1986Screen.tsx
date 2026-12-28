@@ -3,7 +3,7 @@ import { ASSETS, CIRCUITS_CALENDAR, DISCIPLINES_CONFIG } from '../data/gameData'
 import { useGame } from '../context/GameContext';
 import { CarLivery, DisciplineId } from '../types';
 import { CircuitTrack2D, TrackCarMarker } from './CircuitTrack2D';
-import { PrologueCrash3D } from './PrologueCrash3D';
+import { PrologueCrash3D, PrologueCrashPhaseEvent } from './PrologueCrash3D';
 import type { CameraMode3D, RaceCar3DInput } from './RaceTrack3D';
 
 const RaceTrack3D = lazy(() =>
@@ -36,13 +36,9 @@ interface PrologueProfile {
   blackHeader: string;
   blackTitle: string;
   blackSub: string;
-  redFlagBadge: string;
-  redFlagTitle: string;
-  camStatusActive: string;
-  camStatusDone: string;
-  subStage1: string;
-  subStage2: string;
-  subStage3: string;
+  camLocation: string;
+  camCode: string;
+  baseClockPrefix: string;
   jumpLabel: string;
   jumpBody: string;
   rivals: { name: string; num: string; color: string; skill: number; dist: number }[];
@@ -69,19 +65,11 @@ const PROLOGUE_PROFILES: Record<DisciplineId, PrologueProfile> = {
     blackHeader: 'ITALIA 1986 · BANDERA AMARILLA TOTAL',
     blackTitle: 'SAFETY CAR',
     blackSub: 'FALLO CRÍTICO REPORTADO EN CURVA PARABÓLICA...',
-    redFlagBadge: 'BANDERA ROJA · ITALIA 1986',
-    redFlagTitle: 'INCIDENTE E INCENDIO EN PARABÓLICA',
-    camStatusActive: 'FUEGO ACTIVO EN COCKPIT',
-    camStatusDone: 'PILOTO EVACUADO',
-    subStage1:
-      '¡Fallo súbito de suspensión trasera al entrar en la Parabólica! El coche pierde el control hacia el muro...',
-    subStage2:
-      '¡IMPACTO BRUTAL CONTRA LAS PROTECCIONES! El interior del cockpit y el motor estallan en llamas.',
-    subStage3:
-      'El fuego devora el monoplaza #27 mientras el equipo de rescate interviene entre las llamas y extrae al piloto con vida.',
-    jumpLabel: 'ITALIA 1986 → PADDOCK 2026',
-    jumpBody:
-      'Aquel incendio puso fin a tu etapa al volante, pero 40 años después una nueva notificación acaba de iluminar tu tablet oficial en Monoplazas...',
+    camLocation: 'ITALIA 1986 · PARABÓLICA',
+    camCode: 'CAM 04 · PISTA',
+    baseClockPrefix: '15:42:',
+    jumpLabel: '1986 → 2026',
+    jumpBody: '40 años después, una nueva oferta acaba de llegar a tu tablet.',
     rivals: [
       { name: 'Prost', num: '1', color: '#f8fafc', skill: 90, dist: 1.18 },
       { name: 'Senna', num: '12', color: '#111827', skill: 92, dist: 1.15 },
@@ -113,19 +101,11 @@ const PROLOGUE_PROFILES: Record<DisciplineId, PrologueProfile> = {
     blackHeader: 'ALEMANIA 1994 · DILUVIO EN PISTA',
     blackTitle: 'BANDERA ROJA',
     blackSub: 'AQUAPLANING MÚLTIPLE EN EL ARCO DEL ESTADIO...',
-    redFlagBadge: 'BANDERA ROJA · ALEMANIA 1994',
-    redFlagTitle: 'AQUAPLANING BAJO TORMENTA · TURISMO #94',
-    camStatusActive: 'ASISTENCIA GT EN CAMINO',
-    camStatusDone: 'PILOTO RESCATADO DEL TURISMO',
-    subStage1:
-      '¡La tormenta inunda la trazada! El Turismo #94 pierde adherencia total sobre un charco en plena frenada...',
-    subStage2:
-      '¡IMPACTO LATERAL CONTRA LAS BARRERAS! Las asistencias y el coche de rescate salen bajo la lluvia.',
-    subStage3:
-      'Los comisarios abren la puerta del turismo accidentado y ponen a salvo al piloto entre la densa cortina de agua.',
-    jumpLabel: 'ALEMANIA 1994 → BOXES GT 2026',
-    jumpBody:
-      'Aquel golpe bajo el diluvio cerró tu ciclo al volante, pero en 2026 recibes una oferta urgente para dirigir tu propio equipo de GT & Turismos.',
+    camLocation: 'ALEMANIA 1994 · ESTADIO',
+    camCode: 'CAM 02 · PISTA',
+    baseClockPrefix: '16:18:',
+    jumpLabel: '1994 → 2026',
+    jumpBody: 'En 2026 recibes una oferta para dirigir tu propio equipo de GT.',
     rivals: [
       { name: 'Larini', num: '8', color: '#dc2626', skill: 90, dist: 1.18 },
       { name: 'Ludwig', num: '1', color: '#111827', skill: 91, dist: 1.15 },
@@ -157,19 +137,11 @@ const PROLOGUE_PROFILES: Record<DisciplineId, PrologueProfile> = {
     blackHeader: '24H DE FRANCIA 1999 · SESIÓN NOCTURNA',
     blackTitle: 'INCIDENTE 24H',
     blackSub: 'PÉRDIDA DE CARGA AERODINÁMICA EN RECTA DE MADRUGADA...',
-    redFlagBadge: 'SAFETY CAR NOCTURNO · 24H 1999',
-    redFlagTitle: 'SALIDA DE PISTA A ALTA VELOCIDAD · PROTOTIPO #99',
-    camStatusActive: 'RESCATE NOCTURNO EN SECTOR 2',
-    camStatusDone: 'PILOTO EXTRAÍDO DEL PROTOTIPO',
-    subStage1:
-      '03:40 de la madrugada: el prototipo #99 despega levemente en el rasante de la recta larga bajo los focos...',
-    subStage2:
-      '¡COLISIÓN CONTRA LAS PROTECCIONES EN LA CHICANE! El equipo médico acude de inmediato en la oscuridad.',
-    subStage3:
-      'Los comisarios iluminan la cabina cerrada del prototipo y extraen ileso al piloto tras el impacto.',
-    jumpLabel: 'FRANCIA 1999 → MURO 24H 2026',
-    jumpBody:
-      'La noche de 1999 te apartó del cockpit, pero hoy en 2026 una escudería histórica de Resistencia reclama tu liderazgo desde el muro.',
+    camLocation: '24H 1999 · 03:40',
+    camCode: 'CAM 07 · RECTA',
+    baseClockPrefix: '03:40:',
+    jumpLabel: '1999 → 2026',
+    jumpBody: 'Hoy, en 2026, una escudería de Resistencia te espera en el muro.',
     rivals: [
       { name: 'Kristensen', num: '17', color: '#111827', skill: 92, dist: 1.18 },
       { name: 'Brundle', num: '2', color: '#dc2626', skill: 90, dist: 1.15 },
@@ -281,7 +253,12 @@ export function Prologue1986Screen() {
   const [showTower, setShowTower] = useState(true);
   const [showMobileTower, setShowMobileTower] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [crashStageSec, setCrashStageSec] = useState(0);
+  const [crashPhase, setCrashPhase] = useState<PrologueCrashPhaseEvent>({
+    elapsed: 0,
+    impacted: false,
+    cuttingOut: false,
+    audioActive: false,
+  });
 
   const speedRef = useRef(speedMult);
   speedRef.current = speedMult;
@@ -374,33 +351,20 @@ export function Prologue1986Screen() {
     }
   }, [stage, elapsedSec]);
 
-  // Secuencia: Negro -> Animación 3D Accidente & Rescate (6.5s) -> Salto a 2026 (2.2s) -> Tablet Lockscreen
+  // Secuencia cinematográfica breve: Corte negro (0.9s) -> Grabación cámara externa -> Salto a 2026 (1.9s)
   useEffect(() => {
     if (stage === 'safety_car_black') {
       const t = window.setTimeout(() => {
-        setCrashStageSec(0);
+        setCrashPhase({ elapsed: 0, impacted: false, cuttingOut: false, audioActive: false });
         setStage('crash_animation');
-      }, 2100);
+      }, 950);
       return () => clearTimeout(t);
-    }
-
-    if (stage === 'crash_animation') {
-      const interval = window.setInterval(() => {
-        setCrashStageSec((s) => s + 0.25);
-      }, 250);
-      const t = window.setTimeout(() => {
-        setStage('jump_2026');
-      }, 6500);
-      return () => {
-        clearInterval(interval);
-        clearTimeout(t);
-      };
     }
 
     if (stage === 'jump_2026') {
       const t = window.setTimeout(() => {
         open2026TabletOffer();
-      }, 2200);
+      }, 1900);
       return () => clearTimeout(t);
     }
   }, [stage, open2026TabletOffer]);
@@ -457,111 +421,97 @@ export function Prologue1986Screen() {
 
   if (stage === 'safety_car_black') {
     return (
-      <div className="min-h-screen bg-black flex flex-col items-center justify-center p-6 text-center select-none">
-        <div
-          className={`border-2 px-10 py-6 space-y-2 ${
-            selectedDiscipline === 'gt'
-              ? 'border-red-500 bg-red-600/15 shadow-[0_0_50px_rgba(239,68,68,0.35)]'
-              : selectedDiscipline === 'resistencia'
-                ? 'border-cyan-400 bg-cyan-500/10 shadow-[0_0_50px_rgba(6,182,212,0.3)]'
-                : 'border-amber-400 bg-amber-500/10 shadow-[0_0_50px_rgba(245,158,11,0.3)]'
-          }`}
-        >
-          <span
-            className={`font-label-caps text-xs tracking-[4px] block ${
-              selectedDiscipline === 'gt'
-                ? 'text-red-300'
-                : selectedDiscipline === 'resistencia'
-                  ? 'text-cyan-300'
-                  : 'text-amber-300'
-            }`}
-          >
-            {profile.blackHeader}
-          </span>
-          <h1
-            className={`font-display-lg text-4xl sm:text-6xl tracking-[6px] ${
-              selectedDiscipline === 'gt'
-                ? 'text-red-400'
-                : selectedDiscipline === 'resistencia'
-                  ? 'text-cyan-300'
-                  : 'text-amber-400'
-            }`}
-          >
-            {profile.blackTitle}
-          </h1>
-          <p className="font-data-mono text-xs text-white/70">{profile.blackSub}</p>
-        </div>
+      <div className="h-[100dvh] bg-black flex flex-col items-center justify-center p-6 text-center select-none">
+        <span className="font-data-mono text-[11px] tracking-[5px] text-white/50">
+          {profile.camLocation}
+        </span>
       </div>
     );
   }
 
   if (stage === 'crash_animation') {
-    const rescueSubtitle =
-      crashStageSec < 1.5
-        ? profile.subStage1
-        : crashStageSec < 3.6
-          ? profile.subStage2
-          : profile.subStage3;
+    const secs = Math.floor(crashPhase.elapsed);
+    const frames = Math.floor((crashPhase.elapsed % 1) * 25);
+    const tc = `${profile.baseClockPrefix}${String(12 + secs).padStart(2, '0')}:${String(frames).padStart(2, '0')}`;
 
     return (
-      <div className="min-h-screen bg-[#05060a] text-white flex flex-col justify-between p-4 sm:p-8">
-        <div className="max-w-[1200px] w-full mx-auto flex items-center justify-between border-b border-red-500/40 pb-3">
-          <div className="flex items-center gap-3">
-            <span className="px-3 py-1 bg-red-600 text-white font-label-caps text-[10px]">
-              {profile.redFlagBadge}
-            </span>
-            <span className="font-headline-md text-sm text-red-300">{profile.redFlagTitle}</span>
-          </div>
+      <div className="relative h-[100dvh] w-full bg-black overflow-hidden select-none">
+        <PrologueCrash3D
+          discipline={selectedDiscipline}
+          audioEnabled={settings.audioEnabled !== false}
+          onPhaseChange={setCrashPhase}
+          onComplete={() => setStage('jump_2026')}
+        />
+
+        {/* Sutil textura de monitor de cinta VHS / archivo sin backdrop-filter */}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-20"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(0,0,0,0.45) 0px, rgba(0,0,0,0.45) 1px, transparent 1px, transparent 3px)',
+          }}
+        />
+
+        {/* Esquinas discretas del visor de cámara */}
+        <div className="pointer-events-none absolute inset-4 sm:inset-6 short:inset-3">
+          <div className="absolute top-0 left-0 w-5 h-5 border-t-2 border-l-2 border-white/55" />
+          <div className="absolute top-0 right-0 w-5 h-5 border-t-2 border-r-2 border-white/55" />
+          <div className="absolute bottom-0 left-0 w-5 h-5 border-b-2 border-l-2 border-white/55" />
+          <div className="absolute bottom-0 right-0 w-5 h-5 border-b-2 border-r-2 border-white/55" />
+        </div>
+
+        {/* Visor minimalista (cero párrafos, máximo realismo) */}
+        <div className="pointer-events-none absolute top-6 left-7 sm:top-8 sm:left-9 short:top-5 short:left-6 flex items-center gap-3 font-data-mono text-[11px] sm:text-xs text-white/90 tracking-[2px]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-2 h-2 bg-red-600" />
+            REC
+          </span>
+          <span className="text-white/75 tabular-nums">{tc}</span>
+        </div>
+
+        <div className="absolute top-6 right-7 sm:top-8 sm:right-9 short:top-5 short:right-6 flex items-center gap-3">
+          <span className="hidden sm:inline short:hidden font-data-mono text-[11px] tracking-[2px] text-white/70">
+            {profile.camLocation}
+          </span>
           <button
             type="button"
             onClick={() => setStage('jump_2026')}
-            className="px-4 py-2 border border-white/25 hover:border-primary-fixed-dim font-label-caps text-[10px] text-white cursor-pointer"
+            className="px-3 py-1.5 bg-black/55 hover:bg-black/80 border border-white/30 font-data-mono text-[10px] tracking-[2px] text-white/90 cursor-pointer transition-colors"
           >
-            SALTAR A 2026 →
+            SALTAR →
           </button>
         </div>
 
-        <div className="max-w-[1200px] w-full mx-auto my-auto space-y-4 py-4">
-          <div className="relative border border-red-500/50 overflow-hidden shadow-[0_0_50px_rgba(224,6,0,0.28)]">
-            <PrologueCrash3D discipline={selectedDiscipline} />
-            <div className="absolute top-3 left-3 bg-black/80 border border-red-500/50 px-3 py-1.5 font-data-mono text-[11px] text-red-300">
-              CÁMARA DE RESCATE · SECTOR 3 ·{' '}
-              {crashStageSec < 3.5 ? profile.camStatusActive : profile.camStatusDone}
-            </div>
-          </div>
-
-          <div className="bg-[#0e1017] border border-red-500/40 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <span className="font-label-caps text-[10px] text-amber-400 block">
-                RADIO DE EMERGENCIA · CONTROL DE CARRERA
-              </span>
-              <p className="text-sm sm:text-base text-white mt-1">{rescueSubtitle}</p>
-            </div>
-            <div className="font-data-mono text-xs text-emerald-400 shrink-0">
-              {crashStageSec >= 3.6 ? 'ESTADO: RESCATE COMPLETADO ✓' : 'RESCATE EN CURSO...'}
-            </div>
-          </div>
+        <div className="pointer-events-none absolute bottom-6 left-7 sm:bottom-8 sm:left-9 short:bottom-5 short:left-6 font-data-mono text-[10px] sm:text-[11px] tracking-[2.5px] text-white/65 flex items-center gap-3">
+          <span>{profile.camCode}</span>
+          {crashPhase.impacted && (
+            <span className="text-red-400">#{profile.livery.number}</span>
+          )}
         </div>
+
+        {/* Corte a negro abrupto al soltar la cámara */}
+        <div
+          className="pointer-events-none absolute inset-0 bg-black transition-opacity duration-300"
+          style={{ opacity: crashPhase.cuttingOut ? 1 : 0 }}
+        />
       </div>
     );
   }
 
   if (stage === 'jump_2026') {
     return (
-      <div className="min-h-screen bg-black flex flex-col items-center justify-center p-8 text-center space-y-5">
-        <span className="font-label-caps text-xs tracking-[5px] text-primary-fixed-dim">
+      <div className="h-[100dvh] bg-black flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <span className="font-data-mono text-xs tracking-[5px] text-primary-fixed-dim">
           {profile.jumpLabel}
         </span>
-        <h1 className="font-display-lg text-5xl sm:text-7xl text-white">AÑO 2026</h1>
-        <p className="text-base text-on-surface-variant max-w-xl leading-relaxed">
-          {profile.jumpBody}
-        </p>
+        <h1 className="font-display-lg text-5xl sm:text-7xl short:text-4xl text-white">2026</h1>
+        <p className="text-sm sm:text-base text-white/70 max-w-md">{profile.jumpBody}</p>
         <button
           type="button"
           onClick={open2026TabletOffer}
-          className="px-6 py-3 bg-primary-fixed-dim text-on-primary font-label-caps text-xs cursor-pointer"
+          className="px-6 py-2.5 bg-primary-fixed-dim text-on-primary font-label-caps text-xs cursor-pointer"
         >
-          ABRIR TABLET DEL MÁNAGER →
+          ABRIR TABLET →
         </button>
       </div>
     );

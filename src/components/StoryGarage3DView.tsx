@@ -7,6 +7,10 @@ import { useGame } from '../context/GameContext';
 import { DISCIPLINES_CONFIG } from '../data/gameData';
 import { afterDraw, detectSoftwareGl, disposeObject3D } from '../three/f1Builder';
 import { buildOnlineGarage3D, OnlineGarage3DBuild } from '../three/onlineGarage3DBuilder';
+import {
+  createCinematicComposer,
+  STUDIO_GRADE_PRESETS,
+} from '../three/volumetricSkyAndEffects';
 import { CarLivery, DisciplineId } from '../types';
 import { CarDesignControls } from './CarDesignControls';
 
@@ -86,7 +90,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 0.96;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -94,13 +98,13 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xdfe8f2);
-    scene.fog = new THREE.FogExp2(0xdfe8f2, 0.022);
+    scene.background = new THREE.Color(0xc2cedd);
+    scene.fog = new THREE.Fog(0xc2cedd, 19, 46);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
-    scene.environmentIntensity = 0.92;
+    scene.environmentIntensity = 0.64;
     roomEnv.dispose();
     pmrem.dispose();
 
@@ -119,14 +123,15 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
       0
     );
 
-    const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x94a3b8, 0.88);
+    const hemi = new THREE.HemisphereLight(0xeef6ff, 0x64748b, 0.56);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff7e6, 1.85);
+    const keyLight = new THREE.DirectionalLight(0xfff5e4, 1.4);
     keyLight.position.set(6, 9, 6);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.radius = 4.5;
       keyLight.shadow.camera.left = -4.5;
       keyLight.shadow.camera.right = 4.5;
       keyLight.shadow.camera.top = 4.5;
@@ -136,13 +141,13 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.72);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.68);
     rimLight.position.set(-6, 4.5, -5);
     scene.add(rimLight);
 
     if (!isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      const softbox = new THREE.RectAreaLight(0xffffff, 3.2, 8, 2.2);
+      const softbox = new THREE.RectAreaLight(0xffffff, 1.25, 8, 2.2);
       softbox.position.set(0, 4.75, 0);
       softbox.lookAt(0, 0, 0);
       scene.add(softbox);
@@ -157,6 +162,16 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
       bannerTitle: `SHOWROOM 3D · ${initCar.teamName.slice(0, 18).toUpperCase()}`,
     });
     scene.add(garage.root);
+
+    const cinematic = createCinematicComposer(
+      renderer,
+      scene,
+      camera,
+      width,
+      height,
+      isSoftwareGl,
+      STUDIO_GRADE_PRESETS.garage
+    );
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -212,7 +227,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
 
       garage.update(dt, elapsed, !isSoftwareGl && autoRotateRef.current);
       controls.update();
-      renderer.render(scene, camera);
+      cinematic.render(elapsed);
 
       const next = () => {
         if (!disposed) rafId = requestAnimationFrame(tick);
@@ -239,6 +254,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      cinematic.setSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
@@ -251,6 +267,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
       ro.disconnect();
       timer.dispose();
       controls.dispose();
+      cinematic.dispose();
       disposeObject3D(scene);
       if (scene.environment) scene.environment.dispose();
       renderer.dispose();
@@ -287,7 +304,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
   );
 
   return (
-    <div className="relative w-full h-full min-h-[540px] overflow-hidden bg-slate-200 font-store text-slate-900">
+    <div className="relative w-full h-full min-h-0 overflow-hidden bg-slate-200 font-store text-slate-900">
       <div ref={mountRef} className="w-full h-full" />
 
       {webglError && (
@@ -300,20 +317,20 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
 
       {/* PANEL LATERAL IZQUIERDO: Diseño 3D en vivo + Estado de Piezas */}
       {!hudHidden && (
-        <aside className="absolute top-3 left-3 sm:top-4 sm:left-4 bottom-20 w-[calc(100%-24px)] sm:w-[365px] z-10 bg-white/92 border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
-          <div className="p-3.5 border-b border-slate-200 bg-sky-50/75 flex items-center justify-between gap-2 shrink-0">
+        <aside className="absolute top-3 left-3 sm:top-4 sm:left-4 short:top-2 short:left-2 bottom-20 short:bottom-2 w-[calc(100%-24px)] sm:w-[340px] lg:w-[365px] short:w-[270px] z-10 bg-white/92 border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+          <div className="p-3.5 short:px-2.5 short:py-1.5 border-b border-slate-200 bg-sky-50/75 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
-              <span className="text-[11px] font-bold text-sky-700 block truncate">
+              <span className="text-[11px] short:text-[9px] font-bold text-sky-700 block truncate leading-tight">
                 {categoryName}
               </span>
-              <span className="text-base font-extrabold text-slate-900 truncate block">
+              <span className="text-base short:text-xs font-extrabold text-slate-900 truncate block leading-tight">
                 {story.teamName}
               </span>
             </div>
 
             <div className="text-right tabular-nums shrink-0">
-              <span className="text-[10px] font-bold text-slate-500 block">Integridad</span>
-              <span className="text-base font-extrabold text-slate-900">{avgHealth}%</span>
+              <span className="text-[10px] short:text-[8.5px] font-bold text-slate-500 block leading-tight">Integridad</span>
+              <span className="text-base short:text-xs font-extrabold text-slate-900 leading-tight">{avgHealth}%</span>
             </div>
           </div>
 
@@ -321,7 +338,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
             <button
               type="button"
               onClick={() => setSideTab('design')}
-              className={`py-2.5 text-xs font-extrabold cursor-pointer transition-colors ${
+              className={`py-2.5 short:py-1.5 text-xs short:text-[11px] font-extrabold cursor-pointer transition-colors ${
                 sideTab === 'design'
                   ? 'bg-sky-600 text-white'
                   : 'text-slate-700 hover:bg-white'
@@ -332,7 +349,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
             <button
               type="button"
               onClick={() => setSideTab('parts')}
-              className={`py-2.5 text-xs font-extrabold cursor-pointer transition-colors ${
+              className={`py-2.5 short:py-1.5 text-xs short:text-[11px] font-extrabold cursor-pointer transition-colors ${
                 sideTab === 'parts'
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-700 hover:bg-white'
@@ -342,7 +359,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3.5 short:p-2 space-y-2.5 short:space-y-2">
             {sideTab === 'design' ? (
               <CarDesignControls
                 livery={story.livery}
@@ -399,21 +416,21 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
       )}
 
       {/* BOTÓN SUPERIOR DERECHO: Solo Vehículo 3D */}
-      <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 flex items-center gap-2">
-        <span className="hidden md:inline-block bg-white/92 border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 shadow-lg">
+      <div className="absolute top-3 right-3 sm:top-4 sm:right-4 short:top-2 short:right-2 z-10 flex items-center gap-2">
+        <span className="hidden md:inline-block short:hidden bg-white/92 border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 shadow-lg">
           {discMeta.title} · Dorsal #{story.livery.number}
         </span>
         <button
           type="button"
           onClick={() => setHudHidden((prev) => !prev)}
-          className="px-3.5 py-2 min-h-[40px] bg-white/92 hover:bg-white border border-slate-200 text-slate-900 font-extrabold text-xs cursor-pointer whitespace-nowrap shrink-0 shadow-lg transition-colors"
+          className="px-3.5 py-2 short:px-2.5 short:py-1 min-h-[40px] short:min-h-[30px] bg-white/92 hover:bg-white border border-slate-200 text-slate-900 font-extrabold text-xs short:text-[11px] cursor-pointer whitespace-nowrap shrink-0 shadow-lg transition-colors"
         >
           {hudHidden ? 'Mostrar Diseñador 3D' : 'Solo Vehículo 3D'}
         </button>
       </div>
 
       {/* DOCK INFERIOR: Presets de cámara 3D + Auto-giro */}
-      <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-10 bg-white/92 border border-slate-200 shadow-xl p-1.5 flex flex-wrap justify-center gap-1 max-w-[94vw]">
+      <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 short:bottom-2 short:left-auto short:right-2 short:translate-x-0 z-10 bg-white/92 border border-slate-200 shadow-xl p-1.5 short:p-1 flex flex-wrap justify-center gap-1 short:gap-0.5 max-w-[94vw] short:max-w-[calc(100%-290px)]">
         {(Object.keys(CAMERA_PRESETS) as CameraPreset[]).map((key) => (
           <button
             key={key}
@@ -422,7 +439,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
               setCameraPreset(key);
               sceneApiRef.current?.applyCamera(key, !hudHidden);
             }}
-            className={`px-3 py-2 min-h-[36px] text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+            className={`px-3 py-2 short:px-2 short:py-1 min-h-[36px] short:min-h-[28px] text-xs short:text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
               cameraPreset === key
                 ? 'bg-slate-900 text-white'
                 : 'text-slate-700 hover:bg-slate-100'
@@ -435,7 +452,7 @@ export function StoryGarage3DView({ onOpenHq }: { onOpenHq?: () => void }) {
         <button
           type="button"
           onClick={() => setAutoRotate((prev) => !prev)}
-          className={`px-3 py-2 min-h-[36px] text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+          className={`px-3 py-2 short:px-2 short:py-1 min-h-[36px] short:min-h-[28px] text-xs short:text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors ${
             autoRotate ? 'bg-sky-600 text-white' : 'text-slate-700 hover:bg-slate-100'
           }`}
         >

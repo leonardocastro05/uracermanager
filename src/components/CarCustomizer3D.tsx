@@ -10,6 +10,10 @@ import {
   ProceduralF1Handle,
 } from '../three/f1Builder';
 import { buildVehicleByDiscipline } from '../three/vehicleBuilders';
+import {
+  createCinematicComposer,
+  STUDIO_GRADE_PRESETS,
+} from '../three/volumetricSkyAndEffects';
 import { DisciplineId } from '../types';
 import { MainHeader } from './MainHeader';
 
@@ -109,7 +113,7 @@ export function CarCustomizer3D() {
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -142,6 +146,7 @@ export function CarCustomizer3D() {
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.radius = 4.5;
       keyLight.shadow.camera.left = -4;
       keyLight.shadow.camera.right = 4;
       keyLight.shadow.camera.top = 4;
@@ -222,6 +227,16 @@ export function CarCustomizer3D() {
       targetLook: new THREE.Vector3(...PRESET_VECTORS.isometrico.target),
     };
 
+    const cinematic = createCinematicComposer(
+      renderer,
+      scene,
+      camera,
+      width,
+      height,
+      isSoftwareGl,
+      STUDIO_GRADE_PRESETS.showroomDark
+    );
+
     let renderBusy = false;
     let renderDirty = false;
     let spinEnabled = false;
@@ -274,7 +289,7 @@ export function CarCustomizer3D() {
         }
 
         controls.update();
-        renderer.render(scene, camera);
+        cinematic.render(timer.getElapsed());
 
         const done = () => {
           renderBusy = false;
@@ -353,6 +368,7 @@ export function CarCustomizer3D() {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      cinematic.setSize(w, h);
       requestRender();
     };
     const ro = new ResizeObserver(onResize);
@@ -366,6 +382,7 @@ export function CarCustomizer3D() {
       ro.disconnect();
       timer.dispose();
       controls.dispose();
+      cinematic.dispose();
       disposeObject3D(scene);
       if (scene.environment) scene.environment.dispose();
       renderer.dispose();
@@ -428,8 +445,8 @@ export function CarCustomizer3D() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Visor Real Three.js 3D (sin backdrop-blur encima) */}
-          <div className="lg:col-span-8 relative border border-primary-fixed-dim/35 bg-[#0b0d17] min-h-[450px] sm:min-h-[520px] overflow-hidden">
-            <div ref={mountRef} className="w-full h-[450px] sm:h-[520px]" />
+          <div className="lg:col-span-8 relative border border-primary-fixed-dim/35 bg-[#0b0d17] min-h-[450px] sm:min-h-[520px] short:min-h-[260px] overflow-hidden">
+            <div ref={mountRef} className="w-full h-[450px] sm:h-[520px] short:h-[260px]" />
 
             {webglError && (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0b0d17] p-6 text-center gap-2">

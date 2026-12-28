@@ -6,6 +6,10 @@ import { useGame } from '../context/GameContext';
 import { computeOnlineLevelProgress, getIntelligencePointsPerRace } from '../data/onlineData';
 import { afterDraw, detectSoftwareGl, disposeObject3D } from '../three/f1Builder';
 import { buildOnlineCampus3DScene, OnlineHQCampusBuild } from '../three/onlineHq3DBuilder';
+import {
+  createCinematicComposer,
+  STUDIO_GRADE_PRESETS,
+} from '../three/volumetricSkyAndEffects';
 import { CarLivery, DisciplineId, OnlineHQBuildingId } from '../types';
 
 const BUILDING_ICONS: Record<OnlineHQBuildingId, string> = {
@@ -170,6 +174,7 @@ export function OnlineCampusHQPanel() {
     if (!isSoftwareGl) {
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.radius = 4.5;
       sun.shadow.camera.left = -46;
       sun.shadow.camera.right = 46;
       sun.shadow.camera.top = 46;
@@ -195,6 +200,16 @@ export function OnlineCampusHQPanel() {
       maxAnisotropy: maxAniso,
     });
     scene.add(campus.root);
+
+    const cinematic = createCinematicComposer(
+      renderer,
+      scene,
+      camera,
+      width,
+      height,
+      isSoftwareGl,
+      STUDIO_GRADE_PRESETS.hqDay
+    );
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -288,7 +303,7 @@ export function OnlineCampusHQPanel() {
 
       campus.update(dt, elapsed);
       controls.update();
-      renderer.render(scene, camera);
+      cinematic.render(elapsed);
 
       const next = () => {
         if (!disposed) rafId = requestAnimationFrame(tick);
@@ -315,6 +330,7 @@ export function OnlineCampusHQPanel() {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      cinematic.setSize(w, h);
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
@@ -329,6 +345,7 @@ export function OnlineCampusHQPanel() {
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       timer.dispose();
       controls.dispose();
+      cinematic.dispose();
       disposeObject3D(scene);
       if (scene.environment) scene.environment.dispose();
       renderer.dispose();
@@ -443,7 +460,7 @@ export function OnlineCampusHQPanel() {
   }
 
   return (
-    <div className="relative w-full h-[calc(100vh-142px)] min-h-[600px] overflow-hidden bg-sky-200 font-store text-slate-900">
+    <div className="relative w-full h-[calc(100dvh-142px)] short:h-[calc(100dvh-96px)] min-h-[280px] overflow-hidden bg-sky-200 font-store text-slate-900">
       {/* Canvas 3D aislado */}
       <div ref={mountRef} className="w-full h-full" />
 

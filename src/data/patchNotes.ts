@@ -15,6 +15,118 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.29',
+    date: '28 Dic 2026',
+    title: 'Geometría y texturas realistas en los impactos y fricción del prólogo',
+    summary:
+      'Sustituimos todas las piezas geométricas simples y de aspecto plástico en los accidentes del prólogo por modelos esculpidos y texturas procedurales realistas para la barrera de neumáticos, el guardarraíl, las chispas, los escombros, el humo y el fuego.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Barrera de neumáticos esculpida con centro hueco real (LatheGeometry) y textura procedural de banda de rodadura/caucho desgastado mate con tonos sobrios de seguridad en lugar de cilindros sólidos brillantes.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Guardarraíl Armco metálico de doble onda corrugada (ExtrudeGeometry) con acero galvanizado cepillado, postes en perfil I y marca dinámica de quemadura/transferencia de pintura en el muro justo en la zona de fricción del choque.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Chispas transformadas en estelas afiladas alineadas con la velocidad, humo/polvo/fuego renderizados como nubes suaves orientadas a cámara (sin polígonos facetados) y fragmentos irregulares de fibra de carbono y pintura saliendo despedidos al impactar.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Árboles y arbustos con silueta orgánica suavizada, caseta de comisarios detallada con pilares y baliza, e inclinación permanente de suspensión tras el impacto contra la barrera.',
+      },
+    ],
+  },
+  {
+    version: 'v0.9.28',
+    date: '28 Dic 2026',
+    title: 'Garaje 3D nítido sin niebla blanca y nuevo prólogo con cámara externa realista',
+    summary:
+      'Eliminamos el velado blanco por exceso de bloom e iluminación en el Garaje 3D y rehicimos por completo los 3 accidentes del prólogo (1986, 1994 y 1999) grabados a pie de pista desde una cámara externa en mano con mínimo texto.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Corregida la niebla blanca del Garaje 3D (Historia y Online): elevado el umbral de bloom HDR en interiores y día, sustituida la niebla exponencial por niebla lejana fuera del box, equilibrada la iluminación de estudio y añadido suelo epoxi gris-azulado con micro-ruido mineral para que la laca PBR del coche brille con nitidez.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Reconstrucción total de los 3 accidentes del prólogo (Italia 1986, Alemania 1994 bajo lluvia y 24H 1999 de noche) desde la perspectiva de un trabajador/comisario grabando tras la valla de protección con paneo en mano, sacudida por impacto y zoom posterior.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Los nuevos accidentes aplican todo el motor gráfico actual: ruido procedural y mapas PBR con AO en pista/pianos/terreno, cielo HDRI con nubes raymarched, sombras suaves PCFSoft, faros volumétricos que siguen el giro del coche, GPU instancing (bosques, valla, barrera de neumáticos dispersable, chispas, grava, humo y fuego) y etalonaje con grano de película de archivo.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Audio procedural en el accidente con pasadas Doppler de motor según categoría, chirrido de neumáticos e impacto metálico, acompañado de un visor minimalista de cámara (REC, código de tiempo y botón de saltar) sin párrafos de texto.',
+      },
+    ],
+  },
+  {
+    version: 'v0.9.27',
+    date: '28 Dic 2026',
+    title: 'Corrección de tamaño y recortes en interfaz móvil horizontal',
+    summary:
+      'Optimización completa de altura y proporción en móviles en horizontal para que el Campus 3D, el Cuartel General, el Garaje 3D, los paneles de Online y el aviso de Calendario Desbloqueado quepan enteros sin recortes.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Cabecera principal, barra de estado y dock inferior más compactos en pantallas bajas (móvil horizontal), además de ajuste real de altura con 100dvh para evitar que el navegador recorte los bordes.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Eliminadas alturas mínimas fijas en Campus 3D, Garaje 3D, Sede Online 3D y Garaje Online 3D para que las escenas y botones inferiores se vean completos.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'El Cuartel General 3D ahora se divide lado a lado en móvil horizontal (vista 3D a la izquierda y pestañas/mejoras desplazables a la derecha) en lugar de quedar cortado abajo.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Etiquetas del Campus 3D acotadas dentro de los bordes con cámara ligeramente más abierta, panel lateral y dock del Garaje 3D adaptados y tarjeta de «¡Calendario Desbloqueado!» compactada.',
+      },
+    ],
+  },
+  {
+    version: 'v0.9.26',
+    date: '27 Dic 2026',
+    title: 'Salto gráfico PBR, cielo con nubes raymarched, faros y etalonaje fílmico',
+    summary:
+      'Rediseño visual y sonoro integral de los 30 circuitos, los coches, el Cuartel General, el Campus y el Garaje 3D con materiales PBR reales, ruido procedural en pista y motores, sombras suaves, faros volumétricos nocturnos y color grading con grano fino.',
+    changes: [
+      {
+        category: 'VISUAL',
+        text: 'Biomas y oclusión ambiental (AO) propios en los 30 circuitos y 12 skins: bosques alpinos, selva, otoño, cerezos, desiertos, cañones rojos, costas y ciudades nocturnas con montañas lejanas y reflejos de cielo HDRI.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Cielo y nubes volumétricas raymarched que reaccionan en tiempo real al clima (soleado, nublado, lluvia) y al ciclo día/atardecer/noche de Resistencia.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Mapeado de texturas PBR escalado por longitud real de pista, mayor detalle de malla, ruido procedural en asfalto/pianos/terreno y vida entorno con GPU instancing (arbustos, cactus, rocas, banderas animadas y partículas atmosféricas).',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Pintura PBR de carrocerías con laca transparente ultrabrillante, micro-copos metálicos, sombra de contacto AO bajo cada coche y sombras suaves PCFSoft de alta resolución.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Faros volumétricos direccionales que siguen la orientación del coche durante carreras nocturnas, atardecer de resistencia y lluvia.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Ruido procedural de combustión y admisión personalizado por motor/categoría con petardeos de escape en los cambios de marcha.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Etalonaje de color cinematográfico (color grading) con bloom suave, viñeteado y grano de película animado en carreras, Cuartel General, Campus Online/Historia y Garaje 3D.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.25',
     date: '23 Dic 2026',
     title: 'Nuevo circuito: Estados Unidos (primera carrera en ligas iniciales)',
