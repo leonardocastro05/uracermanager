@@ -15,6 +15,27 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.30',
+    date: '28 Dic 2026',
+    title: 'Acceso directo a clasificación en todas las categorías',
+    summary:
+      'Corregimos el bloqueo del botón SALIR A CLASIFICACIÓN (3:00) al finalizar P3 en GT, GT2 y Resistencia y eliminamos la ventana emergente previa de selección de piloto.',
+    changes: [
+      {
+        category: 'MEJORA',
+        text: 'Solucionado el fallo por el cual el selector de piloto quedaba oculto detrás del informe de P3 impidiendo entrar a qualy sin volver antes a la tablet.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Eliminado el modal previo «¿Con qué piloto quieres salir?»: ahora todas las categorías (Monoplazas, GT/GT2/GT3/GT4 y Resistencia) entran directamente a pista con el coche detenido en boxes.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'El selector de piloto en boxes muestra ahora «ELIGE PILOTO» mientras el coche espera en el garaje para elegir titular o preparar relevos directamente en pista.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.29',
     date: '28 Dic 2026',
     title: 'Geometría y texturas realistas en los impactos y fricción del prólogo',
