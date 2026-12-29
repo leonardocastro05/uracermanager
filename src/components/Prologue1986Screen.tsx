@@ -3,7 +3,9 @@ import { ASSETS, CIRCUITS_CALENDAR, DISCIPLINES_CONFIG } from '../data/gameData'
 import { useGame } from '../context/GameContext';
 import { CarLivery, DisciplineId } from '../types';
 import { CircuitTrack2D, TrackCarMarker } from './CircuitTrack2D';
-import { PrologueCrash3D, PrologueCrashPhaseEvent } from './PrologueCrash3D';
+import { Crash1PhaseEvent, PrologueCrash1Italia } from './PrologueCrash1Italia';
+import { PrologueCrash2Alemania } from './PrologueCrash2Alemania';
+import { PrologueCrash3Francia } from './PrologueCrash3Francia';
 import type { CameraMode3D, RaceCar3DInput } from './RaceTrack3D';
 
 const RaceTrack3D = lazy(() =>
@@ -253,7 +255,7 @@ export function Prologue1986Screen() {
   const [showTower, setShowTower] = useState(true);
   const [showMobileTower, setShowMobileTower] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [crashPhase, setCrashPhase] = useState<PrologueCrashPhaseEvent>({
+  const [crashPhase, setCrashPhase] = useState<Crash1PhaseEvent>({
     elapsed: 0,
     impacted: false,
     cuttingOut: false,
@@ -430,20 +432,36 @@ export function Prologue1986Screen() {
   }
 
   if (stage === 'crash_animation') {
-    const secs = Math.floor(crashPhase.elapsed);
-    const frames = Math.floor((crashPhase.elapsed % 1) * 25);
-    const tc = `${profile.baseClockPrefix}${String(12 + secs).padStart(2, '0')}:${String(frames).padStart(2, '0')}`;
+    const captionLine =
+      selectedDiscipline === 'monoplazas'
+        ? 'Italia 1986 — #27 en salida de curva.'
+        : selectedDiscipline === 'gt'
+          ? 'Alemania 1994 — #94 sobre agua en el estadio.'
+          : '24H 1999 — #99 a las 03:40 en la recta.';
 
     return (
       <div className="relative h-[100dvh] w-full bg-black overflow-hidden select-none">
-        <PrologueCrash3D
-          discipline={selectedDiscipline}
-          audioEnabled={settings.audioEnabled !== false}
-          onPhaseChange={setCrashPhase}
-          onComplete={() => setStage('jump_2026')}
-        />
+        {selectedDiscipline === 'monoplazas' ? (
+          <PrologueCrash1Italia
+            audioEnabled={settings.audioEnabled !== false}
+            onPhaseChange={setCrashPhase}
+            onComplete={() => setStage('jump_2026')}
+          />
+        ) : selectedDiscipline === 'gt' ? (
+          <PrologueCrash2Alemania
+            audioEnabled={settings.audioEnabled !== false}
+            onPhaseChange={setCrashPhase}
+            onComplete={() => setStage('jump_2026')}
+          />
+        ) : (
+          <PrologueCrash3Francia
+            audioEnabled={settings.audioEnabled !== false}
+            onPhaseChange={setCrashPhase}
+            onComplete={() => setStage('jump_2026')}
+          />
+        )}
 
-        {/* Sutil textura de monitor de cinta VHS / archivo sin backdrop-filter */}
+        {/* Sutil textura de cinta de archivo (sin backdrop-filter) */}
         <div
           className="pointer-events-none absolute inset-0 opacity-20"
           style={{
@@ -452,27 +470,16 @@ export function Prologue1986Screen() {
           }}
         />
 
-        {/* Esquinas discretas del visor de cámara */}
+        {/* Esquinas discretas del visor */}
         <div className="pointer-events-none absolute inset-4 sm:inset-6 short:inset-3">
-          <div className="absolute top-0 left-0 w-5 h-5 border-t-2 border-l-2 border-white/55" />
-          <div className="absolute top-0 right-0 w-5 h-5 border-t-2 border-r-2 border-white/55" />
-          <div className="absolute bottom-0 left-0 w-5 h-5 border-b-2 border-l-2 border-white/55" />
-          <div className="absolute bottom-0 right-0 w-5 h-5 border-b-2 border-r-2 border-white/55" />
+          <div className="absolute top-0 left-0 w-5 h-5 border-t-2 border-l-2 border-white/50" />
+          <div className="absolute top-0 right-0 w-5 h-5 border-t-2 border-r-2 border-white/50" />
+          <div className="absolute bottom-0 left-0 w-5 h-5 border-b-2 border-l-2 border-white/50" />
+          <div className="absolute bottom-0 right-0 w-5 h-5 border-b-2 border-r-2 border-white/50" />
         </div>
 
-        {/* Visor minimalista (cero párrafos, máximo realismo) */}
-        <div className="pointer-events-none absolute top-6 left-7 sm:top-8 sm:left-9 short:top-5 short:left-6 flex items-center gap-3 font-data-mono text-[11px] sm:text-xs text-white/90 tracking-[2px]">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block w-2 h-2 bg-red-600" />
-            REC
-          </span>
-          <span className="text-white/75 tabular-nums">{tc}</span>
-        </div>
-
-        <div className="absolute top-6 right-7 sm:top-8 sm:right-9 short:top-5 short:right-6 flex items-center gap-3">
-          <span className="hidden sm:inline short:hidden font-data-mono text-[11px] tracking-[2px] text-white/70">
-            {profile.camLocation}
-          </span>
+        {/* Botón saltar */}
+        <div className="absolute top-6 right-7 sm:top-8 sm:right-9 short:top-5 short:right-6">
           <button
             type="button"
             onClick={() => setStage('jump_2026')}
@@ -482,14 +489,12 @@ export function Prologue1986Screen() {
           </button>
         </div>
 
-        <div className="pointer-events-none absolute bottom-6 left-7 sm:bottom-8 sm:left-9 short:bottom-5 short:left-6 font-data-mono text-[10px] sm:text-[11px] tracking-[2.5px] text-white/65 flex items-center gap-3">
-          <span>{profile.camCode}</span>
-          {crashPhase.impacted && (
-            <span className="text-red-400">#{profile.livery.number}</span>
-          )}
+        {/* Una sola línea corta por accidente */}
+        <div className="pointer-events-none absolute bottom-6 left-7 sm:bottom-8 sm:left-9 short:bottom-5 short:left-6 font-data-mono text-[11px] tracking-[2px] text-white/85">
+          {captionLine}
         </div>
 
-        {/* Corte a negro abrupto al soltar la cámara */}
+        {/* Corte a negro abrupto al bajar la cámara */}
         <div
           className="pointer-events-none absolute inset-0 bg-black transition-opacity duration-300"
           style={{ opacity: crashPhase.cuttingOut ? 1 : 0 }}

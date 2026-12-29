@@ -158,9 +158,9 @@ export function SettingsModal() {
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { id: 'auto', label: t('settingsQualityAuto') },
+                      { id: 'baja', label: t('settingsQualityLow') },
+                      { id: 'media', label: t('settingsQualityMedium') },
                       { id: 'alta', label: t('settingsQualityHigh') },
-                      { id: 'rendimiento', label: t('settingsQualityFast') },
                     ] as const
                   ).map((q) => (
                     <button

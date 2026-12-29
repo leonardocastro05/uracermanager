@@ -290,7 +290,7 @@ export interface GameSettings {
   musicVolume: number;
   sfxVolume: number;
   musicSource: 'rock_synth' | 'synth';
-  quality3D: 'auto' | 'alta' | 'rendimiento';
+  quality3D: 'baja' | 'media' | 'alta';
   defaultRaceCamera: 'satelite' | 'seguir';
   language: 'es' | 'en';
 }

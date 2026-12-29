@@ -135,9 +135,11 @@ export interface PBRTextureSet {
 export function createAsphaltPBRSet(
   biome: TrackBiomeProfile,
   skin: TrackSkinId,
-  maxAniso: number
+  maxAniso: number,
+  textureSize: 256 | 512 = 256,
+  enhancedDetail = false
 ): PBRTextureSet {
-  const size = 256;
+  const size = textureSize;
   const colCanvas = document.createElement('canvas');
   colCanvas.width = size;
   colCanvas.height = size;
@@ -210,10 +212,19 @@ export function createAsphaltPBRSet(
         b += 48;
       }
 
+      // Extra marbling & faint skid-wear lines in high-detail procedural mode (512px)
+      if (enhancedDetail) {
+        const marble = tileFbm(u * 2.2, v * 0.85, 10, 2, 317);
+        const microLift = (marble - 0.5) * 0.08;
+        r *= 1 + microLift;
+        g *= 1 + microLift;
+        b *= 1 + microLift;
+      }
+
       // Roughness: aggregate shoulders stay matte (0.86-0.96), rubbered groove gets sleeker (0.56-0.68)
-      const baseRough = isSciFi ? 0.56 : isWetLook ? 0.44 : 0.86;
+      const baseRough = isSciFi ? 0.56 : isWetLook ? 0.44 : enhancedDetail ? 0.82 : 0.86;
       const roughVal = THREE.MathUtils.clamp(
-        baseRough + (macro - 0.5) * 0.14 + (micro - 0.5) * 0.1 - rubberGroove * 0.24,
+        baseRough + (macro - 0.5) * 0.14 + (micro - 0.5) * 0.1 - rubberGroove * (enhancedDetail ? 0.3 : 0.24),
         0.25,
         0.98
       );
@@ -243,13 +254,14 @@ export function createAsphaltPBRSet(
   aoCtx.putImageData(aoImg, 0, 0);
 
   // Crisp track edge painted lines + subtle dashed centerline seam for speed sensation
+  const lineScale = size / 256;
   colCtx.strokeStyle = biome.asphaltEdge;
-  colCtx.lineWidth = 5;
+  colCtx.lineWidth = 5 * lineScale;
   colCtx.beginPath();
-  colCtx.moveTo(8, 0);
-  colCtx.lineTo(8, size);
-  colCtx.moveTo(size - 8, 0);
-  colCtx.lineTo(size - 8, size);
+  colCtx.moveTo(8 * lineScale, 0);
+  colCtx.lineTo(8 * lineScale, size);
+  colCtx.moveTo(size - 8 * lineScale, 0);
+  colCtx.lineTo(size - 8 * lineScale, size);
   colCtx.stroke();
 
   if (isSciFi) {
@@ -265,7 +277,11 @@ export function createAsphaltPBRSet(
     colCtx.globalAlpha = 1;
   }
 
-  const normCanvas = buildNormalCanvasFromHeight(height, size, isSciFi ? 1.8 : 2.8);
+  const normCanvas = buildNormalCanvasFromHeight(
+    height,
+    size,
+    isSciFi ? 1.8 : enhancedDetail ? 3.4 : 2.8
+  );
 
   return {
     map: makeCanvasTex(colCanvas, true, maxAniso, THREE.ClampToEdgeWrapping, THREE.RepeatWrapping),

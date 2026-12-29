@@ -123,7 +123,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 55,
   sfxVolume: 75,
   musicSource: 'rock_synth',
-  quality3D: 'auto',
+  quality3D: 'media',
   defaultRaceCamera: 'satelite',
   language: 'es',
 };
@@ -1030,9 +1030,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             typeof parsed.sfxVolume === 'number' ? parsed.sfxVolume : DEFAULT_SETTINGS.sfxVolume,
           musicSource: safeSource,
           quality3D:
-            parsed.quality3D === 'alta' || parsed.quality3D === 'rendimiento'
-              ? parsed.quality3D
-              : 'auto',
+            parsed.quality3D === 'alta'
+              ? 'alta'
+              : (parsed.quality3D as string) === 'baja' ||
+                  (parsed.quality3D as string) === 'rendimiento'
+                ? 'baja'
+                : 'media',
           defaultRaceCamera: parsed.defaultRaceCamera === 'seguir' ? 'seguir' : 'satelite',
           language: parsed.language === 'en' ? 'en' : 'es',
         };

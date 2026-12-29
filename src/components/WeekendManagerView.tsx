@@ -1376,6 +1376,7 @@ export function WeekendManagerView({
                 playerProgress={practiceLapProgress}
                 rivalProgress={p2LapProgress}
                 drsActive={speedKmh > 272}
+                quality3D={settings.quality3D}
                 camModeOverride="satelite"
                 focusDriver={
                   isSinglePracticeDriver
@@ -2280,6 +2281,7 @@ export function WeekendManagerView({
                   playerTeamName={story.teamName}
                   playerProgress={p1Qualy?.progress ?? 0.04}
                   rivalProgress={p2Qualy?.progress ?? 0.08}
+                  quality3D={settings.quality3D}
                   camModeOverride={qualyCamMode}
                   onCamModeChange={handleQualyCamModeChange}
                   focusDriver={qualyFocusDriver}
@@ -3610,6 +3612,7 @@ export function WeekendManagerView({
                       playerTeamName={story.teamName}
                       playerProgress={0.02}
                       rivalProgress={0.14}
+                      quality3D={settings.quality3D}
                       camModeOverride="panoramica"
                       hideCameraDock
                       hideTopBadge

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { OnlineMusicMode } from '../audio/onlineBattlefieldAudio';
 import { useGame } from '../context/GameContext';
 import { CIRCUITS_CALENDAR } from '../data/circuitsCalendar';
 import { getDisciplineCircuits } from '../data/gameData';
@@ -10,6 +11,7 @@ import {
   TyreCompoundId,
 } from '../types';
 import { CircuitTrack2D, TrackCarMarker } from './CircuitTrack2D';
+import { OnlineMusicControl } from './OnlineMusicControl';
 
 function formatCountdownMs(ms: number): string {
   const safe = Math.max(0, ms);
@@ -65,10 +67,12 @@ export function OnlineLiveRaceView({
   league,
   raceId,
   onExit,
+  onMusicModeChange,
 }: {
   league: OnlineLeague;
   raceId: string;
   onExit: () => void;
+  onMusicModeChange?: (mode: OnlineMusicMode) => void;
 }) {
   const {
     account,
@@ -157,6 +161,17 @@ export function OnlineLiveRaceView({
 
   const serverNowUtc = nowMs + serverClockOffsetMs;
   const msToStart = race ? Math.max(0, race.scheduledStartAtUtc - serverNowUtc) : 0;
+
+  const musicMode: OnlineMusicMode =
+    status === 'running'
+      ? 'race'
+      : status === 'lobby' && msToStart > 0 && msToStart <= 10_000
+        ? 'countdown'
+        : 'lobby';
+
+  useEffect(() => {
+    onMusicModeChange?.(musicMode);
+  }, [musicMode, onMusicModeChange]);
 
   const cars = snapshot?.cars ?? [];
   const sortedCars = useMemo(
@@ -253,7 +268,9 @@ export function OnlineLiveRaceView({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <OnlineMusicControl variant="dark" />
+
           <span
             className={`px-2.5 py-1 text-[11px] font-bold border ${
               wsConnected

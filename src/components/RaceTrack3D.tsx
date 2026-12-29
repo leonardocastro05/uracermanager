@@ -17,6 +17,26 @@ import {
   generateBiomeHDRIEnv,
   VolumetricHeadlightRig,
 } from '../three/volumetricSkyAndEffects';
+import {
+  QualityTier,
+  resolveRaceGraphicsProfile,
+} from '../three/raceGraphicsConfig';
+
+function applyEnhancedPbrCarPaint(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mat = mesh.material;
+    if (!(mat instanceof THREE.MeshPhysicalMaterial)) return;
+    if (mat.clearcoat >= 0.4) {
+      mat.clearcoat = Math.min(1.0, Math.max(mat.clearcoat, 0.92));
+      mat.clearcoatRoughness = Math.min(mat.clearcoatRoughness, 0.032);
+      mat.envMapIntensity = Math.max(mat.envMapIntensity, 1.55);
+      mat.reflectivity = 1.0;
+      mat.needsUpdate = true;
+    }
+  });
+}
 
 export type CameraMode3D =
   | 'satelite'
@@ -156,6 +176,7 @@ export function RaceTrack3D({
   hideTopBadge = false,
   zoomHudClassName = 'bottom-2.5 right-2.5',
   className = 'w-full h-[360px] sm:h-[430px]',
+  quality3D = 'media',
 }: {
   circuit: CircuitSpec;
   discipline?: DisciplineId;
@@ -181,6 +202,7 @@ export function RaceTrack3D({
   hideTopBadge?: boolean;
   zoomHudClassName?: string;
   className?: string;
+  quality3D?: QualityTier | 'auto' | 'rendimiento';
 }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const domElemRef = useRef<HTMLCanvasElement | null>(null);
@@ -293,6 +315,7 @@ export function RaceTrack3D({
     let rafId = 0;
     let timerId = 0;
     const isSoftwareGl = detectSoftwareGl();
+    const gfx = resolveRaceGraphicsProfile(circuit.id, quality3D, isSoftwareGl);
 
     let viewW = Math.max(container.clientWidth, 320);
     let viewH = Math.max(container.clientHeight, 260);
@@ -300,7 +323,7 @@ export function RaceTrack3D({
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
+        antialias: gfx.antialias,
         powerPreference: 'high-performance',
       });
     } catch {
@@ -311,10 +334,12 @@ export function RaceTrack3D({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = flashbackMode ? 1.08 : 0.98;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.toneMappingExposure = flashbackMode ? 1.08 : gfx.isUpgradedTrack ? 1.02 : 0.98;
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, gfx.pixelRatioCap)
+    );
     renderer.setSize(viewW, viewH);
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = gfx.shadowMapSize > 0;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     domElemRef.current = renderer.domElement;
     renderer.domElement.style.touchAction = stateRef.current.camMode === 'libre' ? 'none' : 'pan-y';
@@ -326,6 +351,10 @@ export function RaceTrack3D({
     const built = buildCircuit3DWorld(circuit, maxAniso, {
       trackSkin,
       wideTrack: Boolean(isWideTrack),
+      sceneryDensity: gfx.sceneryDensity,
+      upgradedInstancing: gfx.upgradedInstancing,
+      trackTextureSize: gfx.trackTextureSize,
+      enhancedTrackDetail: gfx.enhancedTrackAndAudio,
       playerColors: {
         primary: stateRef.current.playerLivery.primaryColor,
         secondary: stateRef.current.playerLivery.secondaryColor,
@@ -334,12 +363,22 @@ export function RaceTrack3D({
       },
     });
 
-    const envTarget = generateBiomeHDRIEnv(renderer, built.biome, {
-      flashbackMode,
-      weather: stateRef.current.weather,
-    });
-    scene.environment = envTarget.texture;
-    scene.environmentIntensity = built.biome.isNight ? 0.92 : 1.08;
+    const envTarget = gfx.hdriSkyEnabled
+      ? generateBiomeHDRIEnv(renderer, built.biome, {
+          flashbackMode,
+          weather: stateRef.current.weather,
+          blur: gfx.hdriBlur,
+          extraReflectionStrips: gfx.isUpgradedTrack && gfx.tier === 'alta',
+        })
+      : null;
+    if (envTarget) {
+      scene.environment = envTarget.texture;
+      scene.environmentIntensity = built.biome.isNight
+        ? 0.92
+        : gfx.isUpgradedTrack && gfx.enhancedPbrPaint
+          ? 1.24
+          : 1.08;
+    }
 
     // Métricas espaciales reales del circuito para escalar cámaras, niebla, sombras y lluvia proporcionalmente
     const circuitCenter = new THREE.Vector3();
@@ -443,19 +482,24 @@ export function RaceTrack3D({
     } else {
       sun.position.copy(baseSunDir).multiplyScalar(225);
     }
-    if (!isSoftwareGl) {
+    if (gfx.shadowMapSize > 0) {
       sun.castShadow = true;
-      sun.shadow.mapSize.set(2048, 2048);
-      sun.shadow.radius = 4.5;
+      sun.shadow.mapSize.set(gfx.shadowMapSize, gfx.shadowMapSize);
+      sun.shadow.radius = gfx.shadowRadius;
       sun.shadow.camera.near = 15;
-      sun.shadow.camera.far = Math.max(720, circuitRadius * 2.4);
-      const d = Math.min(420, Math.max(290, circuitRadius * 1.02));
+      const d = gfx.shadowFollowHero
+        ? Math.min(145, Math.max(85, built.trackHalfWidth * 22))
+        : Math.min(420, Math.max(290, circuitRadius * 1.02));
+      sun.shadow.camera.far = gfx.shadowFollowHero ? 420 : Math.max(720, circuitRadius * 2.4);
       sun.shadow.camera.left = -d;
       sun.shadow.camera.right = d;
       sun.shadow.camera.top = d;
       sun.shadow.camera.bottom = -d;
-      sun.shadow.bias = -0.0005;
-      sun.shadow.normalBias = 0.025;
+      sun.shadow.bias = gfx.shadowFollowHero ? -0.00035 : -0.0005;
+      sun.shadow.normalBias = gfx.shadowFollowHero ? 0.018 : 0.025;
+      if (gfx.shadowFollowHero) {
+        scene.add(sun.target);
+      }
     }
     scene.add(sun);
 
@@ -624,14 +668,19 @@ export function RaceTrack3D({
       stateRef.current.playerLivery,
       seriesTierIndex
     );
+    if (gfx.enhancedPbrPaint) applyEnhancedPbrCarPaint(defaultPlayerCar.group);
     playerContainer.add(defaultPlayerCar.group);
     const playerHeadlights = createVolumetricHeadlightRig(0xfff3cf, 15.5);
+    if (gfx.headlightMode === 'spotlight') {
+      playerHeadlights.attachSpotLight?.(true);
+    }
     playerContainer.add(playerHeadlights.group);
     scene.add(playerContainer);
 
     let playerWheelMeshes: THREE.Object3D[] = defaultPlayerCar.wheelMeshes;
 
     const rivalMain = buildVehicleByDiscipline(discipline, RIVAL_LIVERIES[0], seriesTierIndex);
+    if (gfx.enhancedPbrPaint) applyEnhancedPbrCarPaint(rivalMain.group);
     const rivalHeadlights = createVolumetricHeadlightRig(0xfff3cf, 14.5);
     rivalMain.group.add(rivalHeadlights.group);
     scene.add(rivalMain.group);
@@ -699,6 +748,7 @@ export function RaceTrack3D({
           }
         });
       }
+      if (gfx.enhancedPbrPaint) applyEnhancedPbrCarPaint(proc.group);
       containerObj.add(proc.group);
 
       if (isP) {
@@ -717,6 +767,9 @@ export function RaceTrack3D({
       }
 
       const headlights = createVolumetricHeadlightRig(0xfff3cf, 15.0);
+      if (gfx.headlightMode === 'spotlight' && input.driverIndex === 1) {
+        headlights.attachSpotLight?.(true);
+      }
       containerObj.add(headlights.group);
 
       multiCarGroup.add(containerObj);
@@ -809,7 +862,11 @@ export function RaceTrack3D({
       viewW,
       viewH,
       isSoftwareGl,
-      built.biome.grade
+      built.biome.grade,
+      {
+        enablePost: gfx.colorGradingEnabled,
+        bloomScale: gfx.bloomScale,
+      }
     );
 
     if (!isSoftwareGl) {
@@ -1049,13 +1106,16 @@ export function RaceTrack3D({
       let p2Input: RaceCar3DInput | undefined;
 
       // Intensidad de faros volumétricos direccionales (noche, atardecer de resistencia y lluvia)
-      const hlTarget = built.isNight
-        ? 1.15
-        : nf > 0.15
-          ? THREE.MathUtils.clamp((nf - 0.15) * 1.65, 0, 1.15)
-          : s.weather === 'lluvia'
-            ? 0.55
-            : 0;
+      const hlTarget =
+        gfx.headlightMode === 'off'
+          ? 0
+          : built.isNight
+            ? 1.15
+            : nf > 0.15
+              ? THREE.MathUtils.clamp((nf - 0.15) * 1.65, 0, 1.15)
+              : s.weather === 'lluvia'
+                ? 0.55
+                : 0;
 
       if (useMulti && multiCars) {
         const wheelSpinBase = dt * 26;
@@ -1393,6 +1453,19 @@ export function RaceTrack3D({
         splashInst.instanceMatrix.needsUpdate = true;
       }
 
+      // Step 3: Follow focused hero car with directional soft shadow frustum on upgraded track
+      if (gfx.shadowFollowHero && gfx.shadowMapSize > 0) {
+        const anchor =
+          useMulti && s.focusDriver === 2 && p2Entry
+            ? p2Entry.container.position
+            : useMulti && p1Entry
+              ? p1Entry.container.position
+              : playerContainer.position;
+        sun.target.position.copy(anchor);
+        sun.position.copy(anchor).addScaledVector(baseSunDir, 165);
+        sun.target.updateMatrixWorld();
+      }
+
       skyDome.update({
         time: elapsed,
         nightFactor: nf,
@@ -1400,6 +1473,7 @@ export function RaceTrack3D({
         flashbackMode: s.flashbackMode,
         sunDir: sun.position,
         cameraPos: camera.position,
+        cloudSteps: gfx.cloudSteps,
       });
 
       cinematic.render(elapsed);
@@ -1510,13 +1584,13 @@ export function RaceTrack3D({
       cinematic.dispose();
       skyDome.dispose();
       disposeObject3D(scene);
-      envTarget.dispose();
+      envTarget?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
     };
-  }, [circuit.id, discipline, seriesTierIndex, trackSkin, flashbackMode, isWideTrack]);
+  }, [circuit.id, discipline, seriesTierIndex, trackSkin, flashbackMode, isWideTrack, quality3D]);
 
   return (
     <div className={`relative bg-[#070913] border border-outline-variant/40 overflow-hidden ${className}`}>

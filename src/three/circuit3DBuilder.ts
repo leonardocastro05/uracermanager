@@ -1506,9 +1506,15 @@ export function buildCircuit3DWorld(
     trackSkin?: TrackSkinId;
     wideTrack?: boolean;
     playerColors?: { primary: string; secondary: string; accent: string; teamName?: string };
+    sceneryDensity?: number;
+    upgradedInstancing?: boolean;
+    trackTextureSize?: 256 | 512;
+    enhancedTrackDetail?: boolean;
   } = {}
 ): BuiltCircuit3D {
   const skin: TrackSkinId = options.trackSkin ?? 'default';
+  const sceneryDensity = THREE.MathUtils.clamp(options.sceneryDensity ?? 1.0, 0.35, 1.0);
+  const upgradedInstancing = Boolean(options.upgradedInstancing);
   const biome = resolveTrackBiome(circuit, skin);
   const trackHalfWidth = getCircuitTrackHalfWidth(
     circuit.id,
@@ -1773,7 +1779,13 @@ export function buildCircuit3DWorld(
   worldGroup.add(leftKerbMesh, rightKerbMesh);
 
   // Asfalto principal PBR (ruido mineral procedural, línea de goma pulida, mapa normal y AO)
-  const asphaltPBR = createAsphaltPBRSet(biome, skin, maxAniso);
+  const asphaltPBR = createAsphaltPBRSet(
+    biome,
+    skin,
+    maxAniso,
+    options.trackTextureSize ?? 256,
+    Boolean(options.enhancedTrackDetail)
+  );
   const asphaltMat = new THREE.MeshStandardMaterial({
     map: asphaltPBR.map,
     normalMap: asphaltPBR.normalMap,
@@ -2432,6 +2444,8 @@ export function buildCircuit3DWorld(
   );
   const boardGeo = new THREE.BoxGeometry(1.7, 1.1, 0.14);
   const boardPostMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.7 });
+  const boardPostTransforms: THREE.Matrix4[] = [];
+  const boardDummy = new THREE.Object3D();
   [0.16, 0.47, 0.75].forEach((zoneT) => {
     const tangBase = curve.getTangentAt(zoneT).normalize();
     const rightBase = new THREE.Vector3().crossVectors(tangBase, new THREE.Vector3(0, 1, 0)).normalize();
@@ -2448,19 +2462,40 @@ export function buildCircuit3DWorld(
         boardGroup.position.set(bCand.x, 0, bCand.z);
         boardGroup.lookAt(bp.x - tangBase.x * 10, 0, bp.z - tangBase.z * 10);
 
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.4, 0.12), boardPostMat);
-        post.position.y = 0.7;
+        if (upgradedInstancing) {
+          boardDummy.position.set(bCand.x, 0.7, bCand.z);
+          boardDummy.lookAt(bp.x - tangBase.x * 10, 0.7, bp.z - tangBase.z * 10);
+          boardDummy.scale.set(1, 1, 1);
+          boardDummy.updateMatrix();
+          boardPostTransforms.push(boardDummy.matrix.clone());
+        } else {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.4, 0.12), boardPostMat);
+          post.position.y = 0.7;
+          boardGroup.add(post);
+        }
         const panel = new THREE.Mesh(boardGeo, bMat);
         panel.position.y = 1.65;
-        boardGroup.add(post, panel);
+        boardGroup.add(panel);
         worldGroup.add(boardGroup);
       }
     });
   });
+  if (upgradedInstancing && boardPostTransforms.length > 0) {
+    const bpInst = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.12, 1.4, 0.12),
+      boardPostMat,
+      boardPostTransforms.length
+    );
+    boardPostTransforms.forEach((m, idx) => bpInst.setMatrixAt(idx, m));
+    bpInst.instanceMatrix.needsUpdate = true;
+    bpInst.computeBoundingSphere();
+    worldGroup.add(bpInst);
+  }
 
   // Torres de retransmisión TV y Comisarios
   const tvMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.4 });
   const tvCabinMat = new THREE.MeshPhysicalMaterial({ color: 0x0ea5e9, roughness: 0.15, metalness: 0.8 });
+  const tvTowerSpots: { x: number; z: number; lx: number; lz: number }[] = [];
   for (let m = 0; m < 10; m++) {
     const mt = ((bestT + 0.08 + m * 0.095) % 1 + 1) % 1;
     const mp = curve.getPointAt(mt);
@@ -2471,16 +2506,48 @@ export function buildCircuit3DWorld(
       minDistanceToTrack(mcand.x, mcand.z, denseSamples) >= trackHalfWidth + 7.5 &&
       minDistanceToTrack(mcand.x, mcand.z, pitSamples) >= 10.5
     ) {
-      const mTower = new THREE.Group();
-      mTower.position.set(mcand.x, 0, mcand.z);
-      mTower.lookAt(mp.x, 0, mp.z);
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 6.2, 8), tvMat);
-      leg.position.y = 3.1;
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.9), tvCabinMat);
-      cab.position.y = 6.6;
-      mTower.add(leg, cab);
-      worldGroup.add(mTower);
+      if (upgradedInstancing) {
+        tvTowerSpots.push({ x: mcand.x, z: mcand.z, lx: mp.x, lz: mp.z });
+      } else {
+        const mTower = new THREE.Group();
+        mTower.position.set(mcand.x, 0, mcand.z);
+        mTower.lookAt(mp.x, 0, mp.z);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 6.2, 8), tvMat);
+        leg.position.y = 3.1;
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.9), tvCabinMat);
+        cab.position.y = 6.6;
+        mTower.add(leg, cab);
+        worldGroup.add(mTower);
+      }
     }
+  }
+  if (upgradedInstancing && tvTowerSpots.length > 0) {
+    const legInst = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.32, 0.48, 6.2, 8),
+      tvMat,
+      tvTowerSpots.length
+    );
+    const cabInst = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1.9, 1.5, 1.9),
+      tvCabinMat,
+      tvTowerSpots.length
+    );
+    tvTowerSpots.forEach((sp, idx) => {
+      boardDummy.position.set(sp.x, 3.1, sp.z);
+      boardDummy.lookAt(sp.lx, 3.1, sp.lz);
+      boardDummy.scale.set(1, 1, 1);
+      boardDummy.updateMatrix();
+      legInst.setMatrixAt(idx, boardDummy.matrix);
+      boardDummy.position.set(sp.x, 6.6, sp.z);
+      boardDummy.lookAt(sp.lx, 6.6, sp.lz);
+      boardDummy.updateMatrix();
+      cabInst.setMatrixAt(idx, boardDummy.matrix);
+    });
+    legInst.instanceMatrix.needsUpdate = true;
+    cabInst.instanceMatrix.needsUpdate = true;
+    legInst.computeBoundingSphere();
+    cabInst.computeBoundingSphere();
+    worldGroup.add(legInst, cabInst);
   }
 
   // 5. Gradas arquitectónicas + Público articulado con cara y brazos animables
@@ -3112,18 +3179,61 @@ export function buildCircuit3DWorld(
       emissive: 0xfde047,
       emissiveIntensity: isNight ? 1.6 : 0.4,
     });
-    for (let p = 0; p <= countPiers; p++) {
-      const lx = -totalLen * 0.5 + (p / countPiers) * totalLen;
-      const pier = new THREE.Mesh(pierGeo, hwConcreteMat);
-      pier.position.set(lx, -elevY * 0.5 - 0.3, 0);
-      hwGroup.add(pier);
+    if (upgradedInstancing) {
+      const pierCount = countPiers + 1;
+      const lampSpots: number[] = [];
+      for (let p = 0; p <= countPiers; p++) {
+        if (p % 2 === 0) lampSpots.push(-totalLen * 0.5 + (p / countPiers) * totalLen);
+      }
+      const pierInst = new THREE.InstancedMesh(pierGeo, hwConcreteMat, pierCount);
+      const poleInst = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.12, 0.14, 4.4, 6),
+        hwConcreteMat,
+        lampSpots.length
+      );
+      const lumInst = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(0.35, 0.22, 2.6),
+        lampArmMat,
+        lampSpots.length
+      );
+      const hwDummy = new THREE.Object3D();
+      for (let p = 0; p <= countPiers; p++) {
+        const lx = -totalLen * 0.5 + (p / countPiers) * totalLen;
+        hwDummy.position.set(lx, -elevY * 0.5 - 0.3, 0);
+        hwDummy.rotation.set(0, 0, 0);
+        hwDummy.scale.set(1, 1, 1);
+        hwDummy.updateMatrix();
+        pierInst.setMatrixAt(p, hwDummy.matrix);
+      }
+      lampSpots.forEach((lx, idx) => {
+        hwDummy.position.set(lx, 2.2, 0);
+        hwDummy.updateMatrix();
+        poleInst.setMatrixAt(idx, hwDummy.matrix);
+        hwDummy.position.set(lx, 4.45, 0);
+        hwDummy.updateMatrix();
+        lumInst.setMatrixAt(idx, hwDummy.matrix);
+      });
+      pierInst.instanceMatrix.needsUpdate = true;
+      poleInst.instanceMatrix.needsUpdate = true;
+      lumInst.instanceMatrix.needsUpdate = true;
+      pierInst.computeBoundingSphere();
+      poleInst.computeBoundingSphere();
+      lumInst.computeBoundingSphere();
+      hwGroup.add(pierInst, poleInst, lumInst);
+    } else {
+      for (let p = 0; p <= countPiers; p++) {
+        const lx = -totalLen * 0.5 + (p / countPiers) * totalLen;
+        const pier = new THREE.Mesh(pierGeo, hwConcreteMat);
+        pier.position.set(lx, -elevY * 0.5 - 0.3, 0);
+        hwGroup.add(pier);
 
-      if (p % 2 === 0) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 4.4, 6), hwConcreteMat);
-        pole.position.set(lx, 2.2, 0);
-        const lum = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 2.6), lampArmMat);
-        lum.position.set(lx, 4.45, 0);
-        hwGroup.add(pole, lum);
+        if (p % 2 === 0) {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 4.4, 6), hwConcreteMat);
+          pole.position.set(lx, 2.2, 0);
+          const lum = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 2.6), lampArmMat);
+          lum.position.set(lx, 4.45, 0);
+          hwGroup.add(pole, lum);
+        }
       }
     }
 
@@ -3852,7 +3962,7 @@ export function buildCircuit3DWorld(
     const broadSpots: { x: number; z: number; scale: number; yaw: number; hue: number; sat: number; lum: number }[] = [];
     const pineSpots: { x: number; z: number; scale: number; yaw: number; hue: number; sat: number; lum: number }[] = [];
 
-    collectClearSpots(340, 13.5, 13.0).forEach((sp) => {
+    collectClearSpots(Math.round(340 * sceneryDensity), 13.5, 13.0).forEach((sp) => {
       const i = sp.idx;
       const isPine =
         biome.foliageMode === 'cypress'
@@ -3948,7 +4058,7 @@ export function buildCircuit3DWorld(
     }
 
     // GPU-instanced Arbustos / matorrales bajos y rocas para mayor densidad en los bordes
-    const bushSpots = collectClearSpots(190, 9.5, 11.5);
+    const bushSpots = collectClearSpots(Math.round(190 * sceneryDensity), 9.5, 11.5);
     if (bushSpots.length > 0 && biome.foliageMode !== 'none') {
       const bushGeo = new THREE.IcosahedronGeometry(1.15, 1);
       bushGeo.scale(1.25, 0.72, 1.15);
@@ -4101,7 +4211,7 @@ export function buildCircuit3DWorld(
     }
 
     // Rocas y cantos rodados GPU-instanced cerca de escapatorias en todos los biomas
-    const rockSpots = collectClearSpots(110, 10.5, 16);
+    const rockSpots = collectClearSpots(Math.round(110 * sceneryDensity), 10.5, 16);
     if (rockSpots.length > 0 && skin !== 'orbital_station') {
       const rockGeo = new THREE.DodecahedronGeometry(1.1, 0);
       rockGeo.scale(1.3, 0.65, 1.0);

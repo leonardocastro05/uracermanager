@@ -252,7 +252,7 @@ export function AuthIntroScreen() {
     let rafId = 0;
     let timerId = 0;
     const isSoftwareGl = detectSoftwareGl();
-    const useBloom = !isSoftwareGl && settings.quality3D !== 'rendimiento';
+    const useBloom = !isSoftwareGl && settings.quality3D !== 'baja';
 
     let w = Math.max(container.clientWidth, 320);
     let h = Math.max(container.clientHeight, 260);

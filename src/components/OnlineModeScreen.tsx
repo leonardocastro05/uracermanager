@@ -1,4 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  onlineBattlefieldAudio,
+  OnlineMusicMode,
+} from '../audio/onlineBattlefieldAudio';
+import { audioEngine } from '../audio/rockAudioEngine';
 import { useGame } from '../context/GameContext';
 import { ASSETS, getDisciplineCircuits } from '../data/gameData';
 import {
@@ -17,6 +22,7 @@ import { OnlineCampusHQPanel } from './OnlineCampusHQPanel';
 import { OnlineCarPanel } from './OnlineCarPanel';
 import { OnlineLeaguePanel } from './OnlineLeaguePanel';
 import { OnlineLiveRaceView } from './OnlineLiveRaceView';
+import { OnlineMusicControl } from './OnlineMusicControl';
 import { OnlinePodiumModal } from './OnlinePodiumModal';
 import { OnlineIntroTrailer3D } from './OnlineIntroTrailer3D';
 import { OnlineStorePanel } from './OnlineStorePanel';
@@ -35,6 +41,7 @@ interface ActiveRaceSession {
 export function OnlineModeScreen() {
   const {
     account,
+    settings,
     onlineProfile,
     onlineLivery,
     onlineLeagues,
@@ -55,9 +62,64 @@ export function OnlineModeScreen() {
     league: OnlineLeague;
     raceId: string;
   } | null>(null);
+  const [leagueMusicMode, setLeagueMusicMode] = useState<OnlineMusicMode>('lobby');
   const [showWelcome, setShowWelcome] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
   const [openWelcomeAfterTrailer, setOpenWelcomeAfterTrailer] = useState(false);
+
+  const desiredMusicMode: OnlineMusicMode = raceSession
+    ? 'race'
+    : activeLeagueRace
+      ? leagueMusicMode
+      : 'lobby';
+  const desiredMusicModeRef = useRef<OnlineMusicMode>(desiredMusicMode);
+  desiredMusicModeRef.current = desiredMusicMode;
+
+  const handleLeagueMusicModeChange = useCallback((mode: OnlineMusicMode) => {
+    setLeagueMusicMode(mode);
+  }, []);
+
+  useEffect(() => {
+    onlineBattlefieldAudio.setGlobalAudioEnabled(settings.audioEnabled);
+  }, [settings.audioEnabled]);
+
+  useEffect(() => {
+    audioEngine.stopAllMusic();
+    onlineBattlefieldAudio.setMode(desiredMusicMode);
+    if (onlineBattlefieldAudio.isActive()) {
+      return;
+    }
+    void onlineBattlefieldAudio.start(desiredMusicMode);
+  }, [desiredMusicMode]);
+
+  useEffect(() => {
+    audioEngine.stopAllMusic();
+
+    const cleanupListeners = () => {
+      window.removeEventListener('pointerdown', onFirstInteraction);
+      window.removeEventListener('keydown', onFirstInteraction);
+    };
+
+    const onFirstInteraction = () => {
+      cleanupListeners();
+      void onlineBattlefieldAudio.unlock().then((ok) => {
+        if (ok) {
+          void onlineBattlefieldAudio.start(desiredMusicModeRef.current);
+        }
+      });
+    };
+
+    window.addEventListener('pointerdown', onFirstInteraction, { passive: true });
+    window.addEventListener('keydown', onFirstInteraction, { passive: true });
+
+    // If AudioContext was already unlocked earlier in the session, start right away
+    void onlineBattlefieldAudio.start(desiredMusicModeRef.current);
+
+    return () => {
+      cleanupListeners();
+      onlineBattlefieldAudio.stop();
+    };
+  }, []);
 
   const userKey = (account.username || 'guest').toLowerCase();
   const welcomeStorageKey = `uracer_online_welcome_seen_v1:${userKey}`;
@@ -199,7 +261,11 @@ export function OnlineModeScreen() {
       <OnlineLiveRaceView
         league={liveLeague}
         raceId={activeLeagueRace.raceId}
-        onExit={() => setActiveLeagueRace(null)}
+        onExit={() => {
+          setLeagueMusicMode('lobby');
+          setActiveLeagueRace(null);
+        }}
+        onMusicModeChange={handleLeagueMusicModeChange}
       />
     );
   }
@@ -232,7 +298,10 @@ export function OnlineModeScreen() {
     };
 
     return (
-      <div className="min-h-screen bg-[#070b15]">
+      <div className="min-h-screen bg-[#070b15] relative">
+        <div className="fixed bottom-3 right-3 z-40">
+          <OnlineMusicControl variant="dark" dropUp />
+        </div>
         <LiveRaceView
           fullscreen
           circuit={raceSession.circuit}
@@ -299,13 +368,13 @@ export function OnlineModeScreen() {
       >
         {/* Barra superior de las 5 áreas + recursos del jugador */}
         <section
-          className={`bg-white/85 border-b border-white/90 shadow-[0_10px_32px_rgba(14,116,144,0.12)] px-4 py-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3 ${
+          className={`relative z-30 bg-white/85 border-b border-white/90 shadow-[0_10px_32px_rgba(14,116,144,0.12)] px-3.5 py-2 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 ${
             activeTab === 'car' || activeTab === 'hq'
               ? 'w-full'
               : 'border backdrop-blur-md'
           }`}
         >
-          <nav className="flex flex-wrap items-center gap-1.5" aria-label="Secciones Online">
+          <nav className="flex flex-wrap xl:flex-nowrap items-center gap-1" aria-label="Secciones Online">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -313,13 +382,13 @@ export function OnlineModeScreen() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`px-4 py-2 min-h-[40px] flex items-center gap-2 text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 transition-all ${
+                  className={`px-3 py-2 min-h-[38px] flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 transition-all ${
                     active
                       ? 'bg-sky-600 text-white shadow-sm'
                       : 'bg-white/75 hover:bg-white text-slate-800 border border-white'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-lg leading-none">
+                  <span className="material-symbols-outlined text-[17px] leading-none">
                     {item.icon}
                   </span>
                   <span>{item.label}</span>
@@ -329,8 +398,8 @@ export function OnlineModeScreen() {
           </nav>
 
           {/* Recursos rápidos + Patrocinador activo + Nivel Online */}
-          <div className="flex flex-wrap items-center gap-4 sm:gap-5 text-xs tabular-nums">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap xl:flex-nowrap items-center gap-3 text-xs tabular-nums min-w-0">
+            <div className="flex items-center gap-2 shrink-0">
               <div className="w-8 h-8 rounded-full overflow-hidden border border-amber-400 shrink-0">
                 <ImageWithFallback
                   src={ASSETS.managerAvatar}
@@ -340,37 +409,37 @@ export function OnlineModeScreen() {
                 />
               </div>
               <div>
-                <span className="text-[10px] font-bold text-sky-700 block">
+                <span className="text-[10px] font-bold text-sky-700 block whitespace-nowrap">
                   Nivel {lvl.level}/50 ({lvl.progressPct}%)
                 </span>
-                <span className="font-extrabold text-slate-900 block">
+                <span className="font-extrabold text-slate-900 block whitespace-nowrap">
                   {account.teamName || 'uRacer Racing Team'}
                 </span>
               </div>
             </div>
 
-            <div className="h-7 w-px bg-slate-900/15 hidden sm:block" aria-hidden="true" />
+            <div className="h-7 w-px bg-slate-900/15 hidden sm:block shrink-0" aria-hidden="true" />
 
-            <div>
+            <div className="shrink-0">
               <span className="text-[10px] font-bold text-emerald-700 block">Presupuesto</span>
-              <span className="text-sm font-extrabold text-slate-900">
+              <span className="text-sm font-extrabold text-slate-900 whitespace-nowrap">
                 €{onlineProfile.onlineBudgetM.toFixed(2)}M
               </span>
             </div>
-            <div>
+            <div className="shrink-0">
               <span className="text-[10px] font-bold text-sky-700 block">P. Int</span>
               <span className="text-sm font-extrabold text-slate-900">
                 {onlineProfile.intelligencePoints}
               </span>
             </div>
-            <div>
+            <div className="shrink-0">
               <span className="text-[10px] font-bold text-amber-700 block">Coins</span>
               <span className="text-sm font-extrabold text-slate-900">
                 {onlineProfile.coins}
               </span>
             </div>
 
-            <div className="hidden md:block">
+            <div className="hidden md:block shrink min-w-0">
               <label className="sr-only" htmlFor="online-sponsor-select">
                 Patrocinador Online
               </label>
@@ -378,7 +447,7 @@ export function OnlineModeScreen() {
                 id="online-sponsor-select"
                 value={onlineProfile.activeSponsorId ?? ONLINE_SPONSORS[0].id}
                 onChange={(e) => void selectOnlineSponsor(e.target.value)}
-                className="px-2.5 py-2 bg-white/90 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer"
+                className="px-2 py-2 bg-white/90 border border-slate-300 text-xs font-bold text-slate-800 cursor-pointer max-w-[185px] truncate"
               >
                 {ONLINE_SPONSORS.map((sp) => (
                   <option
@@ -392,15 +461,19 @@ export function OnlineModeScreen() {
               </select>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowWelcome(true)}
-              title="Guía del Modo Online / Online Mode Guide"
-              aria-label="Abrir guía del Modo Online / Open Online Mode guide"
-              className="w-9 h-9 flex items-center justify-center bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 font-extrabold cursor-pointer shrink-0 transition-colors"
-            >
-              <span className="material-symbols-outlined text-lg leading-none">help</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <OnlineMusicControl variant="light" />
+
+              <button
+                type="button"
+                onClick={() => setShowWelcome(true)}
+                title="Guía del Modo Online / Online Mode Guide"
+                aria-label="Abrir guía del Modo Online / Open Online Mode guide"
+                className="w-9 h-9 flex items-center justify-center bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 font-extrabold cursor-pointer shrink-0 transition-colors"
+              >
+                <span className="material-symbols-outlined text-lg leading-none">help</span>
+              </button>
+            </div>
           </div>
         </section>
 

@@ -3944,6 +3944,7 @@ export function LiveRaceView({
               onFocusDriverChange={setFocusDriver}
               weather={weather}
               finishOutroActive={raceFinishPhase === 'outro'}
+              quality3D={settings.quality3D}
               hideCameraDock
               hideTopBadge
               className="w-full h-full border-0"

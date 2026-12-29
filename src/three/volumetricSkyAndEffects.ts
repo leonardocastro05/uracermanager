@@ -15,6 +15,7 @@ export interface RaymarchedSkyHandle {
     flashbackMode?: boolean;
     sunDir?: THREE.Vector3;
     cameraPos?: THREE.Vector3;
+    cloudSteps?: 0 | 2 | 5;
   }) => void;
   dispose: () => void;
 }
@@ -43,6 +44,7 @@ uniform float uCloudDensity;
 uniform float uNightFactor;
 uniform float uStorm;
 uniform float uStarIntensity;
+uniform float uCloudSteps;
 
 varying vec3 vWorldDir;
 
@@ -118,14 +120,15 @@ void main() {
     }
   }
 
-  // Raymarched volumetric clouds across virtual altitude slab (5 layered steps)
-  if (h > 0.015 && uCloudCoverage > 0.01) {
+  // Raymarched volumetric clouds across virtual altitude slab (quality-scaled: 0 / 2 / 5 steps)
+  if (h > 0.015 && uCloudCoverage > 0.01 && uCloudSteps > 0.5) {
     vec2 wind = vec2(uTime * (0.014 + uStorm * 0.022), uTime * 0.008);
     float accAlpha = 0.0;
     vec3 accLight = vec3(0.0);
     float stepFade = 1.0;
 
     for (int i = 0; i < 5; i++) {
+      if (float(i) >= uCloudSteps) break;
       float fi = float(i);
       float slabY = 0.28 + fi * 0.068;
       float t = slabY / (h + 0.14);
@@ -209,6 +212,7 @@ export function createRaymarchedSkyDome(
     uNightFactor: { value: biome.isNight ? 1 : 0 },
     uStorm: { value: 0 },
     uStarIntensity: { value: biome.isNight ? 0.9 : 0 },
+    uCloudSteps: { value: 5.0 },
   };
 
   const geo = new THREE.SphereGeometry(radius, 36, 20);
@@ -233,8 +237,12 @@ export function createRaymarchedSkyDome(
     flashbackMode,
     sunDir,
     cameraPos,
+    cloudSteps,
   }) => {
     uniforms.uTime.value = time;
+    if (cloudSteps !== undefined) {
+      uniforms.uCloudSteps.value = cloudSteps;
+    }
     if (cameraPos) {
       mesh.position.copy(cameraPos);
     }
@@ -329,7 +337,12 @@ export function createRaymarchedSkyDome(
 export function generateBiomeHDRIEnv(
   renderer: THREE.WebGLRenderer,
   biome: TrackBiomeProfile,
-  options: { flashbackMode?: boolean; weather?: 'soleado' | 'nublado' | 'lluvia' } = {}
+  options: {
+    flashbackMode?: boolean;
+    weather?: 'soleado' | 'nublado' | 'lluvia';
+    blur?: number;
+    extraReflectionStrips?: boolean;
+  } = {}
 ): THREE.WebGLRenderTarget {
   const envScene = new THREE.Scene();
   const isRain = options.weather === 'lluvia';
@@ -381,16 +394,17 @@ export function generateBiomeHDRIEnv(
   const dome = new THREE.Mesh(domeGeo, domeMat);
   envScene.add(dome);
 
-  // Overhead subtle studio reflection band on night circuits (mimics track floodlights on car paint!)
-  if (biome.isNight) {
-    const stripGeo = new THREE.BoxGeometry(10, 0.3, 1.8);
-    const stripMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(biome.rimColor).multiplyScalar(2.2),
-    });
+  // Overhead subtle studio reflection band on night circuits or upgraded glossy HDRI mode
+  if (biome.isNight || options.extraReflectionStrips) {
+    const stripGeo = new THREE.BoxGeometry(11, 0.35, 2.0);
+    const stripColor = biome.isNight
+      ? new THREE.Color(biome.rimColor).multiplyScalar(2.2)
+      : new THREE.Color(biome.sunColor).multiplyScalar(1.85);
+    const stripMat = new THREE.MeshBasicMaterial({ color: stripColor });
     for (let i = 0; i < 4; i++) {
       const strip = new THREE.Mesh(stripGeo, stripMat);
-      const ang = (i / 4) * Math.PI * 2;
-      strip.position.set(Math.cos(ang) * 9, 6.5, Math.sin(ang) * 9);
+      const ang = (i / 4) * Math.PI * 2 + (biome.isNight ? 0 : Math.PI * 0.25);
+      strip.position.set(Math.cos(ang) * 9, biome.isNight ? 6.5 : 8.2, Math.sin(ang) * 9);
       strip.lookAt(0, 0, 0);
       envScene.add(strip);
     }
@@ -398,7 +412,7 @@ export function generateBiomeHDRIEnv(
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-  const target = pmrem.fromScene(envScene, 0.025);
+  const target = pmrem.fromScene(envScene, options.blur ?? 0.025);
 
   domeGeo.dispose();
   domeMat.dispose();
@@ -416,6 +430,7 @@ export function generateBiomeHDRIEnv(
 export interface VolumetricHeadlightRig {
   group: THREE.Group;
   setIntensity: (level: number) => void;
+  attachSpotLight?: (enable: boolean) => void;
 }
 
 let sharedBeamGeo: THREE.BufferGeometry | null = null;
@@ -537,12 +552,37 @@ export function createVolumetricHeadlightRig(
   pool.renderOrder = 2;
   group.add(pool);
 
+  // Optional real dynamic SpotLight (zero shadow-map overhead) pointing forward along +Z
+  let spotLight: THREE.SpotLight | null = null;
+  let spotTarget: THREE.Object3D | null = null;
+  const attachSpotLight = (enable: boolean) => {
+    if (enable && !spotLight) {
+      spotTarget = new THREE.Object3D();
+      spotTarget.position.set(0, 0.25, beamLength + 12);
+      spotLight = new THREE.SpotLight(colorHex, 0, beamLength + 24, Math.PI * 0.2, 0.62, 1.25);
+      spotLight.position.set(0, 0.68, 2.25);
+      spotLight.target = spotTarget;
+      spotLight.castShadow = false;
+      group.add(spotLight, spotTarget);
+    } else if (!enable && spotLight) {
+      group.remove(spotLight);
+      if (spotTarget) group.remove(spotTarget);
+      spotLight.dispose();
+      spotLight = null;
+      spotTarget = null;
+    }
+  };
+
   return {
     group,
+    attachSpotLight,
     setIntensity: (level: number) => {
       const clamped = THREE.MathUtils.clamp(level, 0, 1.6);
       beamMat.uniforms.uIntensity.value = clamped;
       poolMat.uniforms.uIntensity.value = clamped;
+      if (spotLight) {
+        spotLight.intensity = clamped * 42;
+      }
       group.visible = clamped > 0.03;
     },
   };
@@ -635,9 +675,10 @@ export function createCinematicComposer(
   width: number,
   height: number,
   isSoftwareGl: boolean,
-  grade: Partial<GradePreset> = {}
+  grade: Partial<GradePreset> = {},
+  options: { enablePost?: boolean; bloomScale?: number } = {}
 ): CinematicComposerHandle {
-  if (isSoftwareGl) {
+  if (isSoftwareGl || options.enablePost === false) {
     let activeScene = scene;
     return {
       isPostActive: false,
@@ -653,6 +694,7 @@ export function createCinematicComposer(
 
   const w = Math.max(1, width);
   const h = Math.max(1, height);
+  const bloomMult = options.bloomScale ?? 1.0;
 
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(scene, camera);
@@ -660,7 +702,7 @@ export function createCinematicComposer(
 
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-    grade.bloomStrength ?? 0.2,
+    (grade.bloomStrength ?? 0.2) * bloomMult,
     0.42,
     grade.bloomThreshold ?? 0.9
   );

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { onlineBattlefieldAudio } from '../audio/onlineBattlefieldAudio';
 import { audioEngine } from '../audio/rockAudioEngine';
 import { useGame } from '../context/GameContext';
 
@@ -17,6 +18,11 @@ export function AudioController() {
   const syncPlayback = () => {
     audioEngine.setVolumes(settings.musicVolume, settings.sfxVolume);
     audioEngine.setEnergyMode(musicEnergyMode);
+    onlineBattlefieldAudio.setGlobalAudioEnabled(settings.audioEnabled);
+
+    if (view !== 'online_mode') {
+      onlineBattlefieldAudio.stop();
+    }
 
     if (!settings.audioEnabled || suppressBackgroundMusic) {
       audioEngine.stopAllMusic();
@@ -77,6 +83,7 @@ export function AudioController() {
   useEffect(() => {
     return () => {
       audioEngine.stopAllMusic();
+      onlineBattlefieldAudio.stop(true);
     };
   }, []);
 
