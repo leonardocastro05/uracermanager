@@ -21,6 +21,7 @@ import {
   QualityTier,
   resolveRaceGraphicsProfile,
 } from '../three/raceGraphicsConfig';
+import { buildCockpitViewRig, CockpitViewRig } from '../three/cockpitViewBuilder';
 
 function applyEnhancedPbrCarPaint(root: THREE.Object3D): void {
   root.traverse((obj) => {
@@ -42,10 +43,33 @@ export type CameraMode3D =
   | 'satelite'
   | 'seguir'
   | 'seguir2'
+  | 'cockpit'
   | 'camara'
   | 'libre'
   | 'helicoptero'
   | 'panoramica';
+
+export interface RaceCarSnapshotEntry {
+  progress: number;
+  lateralOffset: number;
+  pitProgress: number;
+  inPit: boolean;
+  pitPhase: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting';
+  pitBoxT: number;
+  drsActive: boolean;
+  speedNorm: number;
+  steerTarget: number;
+  tyreCompound: 'S' | 'M' | 'H' | 'W';
+  tyreWear: number;
+}
+
+export interface RaceSimSnapshot {
+  prev: Record<string, RaceCarSnapshotEntry>;
+  curr: Record<string, RaceCarSnapshotEntry>;
+  alpha: number;
+  simTimeSec: number;
+  speedMult: number;
+}
 
 export interface RaceCar3DInput {
   id: string;
@@ -95,6 +119,10 @@ const _photoCamPos = new THREE.Vector3();
 const _photoRight = new THREE.Vector3();
 const _panGoalCam = new THREE.Vector3();
 const _panGoalTarget = new THREE.Vector3();
+const _carForward = new THREE.Vector3();
+const _carWorldPos = new THREE.Vector3();
+const _tangAhead = new THREE.Vector3();
+const _crossTmp = new THREE.Vector3();
 
 const RIVAL_LIVERIES: CarLivery[] = [
   { primaryColor: '#e00600', secondaryColor: '#1a1a24', accentColor: '#ffdd50', number: '16', finish: 'brillo' },
@@ -147,6 +175,9 @@ interface ManagedCar3D {
   smoothProgress: number;
   smoothLateral: number;
   smoothPitProgress: number;
+  lastRenderedProgress: number;
+  lastRenderedPitProgress: number;
+  smoothYawLead: number;
   wasInPit: boolean;
   lastCompound?: 'S' | 'M' | 'H' | 'W';
 }
@@ -177,6 +208,7 @@ export function RaceTrack3D({
   zoomHudClassName = 'bottom-2.5 right-2.5',
   className = 'w-full h-[360px] sm:h-[430px]',
   quality3D = 'media',
+  simSnapshotRef,
 }: {
   circuit: CircuitSpec;
   discipline?: DisciplineId;
@@ -203,6 +235,7 @@ export function RaceTrack3D({
   zoomHudClassName?: string;
   className?: string;
   quality3D?: QualityTier | 'auto' | 'rendimiento';
+  simSnapshotRef?: React.MutableRefObject<RaceSimSnapshot | null>;
 }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const domElemRef = useRef<HTMLCanvasElement | null>(null);
@@ -266,6 +299,7 @@ export function RaceTrack3D({
     finishOutroActive,
     enduranceNightFactor,
     playerLivery,
+    simSnapshotRef,
   });
 
   stateRef.current.playerProgress = playerProgress;
@@ -279,6 +313,7 @@ export function RaceTrack3D({
   stateRef.current.finishOutroActive = finishOutroActive;
   stateRef.current.enduranceNightFactor = enduranceNightFactor;
   stateRef.current.playerLivery = playerLivery;
+  stateRef.current.simSnapshotRef = simSnapshotRef;
 
   const updateLiveryRef = useRef<((liv: CarLivery) => void) | null>(null);
   const isMultiCarMode = Boolean(raceCars && raceCars.length > 0);
@@ -785,6 +820,9 @@ export function RaceTrack3D({
         smoothProgress: input.progress,
         smoothLateral: input.lateralOffset ?? 0,
         smoothPitProgress: input.pitProgress ?? 0,
+        lastRenderedProgress: input.progress,
+        lastRenderedPitProgress: input.pitProgress ?? 0,
+        smoothYawLead: 0,
         wasInPit: Boolean(input.inPit),
         lastCompound: input.tyreCompound,
       };
@@ -795,8 +833,83 @@ export function RaceTrack3D({
       return entry;
     };
 
+    // First-person F1 cockpit rig (attached directly to focused car when camMode === 'cockpit')
+    const cockpitRig: CockpitViewRig = buildCockpitViewRig(
+      stateRef.current.playerLivery.primaryColor,
+      stateRef.current.playerLivery.accentColor
+    );
+    cockpitRig.root.visible = false;
+    let cockpitHost: THREE.Object3D | null = null;
+    let cockpitCamAttached = false;
+    let hiddenExteriorMeshes: THREE.Object3D[] = [];
+    let smoothCockpitYaw = 0;
+    let smoothCockpitPitch = 0;
+    let prevHeroSpeedNorm = 0.85;
+
+    const restoreHiddenExterior = () => {
+      for (let i = 0; i < hiddenExteriorMeshes.length; i++) {
+        hiddenExteriorMeshes[i].visible = true;
+      }
+      hiddenExteriorMeshes = [];
+    };
+
+    const detachCockpitCamera = () => {
+      if (cockpitCamAttached) {
+        scene.add(camera);
+        camera.rotation.set(0, 0, 0);
+        camera.near = 0.5;
+        camera.fov = 46;
+        camera.updateProjectionMatrix();
+        cockpitCamAttached = false;
+      }
+      if (cockpitHost) {
+        cockpitHost.remove(cockpitRig.root);
+        cockpitHost = null;
+      }
+      cockpitRig.root.visible = false;
+      restoreHiddenExterior();
+    };
+
+    const attachCockpitToCar = (hostObj: THREE.Object3D, primaryHex: string, accentHex: string) => {
+      if (cockpitHost !== hostObj) {
+        restoreHiddenExterior();
+        hostObj.add(cockpitRig.root);
+        cockpitHost = hostObj;
+        // Hide exterior helmet, halo & static steering wheel so zero clipping or double geometry
+        hostObj.traverse((child) => {
+          if (
+            child.name === 'ext_driver_helmet' ||
+            child.name === 'ext_steering_wheel' ||
+            child.name === 'ext_wheel_screen' ||
+            child.name === 'ext_halo_arch' ||
+            child.name === 'ext_halo_pillar'
+          ) {
+            if (child.visible) {
+              child.visible = false;
+              hiddenExteriorMeshes.push(child);
+            }
+          }
+        });
+        cockpitRig.updateColors(primaryHex, accentHex);
+      }
+      cockpitRig.root.visible = true;
+      if (!cockpitCamAttached) {
+        cockpitRig.eyeMount.add(camera);
+        // Zero position lerp: camera is hard-parented to driver eye position
+        camera.position.set(0, 0, 0);
+        camera.rotation.set(0, 0, 0);
+        camera.near = 0.05;
+        camera.fov = 62;
+        camera.updateProjectionMatrix();
+        cockpitCamAttached = true;
+        smoothCockpitYaw = 0;
+        smoothCockpitPitch = 0;
+      }
+    };
+
     updateLiveryRef.current = (nextLiv) => {
       defaultPlayerCar.updateLivery(nextLiv);
+      cockpitRig.updateColors(nextLiv.primaryColor, nextLiv.accentColor);
       carPool.forEach((entry) => {
         if (entry.driverIndex) {
           entry.proc.updateLivery({
@@ -1117,8 +1230,24 @@ export function RaceTrack3D({
                 ? 0.55
                 : 0;
 
+      const simSnap = s.simSnapshotRef?.current ?? null;
+      const WHEEL_RADIUS = 0.34;
+      const sampleSignedCurvature = (tNorm: number): number => {
+        const t0 = ((tNorm % 1) + 1) % 1;
+        const t1 = ((tNorm + 0.011) % 1 + 1) % 1;
+        built.curve.getTangentAt(t0, _tang).normalize();
+        built.curve.getTangentAt(t1, _tangAhead).normalize();
+        _crossTmp.crossVectors(_tang, _tangAhead);
+        // Cross Y < 0 => curving RIGHT in our Y-up +Z-forward world
+        return THREE.MathUtils.clamp(-_crossTmp.y * 14.5, -1, 1);
+      };
+
+      let heroSpeedNorm = 0.88;
+      let heroSteerTarget = 0;
+      let heroDrs = s.drsActive;
+      let heroInPit = false;
+
       if (useMulti && multiCars) {
-        const wheelSpinBase = dt * 26;
         for (let i = 0; i < multiCars.length; i++) {
           const mc = multiCars[i];
           const entry = getOrCreateManagedCar(mc, multiCars.length);
@@ -1128,58 +1257,84 @@ export function RaceTrack3D({
             entry.proc.updateTyreCompound?.(mc.tyreCompound);
           }
 
-          const inPitLane = Boolean(mc.inPit && mc.pitPhase && mc.pitPhase !== 'none');
-          if (inPitLane) {
-            const targetPitP = mc.pitProgress ?? 0;
-            if (!entry.wasInPit) {
-              entry.smoothPitProgress = targetPitP;
-              entry.wasInPit = true;
+          const snapPrev = simSnap?.prev[mc.id];
+          const snapCurr = simSnap?.curr[mc.id];
+          const hasSnap = Boolean(snapPrev && snapCurr && simSnap);
+          const alpha = simSnap?.alpha ?? 1;
+
+          const activeInPit = hasSnap
+            ? snapCurr!.inPit && snapCurr!.pitPhase !== 'none'
+            : Boolean(mc.inPit && mc.pitPhase && mc.pitPhase !== 'none');
+
+          if (activeInPit) {
+            const pitBoxT = hasSnap ? snapCurr!.pitBoxT : mc.pitBoxT ?? 0.34;
+            const pitPhase = hasSnap ? snapCurr!.pitPhase : mc.pitPhase;
+            let pitP: number;
+            if (hasSnap && snapPrev!.inPit) {
+              pitP = THREE.MathUtils.lerp(snapPrev!.pitProgress, snapCurr!.pitProgress, alpha);
             } else {
-              entry.smoothPitProgress = THREE.MathUtils.lerp(
-                entry.smoothPitProgress,
-                targetPitP,
-                Math.min(1, dt * 12)
-              );
+              const targetPitP = hasSnap ? snapCurr!.pitProgress : mc.pitProgress ?? 0;
+              pitP = !entry.wasInPit
+                ? targetPitP
+                : THREE.MathUtils.lerp(entry.smoothPitProgress, targetPitP, 1 - Math.exp(-16 * dt));
             }
+            const dsPit = Math.max(0, pitP - entry.lastRenderedPitProgress);
             const pitSpin =
-              mc.pitPhase === 'stopped'
-                ? 0
-                : mc.pitPhase === 'braking'
-                  ? wheelSpinBase * 0.25
-                  : wheelSpinBase * 0.48;
-            placeCarOnPitCurve(
-              entry.container,
-              entry.smoothPitProgress,
-              mc.pitBoxT ?? 0.34,
-              pitSpin,
-              entry.wheelMeshes
-            );
-            entry.smoothProgress = mc.progress;
+              pitPhase === 'stopped' ? 0 : Math.min(2.2, (dsPit * 110) / WHEEL_RADIUS);
+            entry.wasInPit = true;
+            entry.smoothPitProgress = pitP;
+            entry.lastRenderedPitProgress = pitP;
+            placeCarOnPitCurve(entry.container, pitP, pitBoxT, pitSpin, entry.wheelMeshes);
+            entry.smoothProgress = hasSnap ? snapCurr!.progress : mc.progress;
+            entry.lastRenderedProgress = entry.smoothProgress;
           } else {
-            let lateralVelLead = 0;
-            if (entry.wasInPit) {
-              entry.smoothProgress = mc.progress;
-              entry.smoothLateral = mc.lateralOffset ?? 0;
+            let nextP: number;
+            let nextLat: number;
+            let targetYawLead = 0;
+
+            if (hasSnap && !snapPrev!.inPit) {
+              // Exact interpolation between last two 60 Hz fixed simulation steps (zero jitter at x1/x2/x3/x4)
+              const pDelta = shortestWrapDelta(snapPrev!.progress, snapCurr!.progress);
+              nextP = ((snapPrev!.progress + pDelta * alpha) % 1 + 1) % 1;
+              nextLat = THREE.MathUtils.lerp(snapPrev!.lateralOffset, snapCurr!.lateralOffset, alpha);
+              targetYawLead = THREE.MathUtils.clamp(
+                (snapCurr!.lateralOffset - snapPrev!.lateralOffset) * 14,
+                -1.6,
+                1.6
+              );
+              entry.wasInPit = false;
+            } else if (entry.wasInPit) {
+              nextP = hasSnap ? snapCurr!.progress : mc.progress;
+              nextLat = hasSnap ? snapCurr!.lateralOffset : mc.lateralOffset ?? 0;
               entry.wasInPit = false;
             } else {
-              const pDelta = shortestWrapDelta(entry.smoothProgress, mc.progress);
-              entry.smoothProgress = (entry.smoothProgress + pDelta * Math.min(1, dt * 12) + 1) % 1;
-              const prevLat = entry.smoothLateral;
-              entry.smoothLateral = THREE.MathUtils.lerp(
-                entry.smoothLateral,
-                mc.lateralOffset ?? 0,
-                Math.min(1, dt * 9.5)
-              );
-              lateralVelLead = ((entry.smoothLateral - prevLat) / Math.max(0.005, dt)) * 0.28;
+              const tgtP = hasSnap ? snapCurr!.progress : mc.progress;
+              const tgtLat = hasSnap ? snapCurr!.lateralOffset : mc.lateralOffset ?? 0;
+              const pDelta = shortestWrapDelta(entry.smoothProgress, tgtP);
+              const blend = 1 - Math.exp(-14 * dt);
+              nextP = ((entry.smoothProgress + pDelta * blend) % 1 + 1) % 1;
+              nextLat = THREE.MathUtils.lerp(entry.smoothLateral, tgtLat, blend);
+              targetYawLead = THREE.MathUtils.clamp((tgtLat - entry.smoothLateral) * 2.2, -1.6, 1.6);
             }
-            const spin = wheelSpinBase * (mc.drsActive ? 1.28 : 1.0);
+
+            // Distance-based wheel spin so tyres match car speed identically at every multiplier
+            const movedFrac = Math.max(0, shortestWrapDelta(entry.lastRenderedProgress, nextP));
+            const dsWorld = movedFrac * trackLength;
+            const wheelSpinRad = Math.min(2.8, dsWorld / WHEEL_RADIUS);
+
+            entry.smoothYawLead = THREE.MathUtils.damp(entry.smoothYawLead, targetYawLead, 12, dt);
+            entry.smoothProgress = nextP;
+            entry.smoothLateral = nextLat;
+            entry.lastRenderedProgress = nextP;
+            entry.lastRenderedPitProgress = 0;
+
             placeCarOnCurve(
               entry.container,
-              entry.smoothProgress,
-              entry.smoothLateral,
-              spin,
+              nextP,
+              nextLat,
+              wheelSpinRad,
               entry.wheelMeshes,
-              lateralVelLead
+              entry.smoothYawLead
             );
           }
 
@@ -1193,12 +1348,14 @@ export function RaceTrack3D({
         }
       } else {
         const pDelta = shortestWrapDelta(smoothPlayerProgress, s.playerProgress);
-        smoothPlayerProgress = (smoothPlayerProgress + pDelta * Math.min(1, dt * 8) + 1) % 1;
+        const prevP = smoothPlayerProgress;
+        smoothPlayerProgress = (smoothPlayerProgress + pDelta * (1 - Math.exp(-10 * dt)) + 1) % 1;
 
         const rDelta = shortestWrapDelta(smoothRivalProgress, s.rivalProgress);
-        smoothRivalProgress = (smoothRivalProgress + rDelta * Math.min(1, dt * 8) + 1) % 1;
+        smoothRivalProgress = (smoothRivalProgress + rDelta * (1 - Math.exp(-10 * dt)) + 1) % 1;
 
-        const wheelSpin = dt * (s.drsActive ? 28 : 21);
+        const ds = Math.max(0, shortestWrapDelta(prevP, smoothPlayerProgress)) * trackLength;
+        const wheelSpin = Math.min(2.4, Math.max(dt * 12, ds / WHEEL_RADIUS));
         placeCarOnCurve(playerContainer, smoothPlayerProgress, 0.85, wheelSpin, playerWheelMeshes);
         playerHeadlights.setIntensity(hlTarget);
         placeCarOnCurve(rivalMain.group, smoothRivalProgress, -1.0, wheelSpin * 0.96, rivalMain.wheelMeshes);
@@ -1211,7 +1368,37 @@ export function RaceTrack3D({
         });
       }
 
-      // Control de cámara suavizado exponencialmente (o alejamiento cinematográfico post-meta / panorámica)
+      // Guarantee matrices of all updated cars are fresh before placing ANY camera in the same frame
+      const heroEntry =
+        useMulti && (s.camMode === 'seguir2' || (s.camMode === 'cockpit' && s.focusDriver === 2)) && p2Entry
+          ? p2Entry
+          : useMulti && p1Entry
+            ? p1Entry
+            : null;
+      const heroObj = heroEntry ? heroEntry.container : playerContainer;
+      heroObj.updateMatrixWorld(true);
+
+      if (heroEntry && simSnap) {
+        const hs = simSnap.curr[heroEntry.id];
+        if (hs) {
+          heroSpeedNorm = hs.speedNorm;
+          heroSteerTarget = hs.steerTarget;
+          heroDrs = hs.drsActive;
+          heroInPit = hs.inPit;
+        }
+      } else if (heroEntry) {
+        heroSteerTarget = sampleSignedCurvature(heroEntry.smoothProgress);
+        heroDrs = Boolean((s.focusDriver === 2 ? p2Input : p1Input)?.drsActive);
+        heroInPit = Boolean((s.focusDriver === 2 ? p2Input : p1Input)?.inPit);
+      } else {
+        heroSteerTarget = sampleSignedCurvature(smoothPlayerProgress);
+      }
+
+      // Control de cámara (SIEMPRE después de actualizar los coches en el mismo frame)
+      if (s.camMode !== 'cockpit' && (cockpitCamAttached || cockpitHost)) {
+        detachCockpitCamera();
+      }
+
       if (s.finishOutroActive) {
         panActive = false;
         if (!outroActive) {
@@ -1246,6 +1433,47 @@ export function RaceTrack3D({
         camera.position.lerp(_desiredCamPos, Math.min(1, outroBlend + ease * 0.35));
         controls.target.lerp(_desiredTarget, Math.min(1, outroBlend + ease * 0.35));
         camera.lookAt(controls.target);
+      } else if (s.camMode === 'cockpit') {
+        outroActive = false;
+        panActive = false;
+        photoFramed = false;
+        controls.enabled = false;
+
+        const pColor = s.playerLivery.primaryColor;
+        const aColor =
+          useMulti && heroEntry?.driverIndex === 2 ? '#facc15' : s.playerLivery.accentColor;
+        attachCockpitToCar(heroObj, pColor, aColor);
+
+        // Update animated steering wheel, gloved hands, and OLED dash
+        cockpitRig.update({
+          steerTarget: heroSteerTarget,
+          speedNorm: heroSpeedNorm,
+          drsActive: heroDrs,
+          inPit: heroInPit,
+          dt,
+          elapsed,
+        });
+
+        // Subtle frame-rate-independent rotation smoothing (apex look-in & pitch under braking/accel)
+        const targetYaw = THREE.MathUtils.clamp(-heroSteerTarget * 0.055, -0.065, 0.065);
+        const accel = (heroSpeedNorm - prevHeroSpeedNorm) / Math.max(0.008, dt);
+        prevHeroSpeedNorm = THREE.MathUtils.damp(prevHeroSpeedNorm, heroSpeedNorm, 8, dt);
+        const targetPitch = THREE.MathUtils.clamp(accel * 0.008, -0.014, 0.014);
+
+        smoothCockpitYaw = THREE.MathUtils.damp(smoothCockpitYaw, targetYaw, 10, dt);
+        smoothCockpitPitch = THREE.MathUtils.damp(smoothCockpitPitch, targetPitch, 9, dt);
+
+        // Minimal speed-dependent micro-shake so cockpit stays rock-solid like F1 Manager
+        const shakeAmp = heroInPit
+          ? 0.0002
+          : THREE.MathUtils.clamp(heroSpeedNorm * 0.0018, 0.0004, 0.0024);
+        const shakePitch = (Math.sin(elapsed * 43.0) * 0.6 + Math.sin(elapsed * 71.0) * 0.4) * shakeAmp;
+        const shakeRoll = Math.sin(elapsed * 37.0) * shakeAmp * 0.7;
+
+        camera.position.set(0, 0, 0);
+        camera.rotation.set(smoothCockpitPitch + shakePitch, smoothCockpitYaw, shakeRoll);
+        heroObj.getWorldPosition(_carWorldPos);
+        controls.target.copy(_carWorldPos);
       } else if (s.camMode === 'panoramica') {
         outroActive = false;
         if (!panActive) {
@@ -1283,22 +1511,10 @@ export function RaceTrack3D({
       } else if (s.camMode === 'camara' || s.camMode === 'libre') {
         outroActive = false;
         panActive = false;
-        // Al entrar en modo Cámara (fotógrafo), encuadra automáticamente el coche en un 3/4 bajo y cinematográfico
         if (!photoFramed) {
           photoFramed = true;
-          const heroEntry =
-            useMulti && s.focusDriver === 2 && p2Entry
-              ? p2Entry
-              : useMulti && p1Entry
-                ? p1Entry
-                : null;
-          if (heroEntry) {
-            _photoTarget.copy(heroEntry.container.position);
-            built.curve.getTangentAt(heroEntry.smoothProgress, _tang).normalize();
-          } else {
-            _photoTarget.copy(playerContainer.position);
-            built.curve.getTangentAt(smoothPlayerProgress, _tang).normalize();
-          }
+          heroObj.getWorldPosition(_photoTarget);
+          heroObj.getWorldDirection(_tang).normalize();
           _photoRight.crossVectors(_tang, _up).normalize();
           _photoCamPos
             .copy(_photoTarget)
@@ -1320,90 +1536,82 @@ export function RaceTrack3D({
         controls.enabled = false;
         controls.minDistance = 12;
         controls.maxDistance = Math.max(180, circuitRadius * 3.1);
-        const dampFactor = 1 - Math.exp(-4.2 * dt);
+        // Tight tracking when backed by interpolated 60 Hz snapshots so cars never lag/stretch at x3
+        const dampFactor = simSnap ? 1 - Math.exp(-22 * dt) : 1 - Math.exp(-6.5 * dt);
 
         if (s.camMode === 'satelite') {
-            let duoZoom = 1;
-            if (useMulti && (p1Entry || p2Entry)) {
-              if (s.focusDriver === 2 && p2Entry) {
-                _satAnchor.copy(p2Entry.container.position);
-              } else if (s.focusDriver === 1 && p1Entry) {
-                _satAnchor.copy(p1Entry.container.position);
-              } else if (p1Entry && p2Entry) {
-                // Modo 'ambos': encuadra punto medio si los dos coches van dentro del radio proporcional
-                const dist = p1Entry.container.position.distanceTo(p2Entry.container.position);
-                if (dist <= duoFrameDist) {
-                  _satAnchor
-                    .copy(p1Entry.container.position)
-                    .add(p2Entry.container.position)
-                    .multiplyScalar(0.5);
-                  duoZoom = 1 + (dist / duoFrameDist) * 0.25;
-                } else {
-                  _satAnchor.copy(p1Entry.container.position);
-                }
-              } else if (p2Entry) {
-                _satAnchor.copy(p2Entry.container.position);
-              } else if (p1Entry) {
-                _satAnchor.copy(p1Entry.container.position);
-              }
-            } else if (useMulti && multiCars && multiCars[0]) {
-              const firstEntry = carPool.get(multiCars[0].id);
-              if (firstEntry) {
-                _satAnchor.copy(firstEntry.container.position);
+          let duoZoom = 1;
+          if (useMulti && (p1Entry || p2Entry)) {
+            if (s.focusDriver === 2 && p2Entry) {
+              _satAnchor.copy(p2Entry.container.position);
+            } else if (s.focusDriver === 1 && p1Entry) {
+              _satAnchor.copy(p1Entry.container.position);
+            } else if (p1Entry && p2Entry) {
+              const dist = p1Entry.container.position.distanceTo(p2Entry.container.position);
+              if (dist <= duoFrameDist) {
+                _satAnchor
+                  .copy(p1Entry.container.position)
+                  .add(p2Entry.container.position)
+                  .multiplyScalar(0.5);
+                duoZoom = 1 + (dist / duoFrameDist) * 0.25;
               } else {
-                built.curve.getPointAt(smoothPlayerProgress, _satAnchor);
+                _satAnchor.copy(p1Entry.container.position);
               }
-            } else {
-              built.curve.getPointAt(smoothPlayerProgress, _satAnchor);
+            } else if (p2Entry) {
+              _satAnchor.copy(p2Entry.container.position);
+            } else if (p1Entry) {
+              _satAnchor.copy(p1Entry.container.position);
             }
-
-            // Cámara aérea satélite con altura y distancia proporcionales al circuito y al zoom del usuario
-            _desiredCamPos.set(
-              _satAnchor.x + satOffsetX * duoZoom * smoothZoom,
-              _satAnchor.y + satOffsetY * duoZoom * smoothZoom,
-              _satAnchor.z + satOffsetZ * duoZoom * smoothZoom
-            );
-            _desiredTarget.copy(_satAnchor);
-            camera.position.lerp(_desiredCamPos, Math.min(1, dampFactor * 0.92));
-            controls.target.lerp(_desiredTarget, dampFactor);
-            camera.lookAt(controls.target);
+          } else if (useMulti && multiCars && multiCars[0]) {
+            const firstEntry = carPool.get(multiCars[0].id);
+            if (firstEntry) {
+              _satAnchor.copy(firstEntry.container.position);
+            } else {
+              playerContainer.getWorldPosition(_satAnchor);
+            }
           } else {
-            // Cámaras de seguimiento por piloto proporcionales al trazado y zoom
-            const followCar =
-              useMulti && s.camMode === 'seguir2' && p2Entry
-                ? p2Entry
-                : useMulti && p1Entry
-                  ? p1Entry
-                  : null;
+            playerContainer.getWorldPosition(_satAnchor);
+          }
 
-            if (followCar) {
-              built.curve.getPointAt(followCar.smoothProgress, _pos);
-              built.curve.getTangentAt(followCar.smoothProgress, _tang).normalize();
-              _pos.copy(followCar.container.position);
-            } else {
-              built.curve.getPointAt(smoothPlayerProgress, _pos);
-              built.curve.getTangentAt(smoothPlayerProgress, _tang).normalize();
-            }
-
-            if (s.camMode === 'seguir' || s.camMode === 'seguir2') {
-              const chaseZoom = Math.pow(smoothZoom, 0.72);
-              _desiredCamPos.copy(_pos).addScaledVector(_tang, -chaseBack * chaseZoom);
-              _desiredCamPos.y += chaseHeight * chaseZoom;
-              _desiredTarget.copy(_pos).addScaledVector(_tang, chaseLookAhead);
-              _desiredTarget.y += 1.05;
-            } else {
-              orbitYaw += dt * 0.28;
-              _desiredCamPos.set(
-                _pos.x + Math.cos(orbitYaw) * heliRadius * smoothZoom,
-                _pos.y + heliHeight * smoothZoom,
-                _pos.z + Math.sin(orbitYaw) * heliRadius * smoothZoom
-              );
-              _desiredTarget.copy(_pos);
-              _desiredTarget.y += 1.4;
-            }
-
+          _desiredCamPos.set(
+            _satAnchor.x + satOffsetX * duoZoom * smoothZoom,
+            _satAnchor.y + satOffsetY * duoZoom * smoothZoom,
+            _satAnchor.z + satOffsetZ * duoZoom * smoothZoom
+          );
+          _desiredTarget.copy(_satAnchor);
           camera.position.lerp(_desiredCamPos, dampFactor);
           controls.target.lerp(_desiredTarget, dampFactor);
+          camera.lookAt(controls.target);
+        } else {
+          // Read exact updated car position and forward vector from the same frame
+          heroObj.getWorldPosition(_pos);
+          heroObj.getWorldDirection(_carForward).normalize();
+
+          if (s.camMode === 'seguir' || s.camMode === 'seguir2') {
+            const chaseZoom = Math.pow(smoothZoom, 0.72);
+            _desiredCamPos.copy(_pos).addScaledVector(_carForward, -chaseBack * chaseZoom);
+            _desiredCamPos.y += chaseHeight * chaseZoom;
+            _desiredTarget.copy(_pos).addScaledVector(_carForward, chaseLookAhead);
+            _desiredTarget.y += 1.05;
+          } else {
+            orbitYaw += dt * 0.28;
+            _desiredCamPos.set(
+              _pos.x + Math.cos(orbitYaw) * heliRadius * smoothZoom,
+              _pos.y + heliHeight * smoothZoom,
+              _pos.z + Math.sin(orbitYaw) * heliRadius * smoothZoom
+            );
+            _desiredTarget.copy(_pos);
+            _desiredTarget.y += 1.4;
+          }
+
+          if (simSnap && (s.camMode === 'seguir' || s.camMode === 'seguir2')) {
+            // Position tracks the interpolated car cleanly with zero rubber-band lag at x1/x2/x3
+            camera.position.lerp(_desiredCamPos, 1 - Math.exp(-26 * dt));
+            controls.target.lerp(_desiredTarget, 1 - Math.exp(-26 * dt));
+          } else {
+            camera.position.lerp(_desiredCamPos, dampFactor);
+            controls.target.lerp(_desiredTarget, dampFactor);
+          }
           camera.lookAt(controls.target);
         }
       }
@@ -1466,13 +1674,14 @@ export function RaceTrack3D({
         sun.target.updateMatrixWorld();
       }
 
+      camera.getWorldPosition(_carWorldPos);
       skyDome.update({
         time: elapsed,
         nightFactor: nf,
         weather: s.weather,
         flashbackMode: s.flashbackMode,
         sunDir: sun.position,
-        cameraPos: camera.position,
+        cameraPos: _carWorldPos,
         cloudSteps: gfx.cloudSteps,
       });
 
@@ -1483,7 +1692,8 @@ export function RaceTrack3D({
         useMulti &&
         !s.finishOutroActive &&
         s.camMode !== 'camara' &&
-        s.camMode !== 'libre'
+        s.camMode !== 'libre' &&
+        s.camMode !== 'cockpit'
       ) {
         const res1 = updateFloatingTag(
           tag1Ref.current,
@@ -1579,6 +1789,8 @@ export function RaceTrack3D({
       renderer.domElement.removeEventListener('touchend', onTouchEndZoom);
       renderer.domElement.removeEventListener('touchcancel', onTouchEndZoom);
       timer.dispose();
+      detachCockpitCamera();
+      cockpitRig.dispose();
       controls.dispose();
       carPool.clear();
       cinematic.dispose();
@@ -1725,7 +1937,7 @@ export function RaceTrack3D({
       )}
 
       {/* Control compacto táctil y de ratón para ajustar el zoom al gusto */}
-      {!finishOutroActive && camMode !== 'panoramica' && !isPhotoMode && (
+      {!finishOutroActive && camMode !== 'panoramica' && camMode !== 'cockpit' && !isPhotoMode && (
         <div
           className={`absolute ${zoomHudClassName} z-20 flex items-center bg-[#0d1220]/92 border border-outline-variant/55 shadow-lg`}
         >
@@ -1782,11 +1994,13 @@ export function RaceTrack3D({
                 { id: 'satelite', label: 'SATÉLITE' },
                 { id: 'seguir', label: 'COCHE P1' },
                 { id: 'seguir2', label: 'COCHE P2' },
+                { id: 'cockpit', label: 'COCKPIT' },
                 { id: 'camara', label: 'CÁMARA' },
               ] as const)
             : ([
                 { id: 'satelite', label: 'SATÉLITE' },
                 { id: 'seguir', label: 'COCHE' },
+                { id: 'cockpit', label: 'COCKPIT' },
                 { id: 'camara', label: 'CÁMARA' },
               ] as const)
           ).map((m) => {

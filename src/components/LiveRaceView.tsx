@@ -51,7 +51,12 @@ import {
 import { BroadcastBoardEntry, BroadcastGridBoard } from './BroadcastGridBoard';
 import { CircuitTrack2D, TrackCarMarker } from './CircuitTrack2D';
 import { PersonPortrait } from './PersonPortrait';
-import type { CameraMode3D, RaceCar3DInput } from './RaceTrack3D';
+import type {
+  CameraMode3D,
+  RaceCar3DInput,
+  RaceCarSnapshotEntry,
+  RaceSimSnapshot,
+} from './RaceTrack3D';
 
 const RaceTrack3D = lazy(() =>
   import('./RaceTrack3D').then((m) => ({ default: m.RaceTrack3D }))
@@ -898,6 +903,13 @@ export function LiveRaceView({
   viewModeRef.current = viewMode;
   const speedRef = useRef(speedMult);
   speedRef.current = speedMult;
+  const carsRef = useRef<SimCarState[]>(cars);
+  const simSnapshotRef = useRef<RaceSimSnapshot | null>(null);
+  useEffect(() => {
+    if (!running) {
+      carsRef.current = cars;
+    }
+  }, [cars, running]);
 
   const reliabilityLvl = story
     ? story.hqModules.find((m) => m.id === 'reliability')?.level ?? 1
@@ -1157,9 +1169,42 @@ export function LiveRaceView({
   useEffect(() => {
     if (!running) return;
     const baseLapRate = isEndurance ? 0.042 : isGT ? 0.044 : 0.041;
+    const FIXED_DT = 1 / 60;
+    const MAX_STEPS_PER_FRAME = 16;
+    const UI_SYNC_INTERVAL_MS = 66; // ~15 Hz React timing tower updates while 3D runs full 60/144 FPS
 
-    const timer = window.setInterval(() => {
-      const dtSim = 0.06 * speedRef.current;
+    const buildSnapshotMap = (
+      list: SimCarState[],
+      speedMap?: Map<string, number>
+    ): Record<string, RaceCarSnapshotEntry> => {
+      const map: Record<string, RaceCarSnapshotEntry> = {};
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        const curv = sampleTrackCurvature(curvatureProfile, c.totalDist);
+        const curvAhead = sampleTrackCurvature(curvatureProfile, c.totalDist + 0.014);
+        const combinedTurn =
+          curv.turnSign * curv.curvature * 0.62 +
+          curvAhead.turnSign * curvAhead.curvature * 0.38;
+        map[c.id] = {
+          progress: ((c.totalDist % 1) + 1) % 1,
+          lateralOffset: c.lateralOffset,
+          pitProgress: c.pitProgress,
+          inPit: c.inPit,
+          pitPhase: c.pitPhase,
+          pitBoxT: c.pitBoxT,
+          drsActive: c.drsActive,
+          speedNorm: speedMap?.get(c.id) ?? (c.inPit ? 0.32 : c.finished ? 0.56 : 0.92),
+          steerTarget: Math.max(-1, Math.min(1, combinedTurn * 1.42)),
+          tyreCompound: c.compound,
+          tyreWear: c.tyreWear,
+        };
+      }
+      return map;
+    };
+
+    const runFixedStep = (dtSim: number): { next: SimCarState[]; speedMap: Map<string, number> } => {
+      const prev = carsRef.current;
+      const speedMap = new Map<string, number>();
       raceElapsedSecRef.current += dtSim;
       if (isEndurance && !chequeredFlagRef.current) {
         const prevWhole = Math.ceil(raceRemainingSecRef.current);
@@ -1171,21 +1216,20 @@ export function LiveRaceView({
       }
       const finishLineDist = totalSimLaps + 1;
 
-      setCars((prev) => {
-        const next: SimCarState[] = prev.map((c) => ({
-          ...c,
-          driverHealth: c.driverHealth ? { ...c.driverHealth } : undefined,
-          driverDriveTimeSec: c.driverDriveTimeSec ? { ...c.driverDriveTimeSec } : undefined,
-        }));
-        const sortedOrder = sortCarsForStandings(next);
-        next.splice(0, next.length, ...sortedOrder);
+      const next: SimCarState[] = prev.map((c) => ({
+        ...c,
+        driverHealth: c.driverHealth ? { ...c.driverHealth } : undefined,
+        driverDriveTimeSec: c.driverDriveTimeSec ? { ...c.driverDriveTimeSec } : undefined,
+      }));
+      const sortedOrder = sortCarsForStandings(next);
+      next.splice(0, next.length, ...sortedOrder);
 
-        const leaderDist = next[0].totalDist;
-        const leaderLapExact = leaderDist;
-        const isRainingNow =
-          rainStartLap !== null &&
-          leaderLapExact >= rainStartLap &&
-          leaderLapExact <= rainStartLap + 3.8;
+      const leaderDist = next[0].totalDist;
+      const leaderLapExact = leaderDist;
+      const isRainingNow =
+        rainStartLap !== null &&
+        leaderLapExact >= rainStartLap &&
+        leaderLapExact <= rainStartLap + 3.8;
 
         const intendedInputs = next.map((car, i) => {
           if (car.dnf) {
@@ -1707,6 +1751,7 @@ export function LiveRaceView({
           const prevDist = car.totalDist;
           const w2w = w2wMap.get(car.id);
           const finalSpeed = w2w ? w2w.finalSpeedFactor : intendedInputs[i].intendedSpeedFactor;
+          speedMap.set(car.id, finalSpeed);
           const lapInc = baseLapRate * finalSpeed * dtSim;
           car.totalDist += lapInc;
           car.isBattling = Boolean(w2w?.isBattling);
@@ -1941,11 +1986,69 @@ export function LiveRaceView({
           outroTimersRef.current.push(t);
         }
 
-        return next;
-      });
-    }, 60);
+        return { next, speedMap };
+      };
 
-    return () => clearInterval(timer);
+    let prevSnap = buildSnapshotMap(carsRef.current);
+    let currSnap = prevSnap;
+    simSnapshotRef.current = {
+      prev: prevSnap,
+      curr: currSnap,
+      alpha: 1,
+      simTimeSec: raceElapsedSecRef.current,
+      speedMult: speedRef.current,
+    };
+
+    let accumulator = 0;
+    let lastWallMs = performance.now();
+    let lastUiSyncMs = lastWallMs;
+    let rafId = 0;
+    let stopped = false;
+
+    const tickSim = (nowMs: number) => {
+      if (stopped) return;
+      const wallDt = Math.min(0.1, Math.max(0, (nowMs - lastWallMs) / 1000));
+      lastWallMs = nowMs;
+
+      // Fixed 60 Hz timestep: x2/x3/x4 runs more 1/60s steps, NEVER bigger dtSim
+      accumulator += wallDt * speedRef.current;
+      let steps = 0;
+      let latestNext: SimCarState[] | null = null;
+      while (accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+        prevSnap = currSnap;
+        const stepOut = runFixedStep(FIXED_DT);
+        carsRef.current = stepOut.next;
+        latestNext = stepOut.next;
+        currSnap = buildSnapshotMap(stepOut.next, stepOut.speedMap);
+        accumulator -= FIXED_DT;
+        steps++;
+      }
+      if (steps >= MAX_STEPS_PER_FRAME) {
+        accumulator = 0;
+      }
+
+      simSnapshotRef.current = {
+        prev: prevSnap,
+        curr: currSnap,
+        alpha: Math.max(0, Math.min(1, accumulator / FIXED_DT)),
+        simTimeSec: raceElapsedSecRef.current,
+        speedMult: speedRef.current,
+      };
+
+      if (latestNext && nowMs - lastUiSyncMs >= UI_SYNC_INTERVAL_MS) {
+        lastUiSyncMs = nowMs;
+        setCars(latestNext);
+      }
+
+      rafId = requestAnimationFrame(tickSim);
+    };
+
+    rafId = requestAnimationFrame(tickSim);
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(rafId);
+    };
   }, [
     running,
     totalSimLaps,
@@ -2065,7 +2168,8 @@ export function LiveRaceView({
   }, [rainStartLap, leaderDist, weather, rainLeadWarningLaps, raceEngStars]);
 
   const updatePlayerCar = (driverIdx: 1 | 2, updater: (c: SimCarState) => SimCarState) => {
-    setCars((prev) => prev.map((c) => (c.driverIndex === driverIdx ? updater(c) : c)));
+    carsRef.current = carsRef.current.map((c) => (c.driverIndex === driverIdx ? updater(c) : c));
+    setCars(carsRef.current);
   };
 
   const raceCars3D: RaceCar3DInput[] = useMemo(
@@ -3945,6 +4049,7 @@ export function LiveRaceView({
               weather={weather}
               finishOutroActive={raceFinishPhase === 'outro'}
               quality3D={settings.quality3D}
+              simSnapshotRef={simSnapshotRef}
               hideCameraDock
               hideTopBadge
               className="w-full h-full border-0"
@@ -4287,6 +4392,7 @@ export function LiveRaceView({
                 { id: 'satelite', label: 'SAT' },
                 { id: 'seguir', label: isSingleCarRace ? 'COCHE' : 'P1' },
                 ...(!isSingleCarRace ? ([{ id: 'seguir2', label: 'P2' }] as const) : []),
+                { id: 'cockpit', label: 'COCKPIT' },
                 { id: 'camara', label: 'CÁMARA' },
               ] as const
             ).map((m) => {

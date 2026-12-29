@@ -515,11 +515,13 @@ export function buildProceduralF1Car(livery: CarLivery): ProceduralF1Handle {
   group.add(headrest);
 
   const steeringWheel = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.12, 0.04), carbonMat);
+  steeringWheel.name = 'ext_steering_wheel';
   steeringWheel.position.set(0, 0.56, 0.36);
   steeringWheel.rotation.x = -0.35;
   group.add(steeringWheel);
 
   const wheelScreen = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.045, 0.045), wheelDisplayMat);
+  wheelScreen.name = 'ext_wheel_screen';
   wheelScreen.position.set(0, 0.58, 0.355);
   wheelScreen.rotation.x = -0.35;
   group.add(wheelScreen);
@@ -533,6 +535,7 @@ export function buildProceduralF1Car(livery: CarLivery): ProceduralF1Handle {
   ]);
   const haloGeo = new THREE.TubeGeometry(haloCurve, 28, 0.032, 12, false);
   const haloMesh = new THREE.Mesh(haloGeo, carbonMat);
+  haloMesh.name = 'ext_halo_arch';
   haloMesh.castShadow = true;
   group.add(haloMesh);
 
@@ -540,12 +543,14 @@ export function buildProceduralF1Car(livery: CarLivery): ProceduralF1Handle {
     new THREE.CylinderGeometry(0.024, 0.03, 0.25, 10),
     carbonMat
   );
+  haloPillar.name = 'ext_halo_pillar';
   haloPillar.position.set(0, 0.63, 0.58);
   haloPillar.rotation.x = 0.28;
   group.add(haloPillar);
 
   // Casco 3D del piloto (estándar FIA o cascos temáticos de tienda)
   const helmetAnchor = new THREE.Group();
+  helmetAnchor.name = 'ext_driver_helmet';
   helmetAnchor.position.set(0, 0.64, 0.13);
   let activeHelmetSkin: HelmetSkinId = livery.helmetSkin ?? 'default';
   const mountHelmet = (skin: HelmetSkinId, pal: CarLivery) => {

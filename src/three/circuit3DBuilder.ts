@@ -906,7 +906,10 @@ function sampleSvgPitCurve(
     }
   }
 
-  return new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.25);
+  const pitCurve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.25);
+  pitCurve.arcLengthDivisions = 240;
+  pitCurve.updateArcLengths();
+  return pitCurve;
 }
 
 function minDistanceToTrack(x: number, z: number, samples: THREE.Vector3[]): number {
@@ -1531,6 +1534,8 @@ export function buildCircuit3DWorld(
 
   const rawPts = sampleSvgTrackToPoints(circuit);
   const curve = new THREE.CatmullRomCurve3(rawPts, true, 'catmullrom', 0.35);
+  curve.arcLengthDivisions = 800;
+  curve.updateArcLengths();
   const denseSamples = curve.getPoints(480);
 
   // 1. Terreno extenso PBR hasta el horizonte con mapa normal, rugosidad y oclusión ambiental (uv1)
