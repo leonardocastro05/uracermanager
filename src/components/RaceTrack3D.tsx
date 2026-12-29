@@ -21,7 +21,10 @@ import {
   QualityTier,
   resolveRaceGraphicsProfile,
 } from '../three/raceGraphicsConfig';
-import { buildCockpitViewRig, CockpitViewRig } from '../three/cockpitViewBuilder';
+import {
+  CockpitViewRig,
+  createCockpitRigForDiscipline,
+} from '../three/cockpitViewBuilder';
 
 function applyEnhancedPbrCarPaint(root: THREE.Object3D): void {
   root.traverse((obj) => {
@@ -833,18 +836,28 @@ export function RaceTrack3D({
       return entry;
     };
 
-    // First-person F1 cockpit rig (attached directly to focused car when camMode === 'cockpit')
-    const cockpitRig: CockpitViewRig = buildCockpitViewRig(
-      stateRef.current.playerLivery.primaryColor,
-      stateRef.current.playerLivery.accentColor
-    );
-    cockpitRig.root.visible = false;
+    // First-person cockpit rigs cached per vehicle class (F1, GT, Hypercar) so multiclass races switch cleanly
+    const cockpitRigs = new Map<DisciplineId, CockpitViewRig>();
+    let activeCockpitRig: CockpitViewRig | null = null;
     let cockpitHost: THREE.Object3D | null = null;
     let cockpitCamAttached = false;
     let hiddenExteriorMeshes: THREE.Object3D[] = [];
     let smoothCockpitYaw = 0;
     let smoothCockpitPitch = 0;
     let prevHeroSpeedNorm = 0.85;
+
+    const getOrCreateCockpitRig = (
+      disc: DisciplineId,
+      primaryHex: string,
+      accentHex: string
+    ): CockpitViewRig => {
+      const existing = cockpitRigs.get(disc);
+      if (existing) return existing;
+      const created = createCockpitRigForDiscipline(disc, primaryHex, accentHex);
+      created.root.visible = false;
+      cockpitRigs.set(disc, created);
+      return created;
+    };
 
     const restoreHiddenExterior = () => {
       for (let i = 0; i < hiddenExteriorMeshes.length; i++) {
@@ -862,54 +875,77 @@ export function RaceTrack3D({
         camera.updateProjectionMatrix();
         cockpitCamAttached = false;
       }
-      if (cockpitHost) {
-        cockpitHost.remove(cockpitRig.root);
-        cockpitHost = null;
+      if (cockpitHost && activeCockpitRig) {
+        cockpitHost.remove(activeCockpitRig.root);
       }
-      cockpitRig.root.visible = false;
+      if (activeCockpitRig) {
+        activeCockpitRig.root.visible = false;
+      }
+      cockpitHost = null;
       restoreHiddenExterior();
     };
 
-    const attachCockpitToCar = (hostObj: THREE.Object3D, primaryHex: string, accentHex: string) => {
-      if (cockpitHost !== hostObj) {
+    const attachCockpitToCar = (
+      hostObj: THREE.Object3D,
+      disc: DisciplineId,
+      primaryHex: string,
+      accentHex: string
+    ) => {
+      const nextRig = getOrCreateCockpitRig(disc, primaryHex, accentHex);
+      const rigChanged = activeCockpitRig !== nextRig;
+      const hostChanged = cockpitHost !== hostObj;
+
+      if (hostChanged || rigChanged) {
+        if (cockpitHost && activeCockpitRig) {
+          cockpitHost.remove(activeCockpitRig.root);
+          activeCockpitRig.root.visible = false;
+        }
         restoreHiddenExterior();
-        hostObj.add(cockpitRig.root);
+        activeCockpitRig = nextRig;
+        hostObj.add(nextRig.root);
         cockpitHost = hostObj;
-        // Hide exterior helmet, halo & static steering wheel so zero clipping or double geometry
+
+        const hideSet = new Set(nextRig.hiddenExteriorNames);
         hostObj.traverse((child) => {
-          if (
-            child.name === 'ext_driver_helmet' ||
-            child.name === 'ext_steering_wheel' ||
-            child.name === 'ext_wheel_screen' ||
-            child.name === 'ext_halo_arch' ||
-            child.name === 'ext_halo_pillar'
-          ) {
-            if (child.visible) {
-              child.visible = false;
-              hiddenExteriorMeshes.push(child);
-            }
+          if (hideSet.has(child.name) && child.visible) {
+            child.visible = false;
+            hiddenExteriorMeshes.push(child);
           }
         });
-        cockpitRig.updateColors(primaryHex, accentHex);
+        nextRig.updateColors(primaryHex, accentHex);
+        if (cockpitCamAttached) {
+          nextRig.eyeMount.add(camera);
+          camera.position.set(0, 0, 0);
+          camera.rotation.set(0, 0, 0);
+          camera.near = 0.05;
+          camera.fov = nextRig.fov;
+          camera.updateProjectionMatrix();
+          smoothCockpitYaw = 0;
+          smoothCockpitPitch = 0;
+        }
       }
-      cockpitRig.root.visible = true;
+
+      nextRig.root.visible = true;
       if (!cockpitCamAttached) {
-        cockpitRig.eyeMount.add(camera);
+        nextRig.eyeMount.add(camera);
         // Zero position lerp: camera is hard-parented to driver eye position
         camera.position.set(0, 0, 0);
         camera.rotation.set(0, 0, 0);
         camera.near = 0.05;
-        camera.fov = 62;
+        camera.fov = nextRig.fov;
         camera.updateProjectionMatrix();
         cockpitCamAttached = true;
         smoothCockpitYaw = 0;
         smoothCockpitPitch = 0;
       }
+      return nextRig;
     };
 
     updateLiveryRef.current = (nextLiv) => {
       defaultPlayerCar.updateLivery(nextLiv);
-      cockpitRig.updateColors(nextLiv.primaryColor, nextLiv.accentColor);
+      cockpitRigs.forEach((rig) => {
+        rig.updateColors(nextLiv.primaryColor, nextLiv.accentColor);
+      });
       carPool.forEach((entry) => {
         if (entry.driverIndex) {
           entry.proc.updateLivery({
@@ -1442,10 +1478,11 @@ export function RaceTrack3D({
         const pColor = s.playerLivery.primaryColor;
         const aColor =
           useMulti && heroEntry?.driverIndex === 2 ? '#facc15' : s.playerLivery.accentColor;
-        attachCockpitToCar(heroObj, pColor, aColor);
+        const activeDisc: DisciplineId = heroEntry?.vehicleDiscipline ?? discipline;
+        const rig = attachCockpitToCar(heroObj, activeDisc, pColor, aColor);
 
         // Update animated steering wheel, gloved hands, and OLED dash
-        cockpitRig.update({
+        rig.update({
           steerTarget: heroSteerTarget,
           speedNorm: heroSpeedNorm,
           drsActive: heroDrs,
@@ -1790,7 +1827,9 @@ export function RaceTrack3D({
       renderer.domElement.removeEventListener('touchcancel', onTouchEndZoom);
       timer.dispose();
       detachCockpitCamera();
-      cockpitRig.dispose();
+      cockpitRigs.forEach((rig) => rig.dispose());
+      cockpitRigs.clear();
+      activeCockpitRig = null;
       controls.dispose();
       carPool.clear();
       cinematic.dispose();

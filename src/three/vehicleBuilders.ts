@@ -301,6 +301,7 @@ export function buildProceduralGTCar(
   gtGeo.translate(0, 0, -bodyWidth * 0.5);
   gtGeo.rotateY(-Math.PI / 2);
   const bodyMesh = new THREE.Mesh(gtGeo, primaryMat);
+  bodyMesh.name = 'ext_gt_body';
   bodyMesh.castShadow = true;
   bodyMesh.receiveShadow = true;
   group.add(bodyMesh);
@@ -311,6 +312,7 @@ export function buildProceduralGTCar(
     new THREE.BoxGeometry(glassW, isTouring ? 0.46 : 0.44, isTouring ? 0.78 : 0.88),
     glassMat
   );
+  windshield.name = 'ext_gt_windshield';
   windshield.position.set(0, isTouring ? 1.1 : isGT2 ? 0.94 : 0.99, isTouring ? 0.62 : 0.62);
   windshield.rotation.x = isTouring ? -0.58 : -0.68;
   group.add(windshield);
@@ -319,6 +321,7 @@ export function buildProceduralGTCar(
     new THREE.BoxGeometry(glassW * 0.96, 0.36, isTouring ? 0.74 : 0.94),
     glassMat
   );
+  rearGlass.name = 'ext_gt_rearglass';
   rearGlass.position.set(0, isTouring ? 1.14 : isGT2 ? 0.98 : 1.03, isTouring ? -1.14 : -0.88);
   rearGlass.rotation.x = isTouring ? 0.62 : 0.52;
   group.add(rearGlass);
@@ -336,6 +339,7 @@ export function buildProceduralGTCar(
       new THREE.BoxGeometry(isGT2 ? 0.52 : 0.42, isGT2 ? 0.18 : 0.14, isGT2 ? 0.78 : 0.64),
       secondaryMat
     );
+    roofScoop.name = 'ext_gt_roofscoop';
     roofScoop.position.set(0, isGT2 ? 1.27 : 1.32, -0.15);
     group.add(roofScoop);
   }
@@ -345,6 +349,7 @@ export function buildProceduralGTCar(
       new THREE.BoxGeometry(isGT2 ? 0.92 : 0.72, 0.08, isGT2 ? 0.66 : 0.52),
       carbonMat
     );
+    hoodVent.name = 'ext_gt_hoodvent';
     hoodVent.position.set(0, isGT2 ? 0.66 : 0.74, 1.48);
     hoodVent.rotation.x = 0.18;
     group.add(hoodVent);
@@ -662,44 +667,52 @@ export function buildProceduralEnduranceCar(livery: CarLivery): ProceduralF1Hand
   tubGeo.translate(0, 0, -0.46);
   tubGeo.rotateY(-Math.PI / 2);
   const tubMesh = new THREE.Mesh(tubGeo, primaryMat);
+  tubMesh.name = 'ext_hyp_tub';
   tubMesh.castShadow = true;
   tubMesh.receiveShadow = true;
   group.add(tubMesh);
 
   // Franja aerodinámica dorsal sobre capó delantero
   const noseAccent = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.035, 1.1), accentMat);
+  noseAccent.name = 'ext_hyp_noseaccent';
   noseAccent.position.set(0, 0.45, 1.65);
   noseAccent.rotation.x = 0.26;
   group.add(noseAccent);
 
   // Cúpula acristalada de cabina cerrada LMP en forma de lágrima + espina dorsal de carbono + toma de aire superior
   const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.45, 22, 16), canopyGlassMat);
+  canopy.name = 'ext_hyp_canopy';
   canopy.scale.set(0.98, 0.62, 1.84);
   canopy.position.set(0, 0.89, 0.14);
   group.add(canopy);
 
   const windshieldRib = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.08, 0.72), carbonMat);
+  windshieldRib.name = 'ext_hyp_rib';
   windshieldRib.position.set(0, 1.03, 0.56);
   windshieldRib.rotation.x = 0.48;
   group.add(windshieldRib);
 
   const roofScoop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.78), solidPrimaryMat);
+  roofScoop.name = 'ext_hyp_roofscoop';
   roofScoop.position.set(0, 1.12, -0.22);
   roofScoop.castShadow = true;
   group.add(roofScoop);
 
   const roofScoopInlet = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.08), carbonMat);
+  roofScoopInlet.name = 'ext_hyp_roofinlet';
   roofScoopInlet.position.set(0, 1.12, 0.16);
   group.add(roofScoopInlet);
 
   // Retrovisores Hypercar montados sobre tallos aerodinámicos
   [-0.64, 0.64].forEach((mx) => {
     const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.07), carbonMat);
+    stalk.name = 'ext_hyp_mirror';
     stalk.position.set(mx * 0.84, 0.76, 0.58);
     stalk.rotation.z = mx > 0 ? 0.25 : -0.25;
     group.add(stalk);
 
     const mirrorHousing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.16), solidPrimaryMat);
+    mirrorHousing.name = 'ext_hyp_mirror';
     mirrorHousing.position.set(mx, 0.81, 0.58);
     group.add(mirrorHousing);
   });
