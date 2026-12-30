@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { ONLINE_CIRCUITS, computeOnlineLevelProgress, computeOnlinePlacementXp, getIntelligencePointsPerRace } from '../src/data/onlineData';
 import type {
   LeagueRaceCommandKind,
@@ -51,9 +52,14 @@ import {
   getZonedParts,
 } from './timeSchedule';
 
+export interface BroadcastRoomResult {
+  recipientCount: number;
+  payloadBytes: number;
+}
+
 export interface SchedulerBroadcastHooks {
   broadcastGlobal: (payload: Record<string, unknown>) => void;
-  broadcastRoom: (roomKey: string, payload: Record<string, unknown>) => void;
+  broadcastRoom: (roomKey: string, payload: Record<string, unknown>) => BroadcastRoomResult | void;
 }
 
 const DEFAULT_STRATEGY: OnlinePreRaceStrategy = {
@@ -660,6 +666,10 @@ export class LeagueRaceScheduler {
   private async runSimTick(): Promise<void> {
     if (this.simBusy || this.activeSims.size === 0) return;
     this.simBusy = true;
+    const beatStart = performance.now();
+    let processedRaces = 0;
+    let totalBytes = 0;
+    let totalClients = 0;
     try {
       const now = Date.now();
       for (const [raceId, sim] of Array.from(this.activeSims.entries())) {
@@ -668,6 +678,7 @@ export class LeagueRaceScheduler {
         const maxStepsPerBeat = Math.min(8, Math.max(0, targetTick - sim.currentTick));
         if (maxStepsPerBeat === 0) continue;
 
+        const raceStart = performance.now();
         const queue = this.pendingCmdsByRace.get(raceId);
         let newEvents: ReturnType<DeterministicRaceSim['step']> = [];
         for (let i = 0; i < maxStepsPerBeat && !sim.isFinished; i++) {
@@ -689,7 +700,9 @@ export class LeagueRaceScheduler {
           cars: sim.getPublicCars(),
           serverNowUtc: Date.now(),
         };
-        this.hooks.broadcastRoom(`race:${raceId}`, tickPayload);
+        const stats = this.hooks.broadcastRoom(`race:${raceId}`, tickPayload);
+        const payloadBytes = stats?.payloadBytes ?? Buffer.byteLength(JSON.stringify(tickPayload), 'utf8');
+        const recipientCount = stats?.recipientCount ?? 0;
 
         for (const ev of newEvents) {
           this.hooks.broadcastRoom(`race:${raceId}`, {
@@ -699,6 +712,14 @@ export class LeagueRaceScheduler {
           });
         }
 
+        const raceDurationMs = performance.now() - raceStart;
+        processedRaces += 1;
+        totalBytes += payloadBytes;
+        totalClients += recipientCount;
+        console.info(
+          `[RaceTick] race=${raceId} tick=${sim.currentTick} durationMs=${raceDurationMs.toFixed(2)} payloadBytes=${payloadBytes} clients=${recipientCount}`
+        );
+
         // Checkpoint progress every 10 ticks (~5s)
         if (sim.currentTick % 10 === 0 && !sim.isFinished) {
           await updateLeagueRaceCheckpoint(raceId, sim.currentTick, sim.elapsedMs);
@@ -707,6 +728,12 @@ export class LeagueRaceScheduler {
         if (sim.isFinished) {
           await this.settleRaceOnce(sim);
         }
+      }
+      if (processedRaces > 1) {
+        const beatDurationMs = performance.now() - beatStart;
+        console.info(
+          `[RaceTickSummary] activeRaces=${processedRaces} totalDurationMs=${beatDurationMs.toFixed(2)} totalBytes=${totalBytes} totalClients=${totalClients}`
+        );
       }
     } catch (err) {
       console.error('[Scheduler] Sim tick error:', err instanceof Error ? err.message : err);

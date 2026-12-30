@@ -603,11 +603,15 @@ async function startServer() {
   };
   const broadcastRoom = (roomKey: string, payload: Record<string, unknown>) => {
     const raw = JSON.stringify(payload);
+    const payloadBytes = Buffer.byteLength(raw, 'utf8');
+    let recipientCount = 0;
     for (const [sock, info] of wsClients.entries()) {
       if (info && sock.readyState === WebSocket.OPEN && info.rooms.has(roomKey)) {
         sock.send(raw);
+        recipientCount += 1;
       }
     }
+    return { recipientCount, payloadBytes };
   };
 
   const raceScheduler = new LeagueRaceScheduler({ broadcastGlobal, broadcastRoom });

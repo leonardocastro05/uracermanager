@@ -1,17 +1,27 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { OnlineMusicMode } from '../audio/onlineBattlefieldAudio';
 import { useGame } from '../context/GameContext';
 import { CIRCUITS_CALENDAR } from '../data/circuitsCalendar';
 import { getDisciplineCircuits } from '../data/gameData';
 import {
+  CarLivery,
   LeagueRacePaceMode,
   LeagueRaceResult,
   LeagueRaceSnapshot,
   OnlineLeague,
   TyreCompoundId,
 } from '../types';
+import {
+  deterministicPitBoxT,
+  OnlineRaceSnapshotBuffer,
+} from '../utils/raceSnapshotBuffer';
 import { CircuitTrack2D, TrackCarMarker } from './CircuitTrack2D';
 import { OnlineMusicControl } from './OnlineMusicControl';
+import type { RaceCar3DInput, RaceSimSnapshot } from './RaceTrack3D';
+
+const RaceTrack3D = React.lazy(() =>
+  import('./RaceTrack3D').then((m) => ({ default: m.RaceTrack3D }))
+);
 
 function formatCountdownMs(ms: number): string {
   const safe = Math.max(0, ms);
@@ -63,6 +73,14 @@ const WEATHER_META: Record<'soleado' | 'nublado' | 'lluvia', { icon: string; lab
   lluvia: { icon: 'rainy', label: 'Lluvia', cls: 'text-sky-300' },
 };
 
+const DEFAULT_FALLBACK_LIVERY: CarLivery = {
+  primaryColor: '#0284c7',
+  secondaryColor: '#0f172a',
+  accentColor: '#38bdf8',
+  number: '1',
+  finish: 'brillo',
+};
+
 export function OnlineLiveRaceView({
   league,
   raceId,
@@ -76,6 +94,7 @@ export function OnlineLiveRaceView({
 }) {
   const {
     account,
+    settings,
     onlineLeagues,
     serverClockOffsetMs,
     wsConnected,
@@ -97,6 +116,16 @@ export function OnlineLiveRaceView({
   const [restSnapshot, setRestSnapshot] = useState<LeagueRaceSnapshot | null>(null);
   const [restResult, setRestResult] = useState<LeagueRaceResult | null>(null);
   const [loadingInitial, setLoadingInitial] = useState(true);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [smooth2DPoses, setSmooth2DPoses] = useState<
+    Record<string, { progress: number; lateralOffset: number; pitProgress: number; inPit: boolean }>
+  >({});
+
+  const bufferRef = useRef<OnlineRaceSnapshotBuffer>(new OnlineRaceSnapshotBuffer());
+  const simSnapshotRef = useRef<RaceSimSnapshot | null>(null);
+  const viewModeRef = useRef<'3d' | '2d'>(viewMode);
+  viewModeRef.current = viewMode;
+  const carsRef = useRef<LeagueRaceSnapshot['cars']>([]);
 
   const liveLeague = onlineLeagues.find((l) => l.id === league.id) ?? league;
 
@@ -106,6 +135,9 @@ export function OnlineLiveRaceView({
   }, []);
 
   useEffect(() => {
+    bufferRef.current.reset(raceId);
+    simSnapshotRef.current = null;
+    setSmooth2DPoses({});
     const unsubLeague = subscribeLeagueWs(league.id);
     const unsubRace = joinRaceRoom(raceId);
     return () => {
@@ -174,6 +206,73 @@ export function OnlineLiveRaceView({
   }, [musicMode, onMusicModeChange]);
 
   const cars = snapshot?.cars ?? [];
+  carsRef.current = cars;
+
+  // Feed authoritative 2 Hz server snapshots into the client interpolation ring buffer
+  useEffect(() => {
+    if (!snapshot || snapshot.race.id !== raceId || snapshot.cars.length === 0) return;
+    bufferRef.current.push(
+      raceId,
+      snapshot.race.lastTick ?? 0,
+      snapshot.race.simElapsedMs ?? 0,
+      snapshot.serverNowUtc ?? Date.now(),
+      snapshot.cars
+    );
+    if (!simSnapshotRef.current) {
+      simSnapshotRef.current = bufferRef.current.sample(performance.now());
+    }
+  }, [
+    raceId,
+    snapshot?.race.lastTick,
+    snapshot?.race.simElapsedMs,
+    snapshot?.serverNowUtc,
+    snapshot?.cars,
+  ]);
+
+  // Handle background tab visibility & reconnect recovery without rubber-banding
+  useEffect(() => {
+    const onVis = () => {
+      bufferRef.current.onVisibilityChange(document.hidden, performance.now());
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
+  useEffect(() => {
+    if (wsConnected) {
+      bufferRef.current.onVisibilityChange(false, performance.now());
+    }
+  }, [wsConnected]);
+
+  // Smooth 60 FPS interpolation loop (zero React re-renders while in 3D mode)
+  useEffect(() => {
+    if (status !== 'running') return;
+    let rafId = 0;
+    let last2DUpdate = 0;
+    const loop = (nowPerfMs: number) => {
+      simSnapshotRef.current = bufferRef.current.sample(nowPerfMs);
+      if (viewModeRef.current === '2d' && nowPerfMs - last2DUpdate >= 50) {
+        last2DUpdate = nowPerfMs;
+        const list = carsRef.current;
+        if (list.length > 0) {
+          const next: Record<
+            string,
+            { progress: number; lateralOffset: number; pitProgress: number; inPit: boolean }
+          > = {};
+          for (let i = 0; i < list.length; i++) {
+            const c = list[i];
+            const pose = bufferRef.current.sampleCarPose(c.userId);
+            if (pose) next[c.userId] = pose;
+          }
+          setSmooth2DPoses(next);
+        }
+      }
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [status, raceId]);
+
   const sortedCars = useMemo(
     () => [...cars].sort((a, b) => a.position - b.position),
     [cars]
@@ -188,22 +287,76 @@ export function OnlineLiveRaceView({
     [cars, account.username]
   );
 
-  const trackMarkers: TrackCarMarker[] = useMemo(
+  // Follow the local player's car; spectators follow P1 leader
+  const heroCar = myCar ?? sortedCars[0] ?? null;
+
+  const heroLivery: CarLivery = useMemo(() => {
+    if (!heroCar) return DEFAULT_FALLBACK_LIVERY;
+    return {
+      primaryColor: heroCar.teamColor || '#0284c7',
+      secondaryColor: heroCar.secondaryColor || '#0f172a',
+      accentColor: heroCar.accentColor || '#f8fafc',
+      number: heroCar.number || '1',
+      finish: 'brillo',
+    };
+  }, [
+    heroCar?.teamColor,
+    heroCar?.secondaryColor,
+    heroCar?.accentColor,
+    heroCar?.number,
+  ]);
+
+  const raceCars3D: RaceCar3DInput[] = useMemo(
     () =>
-      cars.map((car) => ({
+      sortedCars.map((car) => ({
         id: car.userId,
+        driverIndex: heroCar && car.userId === heroCar.userId ? 1 : undefined,
+        vehicleDiscipline: discipline,
+        shortName: car.teamName.slice(0, 3).toUpperCase(),
+        position: car.position,
+        teamColor: car.teamColor || '#0284c7',
+        secondaryColor: car.secondaryColor || '#181824',
+        accentColor: car.accentColor || '#f8fafc',
+        number: car.number || String(car.gridPosition),
         progress: car.progress,
         lateralOffset: car.lateralOffset,
-        pitProgress: car.pitProgress,
         inPit: car.inPit,
-        color: car.teamColor || '#0284c7',
-        positionNumber: car.position,
-        label: car.number,
-        subLabel: car.teamName.slice(0, 3).toUpperCase(),
-        isPlayer: car.managerName.toLowerCase() === account.username.toLowerCase(),
-        glow: car.managerName.toLowerCase() === account.username.toLowerCase(),
+        pitPhase: car.inPit ? (car.pitPhase === 'none' ? 'entering' : car.pitPhase) : 'none',
+        pitProgress: car.pitProgress,
+        pitBoxT: deterministicPitBoxT(car.gridPosition),
+        drsActive: !car.inPit && !car.finished && car.paceMode === 'empujar',
+        tyreCompound: car.compound,
+        tyreWear: car.tyreWear,
+        gapText: car.finished
+          ? 'META'
+          : car.inPit
+            ? 'BOX'
+            : car.position === 1
+              ? 'LÍDER'
+              : `+${(car.gapMs / 1000).toFixed(1)}s`,
       })),
-    [cars, account.username]
+    [sortedCars, heroCar?.userId, discipline]
+  );
+
+  const trackMarkers: TrackCarMarker[] = useMemo(
+    () =>
+      cars.map((car) => {
+        const interp = smooth2DPoses[car.userId];
+        return {
+          id: car.userId,
+          progress: interp?.progress ?? car.progress,
+          lateralOffset: interp?.lateralOffset ?? car.lateralOffset,
+          pitProgress: interp?.pitProgress ?? car.pitProgress,
+          inPit: interp?.inPit ?? car.inPit,
+          color: car.teamColor || '#0284c7',
+          positionNumber: car.position,
+          label: car.number,
+          subLabel: car.teamName.slice(0, 3).toUpperCase(),
+          isPlayer: car.managerName.toLowerCase() === account.username.toLowerCase(),
+          glow: car.managerName.toLowerCase() === account.username.toLowerCase(),
+        };
+      }),
+    [cars, smooth2DPoses, account.username]
   );
 
   const finishedResult =
@@ -218,8 +371,10 @@ export function OnlineLiveRaceView({
       ? lastRaceCancelled.reason
       : race?.cancelReason ?? null;
 
-  const weatherMeta = WEATHER_META[snapshot?.weather ?? 'soleado'];
+  const currentWeather = snapshot?.weather ?? 'soleado';
+  const weatherMeta = WEATHER_META[currentWeather];
   const currentLeaderLap = sortedCars[0]?.lap ?? 1;
+  const totalLaps = race?.totalLaps ?? 15;
   const ack =
     lastRaceCommandAck && lastRaceCommandAck.raceId === raceId
       ? lastRaceCommandAck
@@ -232,67 +387,73 @@ export function OnlineLiveRaceView({
 
   return (
     <div className="min-h-screen bg-[#070b15] text-slate-100 flex flex-col font-store">
-      {/* Cabecera autoritativa */}
-      <header className="border-b border-slate-800 bg-slate-950/95 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Cabecera compacta (desktop & móvil) */}
+      <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/95 px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           <img
             src={liveLeague.logoUrl}
             alt={liveLeague.name}
-            className="w-10 h-10 object-cover border border-slate-700 shrink-0"
+            className="w-8 h-8 sm:w-10 sm:h-10 object-cover border border-slate-700 shrink-0"
           />
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-              <span className="text-sky-400 truncate">{liveLeague.name}</span>
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] font-bold leading-tight">
+              <span className="text-sky-400 truncate max-w-[140px] sm:max-w-none">{liveLeague.name}</span>
               <span className="text-slate-600">·</span>
-              <span className="text-slate-300">
-                Ronda {race?.roundNumber ?? liveLeague.roundNumber}/{liveLeague.totalRounds}
+              <span className="text-slate-300 whitespace-nowrap">
+                R{race?.roundNumber ?? liveLeague.roundNumber}/{liveLeague.totalRounds}
               </span>
               <span className="text-slate-600">·</span>
-              <span className={`inline-flex items-center gap-1 ${weatherMeta.cls}`}>
-                <span className="material-symbols-outlined text-sm">{weatherMeta.icon}</span>
-                {weatherMeta.label}
+              <span className={`inline-flex items-center gap-0.5 whitespace-nowrap ${weatherMeta.cls}`}>
+                <span className="material-symbols-outlined text-[13px] sm:text-sm">{weatherMeta.icon}</span>
+                <span className="hidden sm:inline">{weatherMeta.label}</span>
               </span>
             </div>
-            <h1 className="text-base sm:text-lg font-extrabold text-white truncate">
-              {circuit.name} ·{' '}
-              {status === 'lobby'
-                ? 'Lobby Oficial (Cuenta atrás)'
-                : status === 'running'
-                  ? `Carrera en Vivo · Vuelta ${Math.min(currentLeaderLap, race?.totalLaps ?? 15)}/${race?.totalLaps ?? 15}`
-                  : status === 'finished'
-                    ? 'Bandera a Cuadros · Resultados Oficiales'
-                    : status === 'cancelled'
-                      ? 'Carrera Cancelada'
-                      : 'Carrera Programada'}
+            <h1 className="text-sm sm:text-lg font-extrabold text-white truncate leading-tight mt-0.5">
+              {circuit.name}
+              <span className="hidden sm:inline"> · </span>
+              <span className="block sm:inline text-[11px] sm:text-lg font-bold sm:font-extrabold text-slate-300 sm:text-white">
+                {status === 'lobby'
+                  ? 'Lobby Oficial'
+                  : status === 'running'
+                    ? `En Vivo · V${Math.min(currentLeaderLap, totalLaps)}/${totalLaps}`
+                    : status === 'finished'
+                      ? 'Resultados Oficiales'
+                      : status === 'cancelled'
+                        ? 'Carrera Cancelada'
+                        : 'Carrera Programada'}
+              </span>
             </h1>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <OnlineMusicControl variant="dark" />
 
           <span
-            className={`px-2.5 py-1 text-[11px] font-bold border ${
+            className={`px-2 py-1 text-[10px] sm:text-[11px] font-bold border whitespace-nowrap ${
               wsConnected
                 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
                 : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
             }`}
+            title={wsConnected ? 'Sincronizado con el servidor' : 'Reconectando...'}
           >
-            {wsConnected ? 'Sincronizado' : 'Reconectando...'}
+            <span className="sm:hidden">{wsConnected ? 'LIVE' : '...'}</span>
+            <span className="hidden sm:inline">{wsConnected ? 'Sincronizado' : 'Reconectando...'}</span>
           </span>
 
           <button
             type="button"
             onClick={handleExit}
-            className="px-4 py-2 min-h-[38px] bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+            className="px-2.5 sm:px-4 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[38px] bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] sm:text-xs font-bold text-white cursor-pointer whitespace-nowrap"
           >
-            Volver a la Liga
+            <span className="sm:hidden">Salir</span>
+            <span className="hidden sm:inline">Volver a la Liga</span>
           </button>
         </div>
       </header>
 
       {/* Contenido según estado exacto del servidor */}
-      <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+      <main className="flex-1 p-2.5 sm:p-5 lg:p-6 max-w-[1600px] w-full mx-auto">
         {loadingInitial && !snapshot && !finishedResult && !cancelledReason && (
           <div className="py-20 text-center text-slate-400 text-sm">
             Conectando con el servidor oficial de la liga...
@@ -301,17 +462,17 @@ export function OnlineLiveRaceView({
 
         {/* ESTADO: LOBBY O PROGRAMADA (NO SE PUEDE ARRANCAR ANTES DE HORA) */}
         {(status === 'lobby' || status === 'scheduled') && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <section className="lg:col-span-8 bg-slate-900/90 border border-slate-800 p-6 space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+            <section className="lg:col-span-8 bg-slate-900/90 border border-slate-800 p-4 sm:p-6 space-y-4 sm:space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-slate-800 pb-4">
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wider text-amber-400 block">
                     {status === 'lobby'
                       ? 'Lobby Abierto · Parrilla Sincronizada'
                       : 'Pendiente de apertura de Lobby'}
                   </span>
-                  <h2 className="text-2xl font-extrabold text-white mt-1">
-                    Salida Oficial (Tu hora local):{' '}
+                  <h2 className="text-lg sm:text-2xl font-extrabold text-white mt-1">
+                    Salida Oficial:{' '}
                     {race ? formatLocalDateTime(race.scheduledStartAtUtc) : liveLeague.scheduleTime}
                   </h2>
                   {race && (
@@ -321,17 +482,17 @@ export function OnlineLiveRaceView({
                   )}
                 </div>
 
-                <div className="px-5 py-3 bg-slate-950 border border-amber-500/40 text-center shrink-0">
+                <div className="px-4 sm:px-5 py-2.5 sm:py-3 bg-slate-950 border border-amber-500/40 text-center shrink-0">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 block">
                     Salida en
                   </span>
-                  <span className="text-3xl font-extrabold text-white tabular-nums">
+                  <span className="text-2xl sm:text-3xl font-extrabold text-white tabular-nums">
                     {formatCountdownMs(msToStart)}
                   </span>
                 </div>
               </div>
 
-              <div className="p-4 bg-slate-950/70 border border-slate-800 text-xs text-slate-300 space-y-1">
+              <div className="p-3 sm:p-4 bg-slate-950/70 border border-slate-800 text-xs text-slate-300 space-y-1">
                 <p className="font-bold text-slate-100">
                   El servidor arrancará esta carrera automáticamente en el segundo exacto.
                 </p>
@@ -385,13 +546,13 @@ export function OnlineLiveRaceView({
                 )}
               </div>
 
-              <div className="border border-slate-800 bg-slate-950/60 p-4">
+              <div className="border border-slate-800 bg-slate-950/60 p-3 sm:p-4">
                 <CircuitTrack2D circuit={circuit} cars={[]} className="w-full h-auto max-h-[260px]" />
               </div>
             </section>
 
             {/* Chat de Lobby */}
-            <aside className="lg:col-span-4 bg-slate-900/90 border border-slate-800 p-4 flex flex-col gap-3 h-[560px]">
+            <aside className="lg:col-span-4 bg-slate-900/90 border border-slate-800 p-3.5 sm:p-4 flex flex-col gap-3 h-[380px] sm:h-[520px] lg:h-[560px]">
               <div className="border-b border-slate-800 pb-2">
                 <h3 className="text-sm font-extrabold text-white">Chat del Lobby</h3>
                 <span className="text-[11px] text-slate-400">
@@ -443,11 +604,11 @@ export function OnlineLiveRaceView({
                   value={chatDraft}
                   onChange={(e) => setChatDraft(e.target.value)}
                   placeholder="Mensaje al lobby..."
-                  className="flex-1 px-3 py-2 bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-sky-500"
+                  className="flex-1 px-3 py-2 bg-slate-950 border border-slate-700 text-sm sm:text-xs text-white focus:outline-none focus:border-sky-500"
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer"
+                  className="px-4 py-2 min-h-[38px] bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer"
                 >
                   Enviar
                 </button>
@@ -456,11 +617,251 @@ export function OnlineLiveRaceView({
           </div>
         )}
 
-        {/* ESTADO: CARRERA EN VIVO (SERVIDOR AUTORITATIVO) */}
+        {/* ESTADO: CARRERA EN VIVO (SERVIDOR AUTORITATIVO + MOTOR 3D COMPARTIDO) */}
         {status === 'running' && (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-            {/* Columna izquierda: Clasificación sincronizada */}
-            <section className="xl:col-span-4 bg-slate-900/90 border border-slate-800 p-4 space-y-3">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 sm:gap-4 items-start">
+            {/* Centro (Móvil primero!): Visor 3D/2D + Panel de Órdenes */}
+            <section className="order-1 xl:order-2 xl:col-span-6 space-y-3 sm:space-y-4">
+              <div className="bg-slate-900/95 border border-slate-800 overflow-hidden">
+                {/* Barra superior del visor: estado rápido en móvil + selector 3D / 2D */}
+                <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 bg-slate-950/90">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {myCar ? (
+                      <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] font-bold tabular-nums truncate">
+                        <span className="px-1.5 py-0.5 bg-sky-600/30 border border-sky-500/60 text-sky-200">
+                          P{myCar.position}
+                        </span>
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: COMPOUND_COLORS[myCar.compound] }}
+                        />
+                        <span className="text-slate-200">
+                          {myCar.compound} {Math.round(myCar.tyreWear)}%
+                        </span>
+                        <span className="text-amber-300">{Math.round(myCar.fuelLiters)}L</span>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] font-bold text-slate-300 truncate">
+                        Modo Espectador · {sortedCars.length} coches
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Modo de vista">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('3d')}
+                      className={`px-2.5 sm:px-3 py-1 min-h-[30px] text-[11px] font-extrabold border cursor-pointer transition-colors ${
+                        viewMode === '3d'
+                          ? 'bg-sky-600 border-sky-400 text-white'
+                          : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      3D
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('2d')}
+                      className={`px-2.5 sm:px-3 py-1 min-h-[30px] text-[11px] font-extrabold border cursor-pointer transition-colors ${
+                        viewMode === '2d'
+                          ? 'bg-sky-600 border-sky-400 text-white'
+                          : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      Mapa 2D
+                    </button>
+                  </div>
+                </div>
+
+                {/* Lienzo 3D (por defecto) o Mapa 2D interpolado */}
+                <div className="relative w-full h-[46vh] min-h-[280px] max-h-[420px] sm:h-[420px] sm:max-h-none xl:h-[500px] bg-[#070913]">
+                  {viewMode === '3d' ? (
+                    <Suspense
+                      fallback={
+                        <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
+                          Cargando circuito 3D...
+                        </div>
+                      }
+                    >
+                      <RaceTrack3D
+                        circuit={circuit}
+                        discipline={discipline}
+                        playerLivery={heroLivery}
+                        playerTeamName={heroCar?.teamName ?? liveLeague.name}
+                        playerProgress={heroCar?.progress ?? 0}
+                        drsActive={Boolean(heroCar && !heroCar.inPit && heroCar.paceMode === 'empujar')}
+                        raceCars={raceCars3D}
+                        defaultCamMode="seguir"
+                        weather={currentWeather}
+                        quality3D={settings.quality3D}
+                        simSnapshotRef={simSnapshotRef}
+                        useExactCarLiveries
+                        hideTopBadge
+                        zoomHudClassName="top-2.5 right-2.5"
+                        className="w-full h-full border-0"
+                      />
+                    </Suspense>
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center p-3 sm:p-5 bg-[#090d17]">
+                      <CircuitTrack2D
+                        circuit={circuit}
+                        cars={trackMarkers}
+                        className="w-full h-full max-h-full"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Panel de Órdenes al Servidor (cómodo para pulgares en móvil) */}
+              {myCar ? (
+                <div className="bg-slate-900/90 border border-slate-800 p-3.5 sm:p-4 space-y-3.5 sm:space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                    <div>
+                      <span className="text-[10px] sm:text-[11px] font-bold text-sky-400 block">
+                        Órdenes de Estrategia (Servidor Autoritativo)
+                      </span>
+                      <h3 className="text-xs sm:text-sm font-extrabold text-white">
+                        Tu coche: P{myCar.position} · Goma {myCar.compound} ({Math.round(myCar.tyreWear)}%) ·{' '}
+                        {Math.round(myCar.fuelLiters)}L
+                      </h3>
+                    </div>
+                    {myCar.pitRequested && !myCar.inPit && (
+                      <span className="px-2 py-1 text-[10px] sm:text-[11px] font-bold bg-amber-500/20 border border-amber-500/50 text-amber-300">
+                        Box solicitado
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    {/* Ritmo */}
+                    <div>
+                      <span className="text-slate-400 font-bold block mb-1.5">Ritmo de carrera</span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['conservar', 'normal', 'empujar'] as LeagueRacePaceMode[]).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            disabled={myCar.finished}
+                            onClick={() => sendRaceCommand(raceId, 'pace_mode', { paceMode: mode })}
+                            className={`py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] font-bold uppercase border cursor-pointer disabled:opacity-40 text-[11px] sm:text-xs ${
+                              myCar.paceMode === mode
+                                ? mode === 'empujar'
+                                  ? 'bg-rose-600 border-rose-400 text-white'
+                                  : mode === 'conservar'
+                                    ? 'bg-emerald-600 border-emerald-400 text-white'
+                                    : 'bg-sky-600 border-sky-400 text-white'
+                                : 'bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-800'
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Próximo compuesto y combustible (apilado en móvil para botones grandes) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <span className="text-slate-400 font-bold block mb-1.5">
+                          Compuesto próximo Box
+                        </span>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {(['S', 'M', 'H', 'W'] as TyreCompoundId[]).map((cmp) => (
+                            <button
+                              key={cmp}
+                              type="button"
+                              disabled={myCar.finished}
+                              onClick={() =>
+                                sendRaceCommand(raceId, 'set_next_compound', { compound: cmp })
+                              }
+                              className={`py-2 min-h-[42px] sm:min-h-[38px] font-extrabold border cursor-pointer disabled:opacity-40 ${
+                                myCar.nextCompound === cmp
+                                  ? 'bg-white text-slate-950 border-white'
+                                  : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
+                              }`}
+                            >
+                              {cmp}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="text-slate-400 font-bold block mb-1.5">
+                          Repostaje objetivo
+                        </span>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {([0, 50, 75, 100] as const).map((liters) => (
+                            <button
+                              key={liters}
+                              type="button"
+                              disabled={myCar.finished}
+                              onClick={() =>
+                                sendRaceCommand(raceId, 'set_refuel', {
+                                  refuelTargetLiters: liters,
+                                })
+                              }
+                              className={`py-2 min-h-[42px] sm:min-h-[38px] font-bold border cursor-pointer tabular-nums disabled:opacity-40 ${
+                                myCar.refuelTargetLiters === liters
+                                  ? 'bg-amber-400 text-slate-950 border-amber-300'
+                                  : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
+                              }`}
+                            >
+                              {liters}L
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Pit Request */}
+                    <div className="flex items-center gap-2">
+                      {!myCar.pitRequested ? (
+                        <button
+                          type="button"
+                          disabled={myCar.finished || myCar.inPit}
+                          onClick={() => sendRaceCommand(raceId, 'pit_request')}
+                          className="flex-1 py-3 sm:py-2.5 min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold cursor-pointer disabled:opacity-40"
+                        >
+                          Llamar a Boxes en esta vuelta
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={myCar.finished || myCar.inPit}
+                          onClick={() => sendRaceCommand(raceId, 'pit_cancel')}
+                          className="flex-1 py-3 sm:py-2.5 min-h-[44px] bg-rose-600 hover:bg-rose-500 text-white font-extrabold cursor-pointer disabled:opacity-40"
+                        >
+                          Cancelar parada en Boxes
+                        </button>
+                      )}
+                    </div>
+
+                    {ack && (
+                      <p
+                        className={`text-[11px] font-bold px-2.5 py-1.5 border ${
+                          ack.accepted
+                            ? 'bg-emerald-950/60 border-emerald-700 text-emerald-300'
+                            : 'bg-rose-950/60 border-rose-700 text-rose-300'
+                        }`}
+                      >
+                        {ack.accepted
+                          ? `Orden confirmada por servidor (tick ${ack.tick ?? '?'})`
+                          : `Rechazada: ${ack.reason ?? ack.code ?? 'error'}`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-slate-900/90 border border-slate-800 p-3.5 sm:p-4 text-xs text-slate-400">
+                  Estás viendo esta carrera como espectador. Tu escudería no figura en la parrilla de salida.
+                </div>
+              )}
+            </section>
+
+            {/* Columna izquierda en desktop: Clasificación sincronizada */}
+            <section className="order-2 xl:order-1 xl:col-span-3 bg-slate-900/90 border border-slate-800 p-3.5 sm:p-4 space-y-3">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                 <h2 className="text-sm font-extrabold text-white">Clasificación en Vivo</h2>
                 <span className="text-[11px] font-bold text-emerald-400 tabular-nums">
@@ -468,7 +869,7 @@ export function OnlineLiveRaceView({
                 </span>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 max-h-[380px] xl:max-h-[680px] overflow-y-auto pr-0.5">
                 {sortedCars.map((car) => {
                   const isMe = car.managerName.toLowerCase() === account.username.toLowerCase();
                   return (
@@ -482,7 +883,7 @@ export function OnlineLiveRaceView({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-extrabold text-white tabular-nums w-6">
+                          <span className="font-extrabold text-white tabular-nums w-6 shrink-0">
                             P{car.position}
                           </span>
                           <span
@@ -494,7 +895,7 @@ export function OnlineLiveRaceView({
                               {car.teamName} {isMe ? '(TÚ)' : ''}
                             </span>
                             <span className="text-[10px] text-slate-400 block truncate">
-                              {car.managerName} · V{car.lap}/{race?.totalLaps ?? 15}
+                              {car.managerName} · V{car.lap}/{totalLaps}
                               {car.wasAbsent ? ' · AUTO' : ''}
                             </span>
                           </div>
@@ -529,165 +930,9 @@ export function OnlineLiveRaceView({
               </div>
             </section>
 
-            {/* Centro: Circuito 2D + Panel de Órdenes al Servidor */}
-            <section className="xl:col-span-5 space-y-4">
-              <div className="bg-slate-900/90 border border-slate-800 p-4">
-                <CircuitTrack2D
-                  circuit={circuit}
-                  cars={trackMarkers}
-                  className="w-full h-auto"
-                />
-              </div>
-
-              {myCar ? (
-                <div className="bg-slate-900/90 border border-slate-800 p-4 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                    <div>
-                      <span className="text-[11px] font-bold text-sky-400 block">
-                        Órdenes de Estrategia (Servidor Autoritativo)
-                      </span>
-                      <h3 className="text-sm font-extrabold text-white">
-                        Tu coche: P{myCar.position} · Goma {myCar.compound} ({Math.round(myCar.tyreWear)}%) ·{' '}
-                        {Math.round(myCar.fuelLiters)}L
-                      </h3>
-                    </div>
-                    {myCar.pitRequested && !myCar.inPit && (
-                      <span className="px-2 py-1 text-[11px] font-bold bg-amber-500/20 border border-amber-500/50 text-amber-300">
-                        Box solicitado
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="space-y-3 text-xs">
-                    {/* Ritmo */}
-                    <div>
-                      <span className="text-slate-400 font-bold block mb-1.5">Ritmo de carrera</span>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(['conservar', 'normal', 'empujar'] as LeagueRacePaceMode[]).map((mode) => (
-                          <button
-                            key={mode}
-                            type="button"
-                            disabled={myCar.finished}
-                            onClick={() => sendRaceCommand(raceId, 'pace_mode', { paceMode: mode })}
-                            className={`py-2 font-bold uppercase border cursor-pointer disabled:opacity-40 ${
-                              myCar.paceMode === mode
-                                ? mode === 'empujar'
-                                  ? 'bg-rose-600 border-rose-400 text-white'
-                                  : mode === 'conservar'
-                                    ? 'bg-emerald-600 border-emerald-400 text-white'
-                                    : 'bg-sky-600 border-sky-400 text-white'
-                                : 'bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-800'
-                            }`}
-                          >
-                            {mode}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Próximo compuesto y combustible */}
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <span className="text-slate-400 font-bold block mb-1.5">
-                          Compuesto próximo Box
-                        </span>
-                        <div className="grid grid-cols-4 gap-1">
-                          {(['S', 'M', 'H', 'W'] as TyreCompoundId[]).map((cmp) => (
-                            <button
-                              key={cmp}
-                              type="button"
-                              disabled={myCar.finished}
-                              onClick={() =>
-                                sendRaceCommand(raceId, 'set_next_compound', { compound: cmp })
-                              }
-                              className={`py-2 font-extrabold border cursor-pointer disabled:opacity-40 ${
-                                myCar.nextCompound === cmp
-                                  ? 'bg-white text-slate-950 border-white'
-                                  : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
-                              }`}
-                            >
-                              {cmp}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div>
-                        <span className="text-slate-400 font-bold block mb-1.5">
-                          Repostaje objetivo
-                        </span>
-                        <div className="grid grid-cols-4 gap-1">
-                          {([0, 50, 75, 100] as const).map((liters) => (
-                            <button
-                              key={liters}
-                              type="button"
-                              disabled={myCar.finished}
-                              onClick={() =>
-                                sendRaceCommand(raceId, 'set_refuel', {
-                                  refuelTargetLiters: liters,
-                                })
-                              }
-                              className={`py-2 font-bold border cursor-pointer tabular-nums disabled:opacity-40 ${
-                                myCar.refuelTargetLiters === liters
-                                  ? 'bg-amber-400 text-slate-950 border-amber-300'
-                                  : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
-                              }`}
-                            >
-                              {liters}L
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Pit Request */}
-                    <div className="flex items-center gap-2">
-                      {!myCar.pitRequested ? (
-                        <button
-                          type="button"
-                          disabled={myCar.finished || myCar.inPit}
-                          onClick={() => sendRaceCommand(raceId, 'pit_request')}
-                          className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold cursor-pointer disabled:opacity-40"
-                        >
-                          Llamar a Boxes en esta vuelta
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={myCar.finished || myCar.inPit}
-                          onClick={() => sendRaceCommand(raceId, 'pit_cancel')}
-                          className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-extrabold cursor-pointer disabled:opacity-40"
-                        >
-                          Cancelar parada en Boxes
-                        </button>
-                      )}
-                    </div>
-
-                    {ack && (
-                      <p
-                        className={`text-[11px] font-bold px-2.5 py-1.5 border ${
-                          ack.accepted
-                            ? 'bg-emerald-950/60 border-emerald-700 text-emerald-300'
-                            : 'bg-rose-950/60 border-rose-700 text-rose-300'
-                        }`}
-                      >
-                        {ack.accepted
-                          ? `Orden confirmada por servidor (tick ${ack.tick ?? '?'})`
-                          : `Rechazada: ${ack.reason ?? ack.code ?? 'error'}`}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-slate-900/90 border border-slate-800 p-4 text-xs text-slate-400">
-                  Estás viendo esta carrera como espectador. Tu escudería no figura en la parrilla de salida.
-                </div>
-              )}
-            </section>
-
-            {/* Derecha: Eventos oficiales y chat */}
-            <aside className="xl:col-span-3 space-y-4">
-              <div className="bg-slate-900/90 border border-slate-800 p-4 space-y-2 h-[270px] flex flex-col">
+            {/* Derecha en desktop: Eventos oficiales y chat */}
+            <aside className="order-3 xl:order-3 xl:col-span-3 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-1 gap-3 sm:gap-4">
+              <div className="bg-slate-900/90 border border-slate-800 p-3.5 sm:p-4 space-y-2 h-[220px] xl:h-[310px] flex flex-col">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-sky-400 border-b border-slate-800 pb-2">
                   Eventos de Carrera
                 </h3>
@@ -710,7 +955,7 @@ export function OnlineLiveRaceView({
                 </div>
               </div>
 
-              <div className="bg-slate-900/90 border border-slate-800 p-4 flex flex-col gap-2 h-[270px]">
+              <div className="bg-slate-900/90 border border-slate-800 p-3.5 sm:p-4 flex flex-col gap-2 h-[250px] xl:h-[360px]">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 border-b border-slate-800 pb-2">
                   Radio de Liga
                 </h3>
@@ -738,11 +983,11 @@ export function OnlineLiveRaceView({
                     value={chatDraft}
                     onChange={(e) => setChatDraft(e.target.value)}
                     placeholder="Chat en vivo..."
-                    className="flex-1 px-2.5 py-1.5 bg-slate-950 border border-slate-700 text-xs text-white"
+                    className="flex-1 px-2.5 py-2 sm:py-1.5 bg-slate-950 border border-slate-700 text-sm sm:text-xs text-white"
                   />
                   <button
                     type="submit"
-                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer"
+                    className="px-3.5 sm:px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer"
                   >
                     OK
                   </button>
@@ -754,13 +999,13 @@ export function OnlineLiveRaceView({
 
         {/* ESTADO: FINALIZADA */}
         {status === 'finished' && (
-          <div className="max-w-4xl mx-auto bg-slate-900/95 border border-slate-800 p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="max-w-4xl mx-auto bg-slate-900/95 border border-slate-800 p-4 sm:p-6 space-y-4 sm:space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-slate-800 pb-4">
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-400 block">
                   Resultados Guardados en Servidor (Una sola vez)
                 </span>
-                <h2 className="text-2xl font-extrabold text-white">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-white">
                   Clasificación Oficial · {circuit.name}
                 </h2>
               </div>
@@ -775,7 +1020,7 @@ export function OnlineLiveRaceView({
 
             {finishedResult ? (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs min-w-[560px]">
+                <table className="w-full text-left border-collapse text-xs min-w-[540px]">
                   <thead>
                     <tr className="border-b border-slate-800 text-slate-400">
                       <th className="py-2 px-2">POS</th>
@@ -833,11 +1078,11 @@ export function OnlineLiveRaceView({
 
         {/* ESTADO: CANCELADA */}
         {status === 'cancelled' && (
-          <div className="max-w-xl mx-auto bg-slate-900/95 border border-rose-500/40 p-6 space-y-4">
+          <div className="max-w-xl mx-auto bg-slate-900/95 border border-rose-500/40 p-5 sm:p-6 space-y-4">
             <span className="text-xs font-bold uppercase tracking-wider text-rose-400 block">
               Sin bots ni relleno
             </span>
-            <h2 className="text-2xl font-extrabold text-white">Carrera Cancelada</h2>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-white">Carrera Cancelada</h2>
             <p className="text-sm text-slate-300 leading-relaxed">
               {cancelledReason === 'fewer_than_2_players'
                 ? 'A la hora oficial de salida había menos de 2 mánagers reales registrados en la liga. Para mantener una competición justa sin bots, la carrera se canceló automáticamente.'

@@ -212,6 +212,7 @@ export function RaceTrack3D({
   className = 'w-full h-[360px] sm:h-[430px]',
   quality3D = 'media',
   simSnapshotRef,
+  useExactCarLiveries = false,
 }: {
   circuit: CircuitSpec;
   discipline?: DisciplineId;
@@ -239,6 +240,7 @@ export function RaceTrack3D({
   className?: string;
   quality3D?: QualityTier | 'auto' | 'rendimiento';
   simSnapshotRef?: React.MutableRefObject<RaceSimSnapshot | null>;
+  useExactCarLiveries?: boolean;
 }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const domElemRef = useRef<HTMLCanvasElement | null>(null);
@@ -303,6 +305,7 @@ export function RaceTrack3D({
     enduranceNightFactor,
     playerLivery,
     simSnapshotRef,
+    useExactCarLiveries,
   });
 
   stateRef.current.playerProgress = playerProgress;
@@ -317,6 +320,7 @@ export function RaceTrack3D({
   stateRef.current.enduranceNightFactor = enduranceNightFactor;
   stateRef.current.playerLivery = playerLivery;
   stateRef.current.simSnapshotRef = simSnapshotRef;
+  stateRef.current.useExactCarLiveries = useExactCarLiveries;
 
   const updateLiveryRef = useRef<((liv: CarLivery) => void) | null>(null);
   const isMultiCarMode = Boolean(raceCars && raceCars.length > 0);
@@ -762,20 +766,21 @@ export function RaceTrack3D({
       }
 
       const isP = Boolean(input.driverIndex);
-      const liv: CarLivery = isP
-        ? {
-            ...stateRef.current.playerLivery,
-            accentColor:
-              input.driverIndex === 2 ? '#facc15' : stateRef.current.playerLivery.accentColor,
-            number: input.number,
-          }
-        : {
-            primaryColor: input.teamColor,
-            secondaryColor: input.secondaryColor ?? '#181824',
-            accentColor: input.accentColor ?? '#f8fafc',
-            number: input.number,
-            finish: 'brillo',
-          };
+      const liv: CarLivery =
+        isP && !stateRef.current.useExactCarLiveries
+          ? {
+              ...stateRef.current.playerLivery,
+              accentColor:
+                input.driverIndex === 2 ? '#facc15' : stateRef.current.playerLivery.accentColor,
+              number: input.number,
+            }
+          : {
+              primaryColor: input.teamColor,
+              secondaryColor: input.secondaryColor ?? '#181824',
+              accentColor: input.accentColor ?? '#f8fafc',
+              number: input.number,
+              finish: 'brillo',
+            };
 
       const containerObj = new THREE.Group();
       const proc = buildVehicleByDiscipline(targetDisc, liv, targetTier);
@@ -946,14 +951,16 @@ export function RaceTrack3D({
       cockpitRigs.forEach((rig) => {
         rig.updateColors(nextLiv.primaryColor, nextLiv.accentColor);
       });
-      carPool.forEach((entry) => {
-        if (entry.driverIndex) {
-          entry.proc.updateLivery({
-            ...nextLiv,
-            accentColor: entry.driverIndex === 2 ? '#facc15' : nextLiv.accentColor,
-          });
-        }
-      });
+      if (!stateRef.current.useExactCarLiveries) {
+        carPool.forEach((entry) => {
+          if (entry.driverIndex) {
+            entry.proc.updateLivery({
+              ...nextLiv,
+              accentColor: entry.driverIndex === 2 ? '#facc15' : nextLiv.accentColor,
+            });
+          }
+        });
+      }
     };
 
     // Posición inicial de cámara proporcional al trazado según modo por defecto y zoom guardado
@@ -1418,7 +1425,9 @@ export function RaceTrack3D({
         const hs = simSnap.curr[heroEntry.id];
         if (hs) {
           heroSpeedNorm = hs.speedNorm;
-          heroSteerTarget = hs.steerTarget;
+          heroSteerTarget = Number.isFinite(hs.steerTarget)
+            ? hs.steerTarget
+            : sampleSignedCurvature(heroEntry.smoothProgress);
           heroDrs = hs.drsActive;
           heroInPit = hs.inPit;
         }
@@ -1475,9 +1484,15 @@ export function RaceTrack3D({
         photoFramed = false;
         controls.enabled = false;
 
-        const pColor = s.playerLivery.primaryColor;
+        const heroInput = heroEntry?.driverIndex === 2 ? p2Input : p1Input;
+        const pColor =
+          s.useExactCarLiveries && heroInput ? heroInput.teamColor : s.playerLivery.primaryColor;
         const aColor =
-          useMulti && heroEntry?.driverIndex === 2 ? '#facc15' : s.playerLivery.accentColor;
+          s.useExactCarLiveries && heroInput
+            ? heroInput.accentColor ?? '#f8fafc'
+            : useMulti && heroEntry?.driverIndex === 2
+              ? '#facc15'
+              : s.playerLivery.accentColor;
         const activeDisc: DisciplineId = heroEntry?.vehicleDiscipline ?? discipline;
         const rig = attachCockpitToCar(heroObj, activeDisc, pColor, aColor);
 
@@ -2027,7 +2042,7 @@ export function RaceTrack3D({
 
       {/* Dock inferior compacto sin backdrop-blur */}
       {!hideCameraDock && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-[#12121d]/95 border border-outline-variant/50 px-2 py-1.5 flex items-center gap-1.5 z-10">
+        <div className="absolute bottom-2.5 sm:bottom-3 left-1/2 -translate-x-1/2 max-w-[calc(100%-16px)] overflow-x-auto bg-[#12121d]/95 border border-outline-variant/50 px-1.5 sm:px-2 py-1 sm:py-1.5 flex items-center gap-1 sm:gap-1.5 z-10">
           {(isMultiCarMode && Boolean(raceCars?.some((c) => c.driverIndex === 2))
             ? ([
                 { id: 'satelite', label: 'SATÉLITE' },
@@ -2050,7 +2065,7 @@ export function RaceTrack3D({
                 key={m.id}
                 type="button"
                 onClick={() => setCamMode(m.id)}
-                className={`px-3 py-1.5 font-label-caps text-[9px] border cursor-pointer whitespace-nowrap transition-colors ${
+                className={`px-2.5 sm:px-3 py-1.5 font-label-caps text-[9px] border cursor-pointer whitespace-nowrap transition-colors shrink-0 ${
                   active
                     ? 'bg-primary-fixed-dim/20 border-primary-fixed-dim text-primary-fixed-dim'
                     : 'border-transparent text-on-surface-variant hover:text-primary'
