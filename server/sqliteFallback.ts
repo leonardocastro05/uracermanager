@@ -265,6 +265,30 @@ export function sqliteHasAnyAdmin(): boolean {
   return row.cnt > 0;
 }
 
+export function sqliteListAdminUsers(): Array<{
+  id: string;
+  username: string;
+  team_name: string;
+  level: number;
+  xp: number;
+  is_admin: number;
+}> {
+  return requireDb()
+    .prepare(
+      `SELECT id, username, team_name, level, xp, is_admin
+       FROM users WHERE is_admin = 1
+       ORDER BY created_at ASC`
+    )
+    .all() as Array<{
+    id: string;
+    username: string;
+    team_name: string;
+    level: number;
+    xp: number;
+    is_admin: number;
+  }>;
+}
+
 export function sqlitePromoteUserToAdmin(userId: string): DbUserRow {
   const now = Date.now();
   requireDb()

@@ -6,6 +6,7 @@ import { useTranslation } from '../i18n/translations';
 import { ImageWithFallback } from './ImageWithFallback';
 import { PatchNotesModal } from './PatchNotesModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { AdminAccountsModal } from './AdminAccountsModal';
 
 const PATCH_SEEN_KEY = 'uracer_seen_patch_version';
 
@@ -23,6 +24,7 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
   const xpInLevel = account.xp % 100;
 
   const [patchOpen, setPatchOpen] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [hasUnreadPatch, setHasUnreadPatch] = useState<boolean>(() => {
     try {
       return localStorage.getItem(PATCH_SEEN_KEY) !== LATEST_PATCH_VERSION;
@@ -84,15 +86,21 @@ export function MainHeader({ onBack }: { onBack?: () => void }) {
       {/* Derecha: Cuenta, Sobre Notas del Parche, Bonus HQ (Admin), Audio, Ajustes y Cerrar Sesión */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {account.isAdmin && (
-          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-primary-fixed-dim/12 border border-primary-fixed-dim/40">
+          <button
+            type="button"
+            onClick={() => setAdminModalOpen(true)}
+            className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-primary-fixed-dim/12 border border-primary-fixed-dim/40 hover:bg-primary-fixed-dim/22 hover:border-primary-fixed-dim transition-colors cursor-pointer"
+            title="Gestionar cuentas Admin"
+          >
             <span className="material-symbols-outlined text-sm text-primary-fixed-dim">
               verified_user
             </span>
             <span className="font-label-caps text-[9px] text-primary-fixed-dim whitespace-nowrap">
               ADMIN{story ? ` · HQ +${Math.floor(story.hqModules.reduce((s, z) => s + z.level, 0) / 2)}%` : ''}
             </span>
-          </div>
+          </button>
         )}
+        <AdminAccountsModal open={adminModalOpen} onClose={() => setAdminModalOpen(false)} />
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 glass-panel px-2 sm:px-3 py-1 sm:py-1.5 short:py-0.5 short:px-2 border border-outline-variant/35">
           <div className="w-6 h-6 sm:w-8 sm:h-8 short:w-5 short:h-5 rounded-full overflow-hidden border border-primary-fixed-dim/50 shrink-0">

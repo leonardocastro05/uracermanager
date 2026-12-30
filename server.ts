@@ -77,6 +77,7 @@ import {
   getUserSave,
   hasAnyAdmin,
   insertSession,
+  listAdminUsers,
   listCommunityRooms,
   listLeagueRacesForLeague,
   listPublicLeaguesForUser,
@@ -160,15 +161,29 @@ function timingSafeSecretMatch(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+const RESERVED_ADMIN_KEYS = new Set<string>(['movil_admin']);
+
+function getEnvAdminConfigs(): Array<{ username: string; usernameKey: string; passcode: string }> {
+  const configs: Array<{ username: string; usernameKey: string; passcode: string }> = [];
+  const pairs: Array<[string | undefined, string | undefined]> = [
+    [process.env.ADMIN_USERNAME, process.env.ADMIN_PASSCODE],
+    [process.env.ADMIN2_USERNAME, process.env.ADMIN2_PASSCODE],
+  ];
+  for (const [uRaw, pRaw] of pairs) {
+    const rawUser = uRaw?.trim() ?? '';
+    const rawPass = pRaw ?? '';
+    if (!rawPass || rawPass.length < 8) continue;
+    configs.push({
+      username: rawUser,
+      usernameKey: rawUser ? normalizeUserKey(rawUser) : '',
+      passcode: rawPass,
+    });
+  }
+  return configs;
+}
+
 function getEnvAdminConfig(): { username: string; usernameKey: string; passcode: string } | null {
-  const rawUser = process.env.ADMIN_USERNAME?.trim() ?? '';
-  const rawPass = process.env.ADMIN_PASSCODE ?? '';
-  if (!rawPass || rawPass.length < 8) return null;
-  return {
-    username: rawUser,
-    usernameKey: rawUser ? normalizeUserKey(rawUser) : '',
-    passcode: rawPass,
-  };
+  return getEnvAdminConfigs()[0] ?? null;
 }
 
 interface AuthedRequest extends Request {
@@ -807,8 +822,11 @@ async function startServer() {
       }
 
       const usernameKey = normalizeUserKey(uCheck.value);
-      const envAdminCfg = getEnvAdminConfig();
-      if (envAdminCfg?.usernameKey && usernameKey === envAdminCfg.usernameKey) {
+      const envAdminCfgs = getEnvAdminConfigs();
+      if (
+        RESERVED_ADMIN_KEYS.has(usernameKey) ||
+        envAdminCfgs.some((cfg) => cfg.usernameKey && cfg.usernameKey === usernameKey)
+      ) {
         res.status(409).json({ error: 'Ese nombre de usuario está reservado.' });
         return;
       }
@@ -876,9 +894,11 @@ async function startServer() {
         return;
       }
 
-      const envAdminCfg = getEnvAdminConfig();
-      if (envAdminCfg?.usernameKey && usernameKey === envAdminCfg.usernameKey) {
-        if (!timingSafeSecretMatch(passwordRaw, envAdminCfg.passcode)) {
+      const matchedEnvAdmin = getEnvAdminConfigs().find(
+        (cfg) => cfg.usernameKey && cfg.usernameKey === usernameKey
+      );
+      if (matchedEnvAdmin) {
+        if (!timingSafeSecretMatch(passwordRaw, matchedEnvAdmin.passcode)) {
           authFailLimiter.hit(failKey);
           res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
           return;
@@ -886,8 +906,8 @@ async function startServer() {
 
         const { saltHex, hashHex } = hashPassword(passwordRaw);
         const adminUser = await upsertEnvAdminUser({
-          username: envAdminCfg.username,
-          usernameKey: envAdminCfg.usernameKey,
+          username: matchedEnvAdmin.username,
+          usernameKey: matchedEnvAdmin.usernameKey,
           passwordSalt: saltHex,
           passwordHash: hashHex,
         });
@@ -1035,6 +1055,89 @@ async function startServer() {
     } catch {
       res.status(500).json({ error: 'No se pudo activar el acceso Admin.' });
     }
+  }));
+
+  app.get('/api/admin/accounts', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const freshUser = await getUserById(req.authUser!.id);
+    if (!freshUser || !freshUser.is_admin) {
+      res.status(403).json({ error: 'Solo los administradores pueden ver esta lista.' });
+      return;
+    }
+    res.json({
+      admins: await listAdminUsers(),
+      envAdmin2Configured: Boolean(process.env.ADMIN2_USERNAME?.trim() && (process.env.ADMIN2_PASSCODE?.length ?? 0) >= 8),
+    });
+  }));
+
+  app.post('/api/admin/accounts', requireAuth, asyncRoute(async (req: AuthedRequest, res) => {
+    const actor = await getUserById(req.authUser!.id);
+    if (!actor || !actor.is_admin) {
+      res.status(403).json({ error: 'Solo una cuenta Admin puede crear otra cuenta Admin.' });
+      return;
+    }
+
+    const ip = getClientIp(req);
+    const limCheck = adminClaimLimiter.hit(`${ip}:create:${actor.id}`);
+    if (!limCheck.allowed) {
+      res.setHeader('Retry-After', String(limCheck.retryAfterSec));
+      res.status(429).json({
+        error: `Demasiados intentos. Espera ${limCheck.retryAfterSec}s antes de reintentar.`,
+      });
+      return;
+    }
+
+    const uCheck = validateUsername(req.body?.username);
+    if (!uCheck.ok) {
+      res.status(400).json({ error: uCheck.error });
+      return;
+    }
+    const tCheck = validateTeamName(req.body?.teamName || 'uRacer Mobile Lab');
+    if (!tCheck.ok) {
+      res.status(400).json({ error: tCheck.error });
+      return;
+    }
+    const pCheck = validatePassword(req.body?.password);
+    if (!pCheck.ok) {
+      res.status(400).json({ error: pCheck.error });
+      return;
+    }
+
+    const usernameKey = normalizeUserKey(uCheck.value);
+    const existing = await getUserByUsernameKey(usernameKey);
+    if (existing) {
+      res.status(409).json({
+        error: existing.is_admin
+          ? `La cuenta admin "${existing.username}" ya existe.`
+          : 'Ese nombre de usuario ya está registrado por otro jugador.',
+      });
+      return;
+    }
+
+    const { saltHex, hashHex } = hashPassword(pCheck.value);
+    const created = await createUserWithSave({
+      username: uCheck.value,
+      usernameKey,
+      teamName: tCheck.value,
+      emailEnc: null,
+      passwordSalt: saltHex,
+      passwordHash: hashHex,
+      isAdmin: true,
+      initialLevel: 15,
+      initialXp: 1400,
+    });
+    adminClaimLimiter.reset(`${ip}:create:${actor.id}`);
+
+    res.status(201).json({
+      created: {
+        id: created.id,
+        username: created.username,
+        teamName: created.team_name,
+        level: created.level,
+        xp: created.xp,
+        isAdmin: Boolean(created.is_admin),
+      },
+      admins: await listAdminUsers(),
+    });
   }));
 
   // -------------------------------------------------------------------------

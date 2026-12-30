@@ -52,6 +52,7 @@ import {
   sqliteGetUserByUsernameKey,
   sqliteGetUserSave,
   sqliteHasAnyAdmin,
+  sqliteListAdminUsers,
   sqliteInsertRaceResultOnce,
   sqliteInsertSession,
   sqliteListCommunityRooms,
@@ -440,11 +441,10 @@ export async function connectDatabase(): Promise<void> {
       leagueRaceCommands.createIndex({ race_id: 1, tick: 1, seq: 1 }),
       leagueRaceResults.createIndex({ race_id: 1 }, { unique: true }),
       leagueRaceResults.createIndex({ league_id: 1, finished_at_utc: -1 }),
-      users.createIndex(
-        { is_admin: 1 },
-        { unique: true, partialFilterExpression: { is_admin: 1 } }
-      ),
     ]);
+
+    // Drop legacy unique single-admin index so secondary test admins (e.g. movil_admin) can coexist
+    await users.dropIndex('is_admin_1').catch(() => {});
 
     await migrateLegacySqlite();
     await purgeLegacyFakeData();
@@ -554,6 +554,43 @@ export async function getUserById(
 export async function hasAnyAdmin(session?: ClientSession): Promise<boolean> {
   if (useSqliteFallback) return sqliteHasAnyAdmin();
   return (await users.countDocuments({ is_admin: 1 }, { limit: 1, session })) > 0;
+}
+
+export async function listAdminUsers(): Promise<
+  Array<{
+    id: string;
+    username: string;
+    teamName: string;
+    level: number;
+    xp: number;
+    isAdmin: boolean;
+  }>
+> {
+  if (useSqliteFallback) {
+    return sqliteListAdminUsers().map((u) => ({
+      id: u.id,
+      username: u.username,
+      teamName: u.team_name,
+      level: u.level,
+      xp: u.xp,
+      isAdmin: Boolean(u.is_admin),
+    }));
+  }
+  const rows = await users
+    .find(
+      { is_admin: 1 },
+      { projection: { id: 1, username: 1, team_name: 1, level: 1, xp: 1, is_admin: 1, _id: 0 } }
+    )
+    .sort({ created_at: 1 })
+    .toArray();
+  return rows.map((u) => ({
+    id: u.id,
+    username: u.username,
+    teamName: u.team_name,
+    level: u.level,
+    xp: u.xp,
+    isAdmin: Boolean(u.is_admin),
+  }));
 }
 
 export async function promoteUserToAdmin(

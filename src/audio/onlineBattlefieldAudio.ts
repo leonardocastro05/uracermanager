@@ -20,7 +20,7 @@ const STEP_DURATION_SEC = BEAT_SEC / 4;
 const LOOP_STEPS = 128; // 8 bars of 4/4
 
 const DEFAULT_SETTINGS: OnlineMusicSettings = {
-  volumePct: 65,
+  volumePct: 80,
   muted: false,
 };
 
@@ -78,7 +78,7 @@ function getModeMix(mode: OnlineMusicMode) {
         stringsTone: 980,
         reverbSend: 0.62,
         windGain: 0.22,
-        modeDuck: 1.0,
+        modeDuck: 1.12,
         enginePocketGain: 0.0,
         masterToneCutoff: 3200,
       };
@@ -86,28 +86,28 @@ function getModeMix(mode: OnlineMusicMode) {
       return {
         lobbyDrums: 0.0,
         countdownDrums: 0.0,
-        raceDrums: 0.85,
-        stringsGain: 0.62,
-        stringsTone: 520,
-        reverbSend: 0.32,
+        raceDrums: 0.88,
+        stringsGain: 0.68,
+        stringsTone: 560,
+        reverbSend: 0.34,
         windGain: 0.08,
-        modeDuck: 0.26, // Low enough that engines stay dominant
+        modeDuck: 0.36, // Slightly richer while engines stay clearly dominant
         enginePocketGain: -9.5, // Carve mid frequencies for engine clarity
-        masterToneCutoff: 1100,
+        masterToneCutoff: 1200,
       };
     case 'lobby':
     default:
       return {
-        lobbyDrums: 0.78,
+        lobbyDrums: 0.82,
         countdownDrums: 0.0,
         raceDrums: 0.0,
-        stringsGain: 0.88,
-        stringsTone: 760,
+        stringsGain: 0.94,
+        stringsTone: 820,
         reverbSend: 0.72,
         windGain: 0.16,
-        modeDuck: 0.9,
+        modeDuck: 1.0,
         enginePocketGain: 0.0,
-        masterToneCutoff: 2400,
+        masterToneCutoff: 2550,
       };
   }
 }
@@ -263,7 +263,7 @@ class OnlineBattlefieldAudioEngine {
   private getEffectiveGain(): number {
     if (this.settings.muted || !this.globalAudioEnabled) return 0;
     const normalized = this.settings.volumePct / 100;
-    return Math.pow(normalized, 1.3) * 0.72;
+    return Math.pow(normalized, 1.15) * 1.1;
   }
 
   setVolume(volumePct: number): void {
@@ -487,13 +487,13 @@ class OnlineBattlefieldAudioEngine {
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0;
 
-    // Soft mastering limiter/glue compressor for big cinematic headroom
+    // Soft mastering limiter/glue compressor for big cinematic headroom without clipping
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -14;
-    compressor.knee.value = 20;
-    compressor.ratio.value = 3.5;
-    compressor.attack.value = 0.018;
-    compressor.release.value = 0.28;
+    compressor.threshold.value = -12;
+    compressor.knee.value = 18;
+    compressor.ratio.value = 4.0;
+    compressor.attack.value = 0.015;
+    compressor.release.value = 0.26;
 
     // Gentle sub highpass to remove muddy sub-28Hz rumble
     const subCut = ctx.createBiquadFilter();

@@ -723,6 +723,29 @@ interface GameContextValue {
     passcode?: string;
     currentPassword?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
+  listAdminAccounts: () => Promise<{
+    admins: Array<{
+      id: string;
+      username: string;
+      teamName: string;
+      level: number;
+      xp: number;
+      isAdmin: boolean;
+    }>;
+    envAdmin2Configured: boolean;
+  } | null>;
+  createSecondaryAdminAccount: (payload: {
+    username: string;
+    teamName: string;
+    password: string;
+  }) => Promise<{ ok: boolean; error?: string; admins?: Array<{
+    id: string;
+    username: string;
+    teamName: string;
+    level: number;
+    xp: number;
+    isAdmin: boolean;
+  }> }>;
   story: StoryState | null;
   onlineLivery: CarLivery;
   customizerReturnTarget: 'story_pc' | 'online_mode' | 'main_menu';
@@ -1385,6 +1408,55 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setRankedServerPlayers(res.data.rankedPlayers ?? []);
     showToast('Acceso Admin activado. Modo Online desbloqueado.');
     return { ok: true };
+  };
+
+  const listAdminAccounts = async () => {
+    if (!isAuthenticated || !authTokenRef.current || !account.isAdmin) return null;
+    const res = await apiRequest<{
+      admins: Array<{
+        id: string;
+        username: string;
+        teamName: string;
+        level: number;
+        xp: number;
+        isAdmin: boolean;
+      }>;
+      envAdmin2Configured: boolean;
+    }>('/api/admin/accounts');
+    return res.ok ? res.data : null;
+  };
+
+  const createSecondaryAdminAccount = async (payload: {
+    username: string;
+    teamName: string;
+    password: string;
+  }) => {
+    const res = await apiRequest<{
+      created: {
+        id: string;
+        username: string;
+        teamName: string;
+        level: number;
+        xp: number;
+        isAdmin: boolean;
+      };
+      admins: Array<{
+        id: string;
+        username: string;
+        teamName: string;
+        level: number;
+        xp: number;
+        isAdmin: boolean;
+      }>;
+    }>('/api/admin/accounts', {
+      method: 'POST',
+      body: payload,
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    showToast(`Cuenta admin "${res.data.created.username}" creada.`);
+    return { ok: true, admins: res.data.admins };
   };
 
   const addAccountXp = (amount: number) => {
@@ -4729,6 +4801,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         logoutAccount,
         getAdminStatus,
         claimAdminAccess,
+        listAdminAccounts,
+        createSecondaryAdminAccount,
         story,
         onlineLivery,
         customizerReturnTarget,

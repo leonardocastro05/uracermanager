@@ -1,16 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useGame } from '../context/GameContext';
 import { useTranslation } from '../i18n/translations';
 import { PWAInstallButton } from './PWAInstallButton';
+import { AdminAccountsModal } from './AdminAccountsModal';
 
 export function SettingsModal() {
   const {
+    account,
     settings,
     settingsOpen,
     setSettingsOpen,
     updateSettings,
   } = useGame();
   const { t } = useTranslation();
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
 
   if (!settingsOpen) return null;
 
@@ -215,8 +218,25 @@ export function SettingsModal() {
             </span>
             <PWAInstallButton variant="panel" />
           </section>
+
+          {account.isAdmin && (
+            <section className="space-y-3">
+              <span className="font-label-caps text-xs text-primary-fixed-dim block border-b border-outline-variant/25 pb-2">
+                ADMINISTRACIÓN
+              </span>
+              <button
+                type="button"
+                onClick={() => setAdminModalOpen(true)}
+                className="w-full py-2.5 px-4 bg-primary-fixed-dim/12 border border-primary-fixed-dim/45 hover:bg-primary-fixed-dim/22 text-primary-fixed-dim font-label-caps text-[10px] flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <span className="material-symbols-outlined text-base">verified_user</span>
+                CUENTAS ADMIN (MOVIL_ADMIN)
+              </button>
+            </section>
+          )}
         </div>
       </div>
+      <AdminAccountsModal open={adminModalOpen} onClose={() => setAdminModalOpen(false)} />
     </div>
   );
 }
