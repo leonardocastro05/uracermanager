@@ -48,6 +48,12 @@ import {
   resolveWheelToWheelStep,
   sampleTrackCurvature,
 } from '../utils/racePhysics';
+import { getPitLaneSpecForCircuit } from '../three/pitLanePath';
+import {
+  computeStationaryStopPlan,
+  stepPitLanePhase,
+  type PitWheelId,
+} from '../utils/pitStopPhysics';
 import { BroadcastBoardEntry, BroadcastGridBoard } from './BroadcastGridBoard';
 import { CircuitTrack2D, TrackCarMarker } from './CircuitTrack2D';
 import { PersonPortrait } from './PersonPortrait';
@@ -164,6 +170,8 @@ interface SimCarState {
   pitStopElapsedSec: number;
   pitTyresFitted: boolean;
   pitDoubleStackWait: boolean;
+  pitFumbleSec?: number;
+  pitFumbleWheel?: PitWheelId | null;
   freshTyreBonusTimer: number; // Agarre extra al salir con gomas nuevas (undercut)
   pitTimerSec: number;
   pitStops: number;
@@ -840,6 +848,74 @@ export function LiveRaceView({
   const [camMode, setCamMode] = useState<CameraMode3D>(settings.defaultRaceCamera);
   const [focusDriver, setFocusDriver] = useState<'ambos' | 1 | 2>(isSingleCarRace ? 1 : 'ambos');
   const wasRunningBeforePhotoRef = useRef(false);
+  const savedSpeedBeforePitRef = useRef<(1 | 2 | 3 | 4) | null>(null);
+  const watchedPitLockActiveRef = useRef(false);
+
+  const syncPitSpeedForSlot = (targetSlot: 1 | 2) => {
+    if (isOnlineRace) return;
+    const targetCar = carsRef.current.find((c) => c.driverIndex === targetSlot);
+    if (targetCar?.inPit) {
+      if (!watchedPitLockActiveRef.current) {
+        savedSpeedBeforePitRef.current = speedRef.current;
+        watchedPitLockActiveRef.current = true;
+      }
+      if (speedRef.current !== 1) {
+        speedRef.current = 1;
+        setSpeedMult(1);
+      }
+    } else if (watchedPitLockActiveRef.current) {
+      const restore = savedSpeedBeforePitRef.current;
+      savedSpeedBeforePitRef.current = null;
+      watchedPitLockActiveRef.current = false;
+      if (restore !== null && restore !== speedRef.current) {
+        speedRef.current = restore;
+        setSpeedMult(restore);
+      }
+    }
+  };
+
+  const handleSwitchWatchedDriver = (nextSlot: 1 | 2) => {
+    if (isSingleCarRace) return;
+    setFocusDriver(nextSlot);
+    if (camMode === 'seguir' || camMode === 'seguir2') {
+      setCamMode(nextSlot === 2 ? 'seguir2' : 'seguir');
+    }
+    syncPitSpeedForSlot(nextSlot);
+  };
+
+  const handleFocusDriverChange = (next: 'ambos' | 1 | 2) => {
+    if (isSingleCarRace) {
+      setFocusDriver(1);
+      syncPitSpeedForSlot(1);
+      return;
+    }
+    const resolved: 'ambos' | 1 | 2 =
+      camMode === 'cockpit' && next === 'ambos' ? 1 : next;
+    setFocusDriver(resolved);
+    syncPitSpeedForSlot(resolved === 2 ? 2 : 1);
+  };
+
+  const handleManualSpeedChange = (spd: 1 | 2 | 3 | 4) => {
+    if (isOnlineRace) return;
+    const activeSlot: 1 | 2 = isSingleCarRace
+      ? 1
+      : camMode === 'seguir2' || focusDriver === 2
+        ? 2
+        : 1;
+    const activeCar = carsRef.current.find((c) => c.driverIndex === activeSlot);
+    if (activeCar?.inPit) {
+      // Locked at 1X while watched driver is in the pit lane
+      if (!watchedPitLockActiveRef.current) {
+        savedSpeedBeforePitRef.current = spd;
+        watchedPitLockActiveRef.current = true;
+      }
+      setSpeedMult(1);
+      return;
+    }
+    savedSpeedBeforePitRef.current = null;
+    watchedPitLockActiveRef.current = false;
+    setSpeedMult(spd);
+  };
 
   const handleCamModeChange = (next: CameraMode3D) => {
     const enteringPhoto = next === 'camara' || next === 'libre';
@@ -858,7 +934,24 @@ export function LiveRaceView({
 
     setCamMode(next);
     if (next === 'satelite') {
-      setFocusDriver(isSingleCarRace ? 1 : 'ambos');
+      const nextFocus: 'ambos' | 1 | 2 = isSingleCarRace ? 1 : 'ambos';
+      setFocusDriver(nextFocus);
+      syncPitSpeedForSlot(1);
+    } else if (next === 'seguir') {
+      setFocusDriver(1);
+      syncPitSpeedForSlot(1);
+    } else if (next === 'seguir2' && !isSingleCarRace) {
+      setFocusDriver(2);
+      syncPitSpeedForSlot(2);
+    } else if (next === 'cockpit') {
+      // Cockpit is always locked to one driver (never 'ambos')
+      const lockedSlot: 1 | 2 = isSingleCarRace
+        ? 1
+        : focusDriver === 2 || camMode === 'seguir2'
+          ? 2
+          : 1;
+      setFocusDriver(lockedSlot);
+      syncPitSpeedForSlot(lockedSlot);
     }
   };
   const [showTower, setShowTower] = useState(true);
@@ -954,6 +1047,10 @@ export function LiveRaceView({
   const pitAnchor = useMemo(
     () => computePitLaneAnchor(circuit.svg.trackPath, circuit.svg.pitPath),
     [circuit.svg.trackPath, circuit.svg.pitPath]
+  );
+  const pitLaneSpec = useMemo(
+    () => getPitLaneSpecForCircuit(circuit.id),
+    [circuit.id]
   );
   const drsZoneRange = useMemo(
     () => computeDrsZoneRange(circuit.svg.trackPath, circuit.svg.drsPaths[0]),
@@ -1192,6 +1289,11 @@ export function LiveRaceView({
           inPit: c.inPit,
           pitPhase: c.pitPhase,
           pitBoxT: c.pitBoxT,
+          pitStopDurationSec: c.pitStopDurationSec,
+          pitStopElapsedSec: c.pitStopElapsedSec,
+          pitDoubleStackWait: c.pitDoubleStackWait,
+          pitFumbleSec: c.pitFumbleSec,
+          pitFumbleWheel: c.pitFumbleWheel,
           drsActive: c.drsActive,
           speedNorm: speedMap?.get(c.id) ?? (c.inPit ? 0.32 : c.finished ? 0.56 : 0.92),
           steerTarget: Math.max(-1, Math.min(1, combinedTurn * 1.42)),
@@ -1593,147 +1695,129 @@ export function LiveRaceView({
           }
 
           if (car.pitPhase !== 'none') {
-            const pitFastRate = (baseLapRate / Math.max(0.06, car.pitSpanDist)) * 0.54;
             car.inPit = true;
             car.drsActive = false;
             car.isBattling = false;
 
-            if (car.pitPhase === 'entering') {
-              car.pitProgress += pitFastRate * dtSim;
-              if (car.pitProgress >= car.pitBoxT - 0.11) {
-                car.pitPhase = 'braking';
-              }
-            } else if (car.pitPhase === 'braking') {
-              const teammateInBox = next.some(
-                (other) =>
-                  other.id !== car.id &&
-                  !other.dnf &&
-                  other.pitSlotIndex === car.pitSlotIndex &&
-                  (other.pitPhase === 'stopped' ||
-                    (other.pitPhase === 'braking' && other.pitProgress > car.pitProgress))
-              );
+            const teammateInBox = next.some(
+              (other) =>
+                other.id !== car.id &&
+                !other.dnf &&
+                other.pitSlotIndex === car.pitSlotIndex &&
+                (other.pitPhase === 'stopped' ||
+                  (other.pitPhase === 'braking' && other.pitProgress > car.pitProgress))
+            );
 
-              if (teammateInBox && car.pitProgress >= car.pitBoxT - 0.068) {
-                car.pitDoubleStackWait = true;
-              } else {
-                car.pitDoubleStackWait = false;
-                const distToBox = Math.max(0.001, car.pitBoxT - car.pitProgress);
-                const decelFactor = Math.max(0.18, Math.min(1, distToBox / 0.11));
-                car.pitProgress += pitFastRate * decelFactor * dtSim;
-                if (car.pitProgress >= car.pitBoxT - 0.002) {
-                  car.pitProgress = car.pitBoxT;
-                  car.pitPhase = 'stopped';
-                  car.pitStopElapsedSec = 0;
-                }
-              }
-            } else if (car.pitPhase === 'stopped') {
-              car.pitProgress = car.pitBoxT;
-              car.pitStopElapsedSec += dtSim;
-              car.pitTimerSec = Math.max(0, car.pitStopDurationSec - car.pitStopElapsedSec);
+            const pitOutcome = stepPitLanePhase(car, {
+              dtSec: dtSim,
+              baseLapRate,
+              pitSpanDist: car.pitSpanDist,
+              teammateInBox,
+              pitSpec: pitLaneSpec,
+            });
+            car.pitTimerSec =
+              car.pitPhase === 'stopped'
+                ? Math.max(0, car.pitStopDurationSec - car.pitStopElapsedSec)
+                : 0;
+            speedMap.set(car.id, pitOutcome.speedNorm);
 
-              if (!car.pitTyresFitted && car.pitStopElapsedSec >= car.pitStopDurationSec * 0.58) {
-                car.pitTyresFitted = true;
-                let targetComp: TyreCompoundId =
-                  isGTDiv1 && car.nextCompound !== 'W' ? 'H' : car.nextCompound;
-                let noFreshTyreAvailable = false;
+            if (pitOutcome.fitTyresNow) {
+              let targetComp: TyreCompoundId =
+                isGTDiv1 && car.nextCompound !== 'W' ? 'H' : car.nextCompound;
+              let noFreshTyreAvailable = false;
 
-                if (car.driverIndex && raceStockMirrorRef.current) {
-                  const pitChargeKey = `${car.id}-stop-${car.pitStops}`;
-                  if (!chargedPitKeysRef.current.has(pitChargeKey)) {
-                    const mirror = raceStockMirrorRef.current;
-                    if ((mirror[targetComp] ?? 0) <= 0) {
-                      const fallbackOrder: TyreCompoundId[] = isRainingNow
-                        ? ['W', 'M', 'H', 'S']
-                        : ['M', 'H', 'S', 'W'];
-                      const available = fallbackOrder.find(
-                        (cmp) => allowedCompounds.includes(cmp) && (mirror[cmp] ?? 0) > 0
-                      );
-                      if (available) {
-                        targetComp = available;
-                      } else {
-                        targetComp = car.compound;
-                        chargedPitKeysRef.current.add(pitChargeKey);
-                        noFreshTyreAvailable = true;
-                      }
-                    }
-                    if (!noFreshTyreAvailable && (mirror[targetComp] ?? 0) > 0) {
+              if (car.driverIndex && raceStockMirrorRef.current) {
+                const pitChargeKey = `${car.id}-stop-${car.pitStops}`;
+                if (!chargedPitKeysRef.current.has(pitChargeKey)) {
+                  const mirror = raceStockMirrorRef.current;
+                  if ((mirror[targetComp] ?? 0) <= 0) {
+                    const fallbackOrder: TyreCompoundId[] = isRainingNow
+                      ? ['W', 'M', 'H', 'S']
+                      : ['M', 'H', 'S', 'W'];
+                    const available = fallbackOrder.find(
+                      (cmp) => allowedCompounds.includes(cmp) && (mirror[cmp] ?? 0) > 0
+                    );
+                    if (available) {
+                      targetComp = available;
+                    } else {
+                      targetComp = car.compound;
                       chargedPitKeysRef.current.add(pitChargeKey);
-                      mirror[targetComp] = Math.max(0, (mirror[targetComp] ?? 0) - 1);
-                      const fittedCmp = targetComp;
-                      window.setTimeout(() => {
-                        consumeWeekendTyreRef.current({ [fittedCmp]: 1 });
-                      }, 0);
+                      noFreshTyreAvailable = true;
                     }
                   }
-                }
-
-                car.compound = targetComp;
-                if (!noFreshTyreAvailable) {
-                  car.tyreWear = 100;
-                }
-
-                if (isEndurance) {
-                  const addPct = car.fuelAddPct ?? 100;
-                  if (addPct === 100) {
-                    car.fuelPct = 100;
-                  } else if (addPct > 0) {
-                    car.fuelPct = Math.min(100, car.fuelPct + addPct);
+                  if (!noFreshTyreAvailable && (mirror[targetComp] ?? 0) > 0) {
+                    chargedPitKeysRef.current.add(pitChargeKey);
+                    mirror[targetComp] = Math.max(0, (mirror[targetComp] ?? 0) - 1);
+                    const fittedCmp = targetComp;
+                    window.setTimeout(() => {
+                      consumeWeekendTyreRef.current({ [fittedCmp]: 1 });
+                    }, 0);
                   }
-                } else {
+                }
+              }
+
+              car.compound = targetComp;
+              if (!noFreshTyreAvailable) {
+                car.tyreWear = 100;
+              }
+
+              if (isEndurance) {
+                const addPct = car.fuelAddPct ?? 100;
+                if (addPct === 100) {
                   car.fuelPct = 100;
+                } else if (addPct > 0) {
+                  car.fuelPct = Math.min(100, car.fuelPct + addPct);
                 }
-
-                if (hasFuelLitersSystem && car.refuelTargetLiters > 0) {
-                  car.fuelLiters = Math.min(
-                    car.maxFuelLiters,
-                    Math.max(car.fuelLiters, car.refuelTargetLiters)
-                  );
-                }
-
-                // Relevo de piloto compartido (2 pilotos en GT / 3 pilotos en Resistencia)
-                if ((isGT || isEndurance) && car.driverSwapRequested && car.crewDrivers && car.crewDrivers.length >= 2) {
-                  const currSlot = car.activeDriverSlot ?? 1;
-                  const crewLen = car.crewDrivers.length;
-                  const targetSlot: 1 | 2 | 3 =
-                    car.driverSwapTargetSlot &&
-                    car.driverSwapTargetSlot !== currSlot &&
-                    car.crewDrivers.some((d) => d.slot === car.driverSwapTargetSlot)
-                      ? car.driverSwapTargetSlot
-                      : ((((currSlot % crewLen) + 1) as 1 | 2 | 3));
-                  const incoming =
-                    car.crewDrivers.find((d) => d.slot === targetSlot) ?? car.crewDrivers[0];
-                  car.activeDriverSlot = incoming.slot;
-                  car.fullName = incoming.fullName;
-                  car.shortName = incoming.shortName;
-                  car.baseSkill = incoming.baseSkill;
-                  car.attack = incoming.attack;
-                  car.defense = incoming.defense;
-                  car.stintNumber += 1;
-                  car.driverSwapRequested = false;
-                  const nextSuggest = car.crewDrivers.find((d) => d.slot !== incoming.slot);
-                  car.driverSwapTargetSlot = nextSuggest?.slot ?? 1;
-                }
+              } else {
+                car.fuelPct = 100;
               }
 
-              if (car.pitStopElapsedSec >= car.pitStopDurationSec) {
-                car.pitPhase = 'exiting';
-                car.pitTimerSec = 0;
-                car.pitStops += 1;
-                car.lastPitLap = currentLap;
-                car.condition = Math.min(100, car.condition + (isEndurance ? 25 : 8));
-                car.freshTyreBonusTimer = 26;
+              if (hasFuelLitersSystem && car.refuelTargetLiters > 0) {
+                car.fuelLiters = Math.min(
+                  car.maxFuelLiters,
+                  Math.max(car.fuelLiters, car.refuelTargetLiters)
+                );
               }
-            } else if (car.pitPhase === 'exiting') {
-              const distFromBox = Math.max(0.01, car.pitProgress - car.pitBoxT);
-              const accelFactor = Math.max(0.28, Math.min(1.08, 0.28 + distFromBox / 0.12));
-              car.pitProgress += pitFastRate * accelFactor * dtSim;
-              if (car.pitProgress >= 1.0) {
-                car.pitPhase = 'none';
-                car.inPit = false;
-                car.pitProgress = 0;
-                car.totalDist = car.pitStartTotalDist + car.pitSpanDist;
-                continue;
+
+              // Relevo de piloto compartido (2 pilotos en GT / 3 pilotos en Resistencia)
+              if ((isGT || isEndurance) && car.driverSwapRequested && car.crewDrivers && car.crewDrivers.length >= 2) {
+                const currSlot = car.activeDriverSlot ?? 1;
+                const crewLen = car.crewDrivers.length;
+                const targetSlot: 1 | 2 | 3 =
+                  car.driverSwapTargetSlot &&
+                  car.driverSwapTargetSlot !== currSlot &&
+                  car.crewDrivers.some((d) => d.slot === car.driverSwapTargetSlot)
+                    ? car.driverSwapTargetSlot
+                    : ((((currSlot % crewLen) + 1) as 1 | 2 | 3));
+                const incoming =
+                  car.crewDrivers.find((d) => d.slot === targetSlot) ?? car.crewDrivers[0];
+                car.activeDriverSlot = incoming.slot;
+                car.fullName = incoming.fullName;
+                car.shortName = incoming.shortName;
+                car.baseSkill = incoming.baseSkill;
+                car.attack = incoming.attack;
+                car.defense = incoming.defense;
+                car.stintNumber += 1;
+                car.driverSwapRequested = false;
+                const nextSuggest = car.crewDrivers.find((d) => d.slot !== incoming.slot);
+                car.driverSwapTargetSlot = nextSuggest?.slot ?? 1;
               }
+            }
+
+            if (pitOutcome.completedStopNow) {
+              car.pitTimerSec = 0;
+              car.pitStops += 1;
+              car.lastPitLap = currentLap;
+              car.condition = Math.min(100, car.condition + (isEndurance ? 25 : 8));
+              car.freshTyreBonusTimer = 26;
+              car.pitFumbleSec = 0;
+              car.pitFumbleWheel = null;
+            }
+
+            if (pitOutcome.exitedPitNow) {
+              car.inPit = false;
+              car.totalDist = car.pitStartTotalDist + car.pitSpanDist;
+              continue;
             }
 
             car.totalDist =
@@ -1858,25 +1942,19 @@ export function LiveRaceView({
                 ? Math.min(car.maxFuelLiters, car.refuelTargetLiters) - car.fuelLiters
                 : 0;
             const gtRefuelExtra = hasFuelLitersSystem ? (gtLitersToAdd / 100) * 3.2 : 0;
-            const aiPitBonus =
-              !car.driverIndex && raceDifficulty === 'desafiante' ? -0.25 : 0;
-            const baseStop =
-              (car.driverIndex
-                ? playerPitTimeSec
-                : isEndurance
-                  ? 3.8 + aiPitBonus
-                  : isGT
-                    ? 3.75 + aiPitBonus
-                    : 2.55 + aiPitBonus) +
-              swapExtra +
-              enduranceRefuelExtra +
-              gtRefuelExtra;
-            const fumble =
-              (car.driverIndex && reliabilityLvl < 3 && Math.random() < 0.08) ||
-              (!car.driverIndex && Math.random() < 0.06)
-                ? 1.15
-                : 0;
-            const variance = (Math.random() - 0.45) * 0.55;
+            const crewLvl = car.driverIndex
+              ? strategistStars
+              : raceDifficulty === 'desafiante'
+                ? 3.4
+                : 2.6;
+            const plan = computeStationaryStopPlan({
+              crewLevel: crewLvl,
+              reliabilityLevel: car.driverIndex ? reliabilityLvl : 2.5,
+              disciplineExtraSec: isEndurance ? 0.65 : isGT ? 0.55 : 0,
+              refuelExtraSec: enduranceRefuelExtra + gtRefuelExtra,
+              swapExtraSec: swapExtra,
+              rng: Math.random,
+            });
 
             car.pitRequested = false;
             car.inPit = true;
@@ -1884,11 +1962,13 @@ export function LiveRaceView({
             car.pitProgress = 0;
             car.pitStartTotalDist = car.totalDist;
             car.pitSpanDist = pitAnchor.trackSpan;
-            car.pitStopDurationSec = Number(Math.max(1.9, baseStop + variance + fumble).toFixed(2));
+            car.pitStopDurationSec = plan.durationSec;
             car.pitStopElapsedSec = 0;
-            car.pitTimerSec = car.pitStopDurationSec;
+            car.pitTimerSec = plan.durationSec;
             car.pitTyresFitted = false;
             car.pitDoubleStackWait = false;
+            car.pitFumbleSec = plan.fumbleSec;
+            car.pitFumbleWheel = plan.fumbleWheel;
             car.drsActive = false;
             car.isBattling = false;
           }
@@ -2078,6 +2158,45 @@ export function LiveRaceView({
   const leaderLap = Math.max(1, Math.floor(leaderDist));
   const p1Car = cars.find((c) => c.driverIndex === 1) ?? cars[0];
   const p2Car = isSingleCarRace ? null : cars.find((c) => c.driverIndex === 2) ?? cars[1];
+  const watchedDriverSlot: 1 | 2 = isSingleCarRace
+    ? 1
+    : camMode === 'seguir2' || focusDriver === 2
+      ? 2
+      : 1;
+  const watchedCar = watchedDriverSlot === 2 && p2Car ? p2Car : p1Car;
+  const otherDriverSlot: 1 | 2 = watchedDriverSlot === 1 ? 2 : 1;
+  const otherCar = isSingleCarRace ? null : otherDriverSlot === 2 ? p2Car : p1Car;
+  const watchedCarInPit = Boolean(watchedCar?.inPit);
+  const otherCarInPit = Boolean(otherCar?.inPit);
+
+  // Offline auto-1x while watched driver is in pit lane (restores previous speed on exit or driver switch)
+  useEffect(() => {
+    if (isOnlineRace) return;
+    if (raceFinishPhase === 'outro') {
+      watchedPitLockActiveRef.current = false;
+      savedSpeedBeforePitRef.current = null;
+      return;
+    }
+    if (!running) return;
+    if (watchedCarInPit) {
+      if (!watchedPitLockActiveRef.current) {
+        savedSpeedBeforePitRef.current = speedRef.current;
+        watchedPitLockActiveRef.current = true;
+      }
+      if (speedRef.current !== 1) {
+        speedRef.current = 1;
+        setSpeedMult(1);
+      }
+    } else if (watchedPitLockActiveRef.current) {
+      const restore = savedSpeedBeforePitRef.current;
+      savedSpeedBeforePitRef.current = null;
+      watchedPitLockActiveRef.current = false;
+      if (restore !== null && restore !== speedRef.current) {
+        speedRef.current = restore;
+        setSpeedMult(restore);
+      }
+    }
+  }, [isOnlineRace, running, raceFinishPhase, watchedDriverSlot, watchedCarInPit]);
 
   // Sincronización limpia del clima (sin mutar estado dentro de setCars)
   useEffect(() => {
@@ -2095,8 +2214,7 @@ export function LiveRaceView({
 
   // Motor de audio procedural en tiempo real según disciplina, trazado, DRS/P2P y boxes
   useEffect(() => {
-    const focusCar =
-      camMode === 'seguir2' || (camMode === 'satelite' && focusDriver === 2) ? p2Car : p1Car;
+    const focusCar = watchedCar;
     const curSample = sampleTrackCurvature(curvatureProfile, focusCar?.totalDist ?? 0);
     const activeRaceAudio =
       running &&
@@ -2113,6 +2231,12 @@ export function LiveRaceView({
       throttleLoad: focusCar?.finished ? 0.36 : curSample.throttleTarget,
       boostActive: Boolean(focusCar?.drsActive || focusCar?.ersEnabled),
       inPit: Boolean(focusCar?.inPit),
+      pitPhase: focusCar?.pitPhase,
+      pitStopElapsedSec: focusCar?.pitStopElapsedSec,
+      pitStopDurationSec: focusCar?.pitStopDurationSec,
+      pitFumbleWheel: focusCar?.pitFumbleWheel,
+      pitDoubleStackWait: focusCar?.pitDoubleStackWait,
+      watchedCarId: focusCar?.id,
       battling: Boolean(focusCar?.isBattling),
       isRaining: weather === 'lluvia',
     });
@@ -2124,16 +2248,15 @@ export function LiveRaceView({
     settings.audioEnabled,
     settings.sfxVolume,
     speedMult,
-    camMode,
-    focusDriver,
-    p1Car,
-    p2Car,
+    watchedCar,
     curvatureProfile,
     weather,
   ]);
 
   useEffect(() => {
     return () => {
+      watchedPitLockActiveRef.current = false;
+      savedSpeedBeforePitRef.current = null;
       raceAudioEngine.stop();
       outroTimersRef.current.forEach((id) => window.clearTimeout(id));
       outroTimersRef.current = [];
@@ -2192,6 +2315,11 @@ export function LiveRaceView({
         pitPhase: c.pitPhase,
         pitProgress: c.pitProgress,
         pitBoxT: c.pitBoxT,
+        pitStopDurationSec: c.pitStopDurationSec,
+        pitStopElapsedSec: c.pitStopElapsedSec,
+        pitDoubleStackWait: c.pitDoubleStackWait,
+        pitFumbleSec: c.pitFumbleSec,
+        pitFumbleWheel: c.pitFumbleWheel,
         drsActive: c.drsActive,
         tyreCompound: c.compound,
         tyreWear: c.tyreWear,
@@ -4015,6 +4143,44 @@ export function LiveRaceView({
         </div>
       )}
 
+      {/* Aviso discreto cuando el otro piloto entra en boxes (no cambia cámara ni velocidad automáticamente) */}
+      {!isSingleCarRace &&
+        otherCar &&
+        otherCarInPit &&
+        !watchedCarInPit &&
+        startPhase === 'racing' &&
+        raceFinishPhase !== 'outro' && (
+          <div className="fixed md:absolute top-14 md:top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex items-center gap-2.5 bg-[#090d16]/95 border border-amber-400/75 px-3 py-1.5 shadow-2xl max-w-[92vw]">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                otherDriverSlot === 2 ? 'bg-amber-400' : 'bg-cyan-400'
+              }`}
+            />
+            <span className="font-data-mono text-[10px] sm:text-[11px] text-white whitespace-nowrap truncate">
+              <strong className={otherDriverSlot === 2 ? 'text-amber-300' : 'text-cyan-300'}>
+                P{otherDriverSlot} {otherCar.shortName}
+              </strong>{' '}
+              EN BOX ·{' '}
+              {otherCar.pitPhase === 'stopped'
+                ? 'Parado'
+                : otherCar.pitDoubleStackWait
+                  ? 'Esperando'
+                  : otherCar.pitPhase === 'braking'
+                    ? 'Frenando'
+                    : otherCar.pitPhase === 'exiting'
+                      ? 'Saliendo'
+                      : 'Entrando'}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSwitchWatchedDriver(otherDriverSlot)}
+              className="px-2.5 py-1 min-h-[28px] bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/70 font-label-caps text-[9px] text-amber-200 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              VER P{otherDriverSlot}
+            </button>
+          </div>
+        )}
+
       {/* Velo suave de transición al final del alejamiento de cámara hacia el post-carrera */}
       <div
         aria-hidden="true"
@@ -4045,7 +4211,7 @@ export function LiveRaceView({
               camModeOverride={camMode}
               onCamModeChange={handleCamModeChange}
               focusDriver={focusDriver}
-              onFocusDriverChange={setFocusDriver}
+              onFocusDriverChange={handleFocusDriverChange}
               weather={weather}
               finishOutroActive={raceFinishPhase === 'outro'}
               quality3D={settings.quality3D}
@@ -4219,8 +4385,10 @@ export function LiveRaceView({
                     type="button"
                     onClick={() => {
                       if (c.driverIndex) {
-                        setFocusDriver(c.driverIndex);
-                        setCamMode('satelite');
+                        handleSwitchWatchedDriver(c.driverIndex);
+                        if (camMode !== 'cockpit') {
+                          setCamMode('satelite');
+                        }
                       }
                     }}
                     className={`w-full px-2 py-1 flex items-center gap-1.5 text-left text-[11px] tabular-nums transition-colors ${
@@ -4416,6 +4584,28 @@ export function LiveRaceView({
           </div>
         )}
 
+        {viewMode === '3d' && !isSingleCarRace && (camMode === 'cockpit' || camMode === 'seguir' || camMode === 'seguir2') && (
+          <button
+            type="button"
+            onClick={() => handleSwitchWatchedDriver(otherDriverSlot)}
+            title={`Cambiar a P${otherDriverSlot} ${otherCar?.shortName ?? ''}`}
+            className="flex items-center gap-1.5 px-3 md:px-2.5 h-11 md:h-8 border border-outline-variant/45 bg-[#090d18] hover:border-primary-fixed-dim/70 font-data-mono text-[10px] font-bold text-white cursor-pointer whitespace-nowrap"
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                watchedDriverSlot === 2 ? 'bg-amber-400' : 'bg-cyan-400'
+              }`}
+            />
+            <span>
+              P{watchedDriverSlot} {watchedCar?.shortName ?? ''}
+            </span>
+            <span className="material-symbols-outlined text-sm text-primary-fixed-dim">
+              swap_horiz
+            </span>
+            <span className="text-on-surface-variant">P{otherDriverSlot}</span>
+          </button>
+        )}
+
         <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-[#090d18] border border-outline-variant/30 text-[10px] font-data-mono text-on-surface-variant whitespace-nowrap">
           <span className="material-symbols-outlined text-sm text-amber-300">
             {weather === 'lluvia' ? 'rainy' : weather === 'nublado' ? 'partly_cloudy_day' : 'wb_sunny'}
@@ -4449,12 +4639,19 @@ export function LiveRaceView({
             <span className="px-2 h-9 md:h-7 flex items-center bg-emerald-500/20 border border-emerald-400/50 font-data-mono text-[10px] font-bold text-emerald-300">
               EN VIVO · 1X
             </span>
+          ) : watchedCarInPit ? (
+            <span
+              className="px-2 h-9 md:h-7 flex items-center gap-1 bg-amber-500/20 border border-amber-400/60 font-data-mono text-[10px] font-bold text-amber-300 whitespace-nowrap"
+              title="Velocidad bloqueada a 1X durante la parada en boxes"
+            >
+              BOX · 1X
+            </span>
           ) : (
             (isEndurance ? ([1, 2, 4] as const) : ([1, 3] as const)).map((spd) => (
               <button
                 key={spd}
                 type="button"
-                onClick={() => setSpeedMult(spd)}
+                onClick={() => handleManualSpeedChange(spd)}
                 className={`px-3 md:px-2 h-11 md:h-7 font-data-mono text-[10px] font-bold cursor-pointer ${
                   speedMult === spd
                     ? 'bg-secondary-container text-white'

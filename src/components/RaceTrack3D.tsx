@@ -25,6 +25,9 @@ import {
   CockpitViewRig,
   createCockpitRigForDiscipline,
 } from '../three/cockpitViewBuilder';
+import { computePitBoxLateralOffset } from '../three/pitLanePath';
+import { createPitCrewSystem, PitCrewCarState, PitCrewSystem } from '../three/pitCrewBuilder';
+import { computeJackLiftAndPitch, type PitWheelId } from '../utils/pitStopPhysics';
 
 function applyEnhancedPbrCarPaint(root: THREE.Object3D): void {
   root.traverse((obj) => {
@@ -59,6 +62,11 @@ export interface RaceCarSnapshotEntry {
   inPit: boolean;
   pitPhase: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting';
   pitBoxT: number;
+  pitStopDurationSec?: number;
+  pitStopElapsedSec?: number;
+  pitDoubleStackWait?: boolean;
+  pitFumbleSec?: number;
+  pitFumbleWheel?: PitWheelId | null;
   drsActive: boolean;
   speedNorm: number;
   steerTarget: number;
@@ -92,6 +100,11 @@ export interface RaceCar3DInput {
   pitPhase?: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting';
   pitProgress?: number;
   pitBoxT?: number;
+  pitStopDurationSec?: number;
+  pitStopElapsedSec?: number;
+  pitDoubleStackWait?: boolean;
+  pitFumbleSec?: number;
+  pitFumbleWheel?: PitWheelId | null;
   drsActive?: boolean;
   tyreCompound?: 'S' | 'M' | 'H' | 'W';
   tyreWear?: number;
@@ -499,6 +512,13 @@ export function RaceTrack3D({
     const fog = new THREE.FogExp2(activeSky.getHex(), baseFogDensity);
     scene.fog = fog;
     scene.add(built.worldGroup);
+    const pitCrewSystem: PitCrewSystem | null = built.pitLaneSpec.upgraded
+      ? createPitCrewSystem(built.pitCurve, built.pitAwaySign, built.pitLaneSpec)
+      : null;
+    if (pitCrewSystem) {
+      scene.add(pitCrewSystem.group);
+    }
+    const pitCrewCarsScratch: PitCrewCarState[] = [];
 
     const skyDome = createRaymarchedSkyDome(
       built.biome,
@@ -1087,12 +1107,7 @@ export function RaceTrack3D({
     };
 
     const computePitLateralOffset = (tPit: number, boxT: number): number => {
-      const pullWindow = 0.095;
-      const dist = Math.abs(tPit - boxT);
-      if (dist >= pullWindow) return 0;
-      const u = 1 - dist / pullWindow;
-      const smoothU = u * u * (3 - 2 * u);
-      return built.pitAwaySign * 3.15 * smoothU;
+      return computePitBoxLateralOffset(tPit, boxT, built.pitAwaySign, built.pitLaneSpec);
     };
 
     const placeCarOnPitCurve = (
@@ -1109,16 +1124,26 @@ export function RaceTrack3D({
       _right.crossVectors(_tang, _up).normalize();
       obj.position.copy(_pos).addScaledVector(_right, lat);
 
-      // Muestrear punto ligeramente adelantado para girar el morro al entrar y salir del cajón de box
-      const tAhead = Math.min(0.999, t + 0.018);
-      if (tAhead > t + 0.002) {
+      // Muestrear punto adelantado sobre la trayectoria real para un giro natural al entrar/salir del box
+      const lookStep = built.pitLaneSpec.upgraded ? 0.022 : 0.018;
+      const tAhead = Math.min(0.999, t + lookStep);
+      const tBehind = Math.max(0.001, t - lookStep * 0.5);
+      if (built.pitLaneSpec.upgraded && Math.abs(t - boxT) <= built.pitLaneSpec.boxHoldHalfSpan) {
+        // Dentro del cajón: alinear perfectamente recto con las líneas de parada
+        _look.copy(obj.position).addScaledVector(_tang, 10.0);
+      } else if (tAhead > t + 0.002) {
         const latAhead = computePitLateralOffset(tAhead, boxT);
         built.pitCurve.getPointAt(tAhead, _pos2);
         built.pitCurve.getTangentAt(tAhead, _look).normalize();
         _right.crossVectors(_look, _up).normalize();
         _look.copy(_pos2).addScaledVector(_right, latAhead);
       } else {
-        _look.copy(obj.position).add(_tang);
+        const latBehind = computePitLateralOffset(tBehind, boxT);
+        built.pitCurve.getPointAt(tBehind, _pos2);
+        built.pitCurve.getTangentAt(tBehind, _look).normalize();
+        _right.crossVectors(_look, _up).normalize();
+        _pos2.addScaledVector(_right, latBehind);
+        _look.copy(obj.position).sub(_pos2).normalize().add(obj.position);
       }
       obj.lookAt(_look);
 
@@ -1290,6 +1315,9 @@ export function RaceTrack3D({
       let heroDrs = s.drsActive;
       let heroInPit = false;
 
+      if (pitCrewSystem) {
+        pitCrewCarsScratch.length = 0;
+      }
       if (useMulti && multiCars) {
         for (let i = 0; i < multiCars.length; i++) {
           const mc = multiCars[i];
@@ -1328,6 +1356,49 @@ export function RaceTrack3D({
             entry.smoothPitProgress = pitP;
             entry.lastRenderedPitProgress = pitP;
             placeCarOnPitCurve(entry.container, pitP, pitBoxT, pitSpin, entry.wheelMeshes);
+
+            // Physical jack lift/drop & staggered front/rear pitch (visible externally and felt in cockpit)
+            const stopDur = hasSnap
+              ? snapCurr!.pitStopDurationSec ?? mc.pitStopDurationSec ?? 0
+              : mc.pitStopDurationSec ?? 0;
+            let stopElapsed = hasSnap
+              ? snapCurr!.pitStopElapsedSec ?? mc.pitStopElapsedSec ?? 0
+              : mc.pitStopElapsedSec ?? 0;
+            if (
+              hasSnap &&
+              snapPrev!.pitPhase === 'stopped' &&
+              snapCurr!.pitPhase === 'stopped' &&
+              typeof snapPrev!.pitStopElapsedSec === 'number' &&
+              typeof snapCurr!.pitStopElapsedSec === 'number'
+            ) {
+              stopElapsed = THREE.MathUtils.lerp(
+                snapPrev!.pitStopElapsedSec,
+                snapCurr!.pitStopElapsedSec,
+                alpha
+              );
+            }
+            const jack = computeJackLiftAndPitch(pitPhase, stopElapsed, stopDur);
+            if (jack.liftY !== 0 || jack.pitchRad !== 0) {
+              entry.container.position.y += jack.liftY;
+              // Local +Z faces forward after lookAt(), so negative X rotation pitches nose UP
+              entry.container.rotateX(-jack.pitchRad);
+            }
+
+            if (pitCrewSystem) {
+              pitCrewCarsScratch.push({
+                id: mc.id,
+                inPit: true,
+                pitPhase: pitPhase ?? 'entering',
+                pitProgress: pitP,
+                pitBoxT,
+                pitStopDurationSec: stopDur,
+                pitStopElapsedSec: stopElapsed,
+                pitFumbleWheel: hasSnap ? snapCurr!.pitFumbleWheel ?? mc.pitFumbleWheel : mc.pitFumbleWheel,
+                tyreCompound: (hasSnap ? snapCurr!.tyreCompound : mc.tyreCompound) ?? 'M',
+                teamColor: mc.teamColor,
+              });
+            }
+
             entry.smoothProgress = hasSnap ? snapCurr!.progress : mc.progress;
             entry.lastRenderedProgress = entry.smoothProgress;
           } else {
@@ -1409,6 +1480,10 @@ export function RaceTrack3D({
           placeCarOnCurve(pk.car.group, pt, pk.laneOffset, wheelSpin * pk.speedBias, pk.car.wheelMeshes);
           pk.headlights.setIntensity(hlTarget);
         });
+      }
+
+      if (pitCrewSystem) {
+        pitCrewSystem.update(pitCrewCarsScratch, dt, elapsed);
       }
 
       // Guarantee matrices of all updated cars are fresh before placing ANY camera in the same frame
@@ -1849,6 +1924,9 @@ export function RaceTrack3D({
       carPool.clear();
       cinematic.dispose();
       skyDome.dispose();
+      if (pitCrewSystem) {
+        pitCrewSystem.dispose();
+      }
       disposeObject3D(scene);
       envTarget?.dispose();
       renderer.dispose();

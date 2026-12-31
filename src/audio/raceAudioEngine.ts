@@ -342,6 +342,12 @@ export interface RaceEngineAudioParams {
   throttleLoad: number; // 0.35 .. 1.0
   boostActive: boolean;
   inPit: boolean;
+  pitPhase?: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting';
+  pitStopElapsedSec?: number;
+  pitStopDurationSec?: number;
+  pitFumbleWheel?: 'FL' | 'FR' | 'RL' | 'RR' | null;
+  pitDoubleStackWait?: boolean;
+  watchedCarId?: string;
   battling: boolean;
   isRaining?: boolean;
 }
@@ -379,6 +385,9 @@ class RaceAudioEngine {
   private smoothThrottle = 0.72;
   private lastUpdateWallSec = 0;
   private shiftDipUntil = 0;
+  private lastPitCueCarId = '';
+  private lastPitPhase: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting' = 'none';
+  private firedPitCues = new Set<string>();
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -664,6 +673,187 @@ class RaceAudioEngine {
     src.stop(ctx.currentTime + 0.11);
   }
 
+  private createPitNoiseBurst(ctx: AudioContext, durationSec: number): AudioBufferSourceNode {
+    const len = Math.max(256, Math.floor(ctx.sampleRate * durationSec));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      d[i] = Math.random() * 2 - 1;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    return src;
+  }
+
+  private playPitJackLift(volScale: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || volScale <= 0) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.13);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.45 * volScale, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  private playPitJackDrop(volScale: number) {
+    const ctx = this.ctx;
+    if (!ctx || volScale <= 0) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(98, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.18);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.58 * volScale, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  private playPitWheelGun(volScale: number, pan: number, isFumble: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || volScale <= 0) return;
+    const now = ctx.currentTime;
+    const dur = isFumble ? 0.34 : 0.19;
+
+    const panner =
+      typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+      panner.connect(ctx.destination);
+    }
+    const out: AudioNode = panner ?? ctx.destination;
+
+    // Pneumatic impact gun whine
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    const baseHz = isFumble ? 620 : 940 + Math.random() * 140;
+    osc.frequency.setValueAtTime(baseHz, now);
+    osc.frequency.linearRampToValueAtTime(baseHz * (isFumble ? 0.72 : 1.18), now + dur);
+
+    // Impact ratchet AM modulation
+    const mod = ctx.createOscillator();
+    mod.type = 'square';
+    mod.frequency.value = isFumble ? 28 : 46;
+    const modGain = ctx.createGain();
+    modGain.gain.value = 0.45;
+    mod.connect(modGain);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = isFumble ? 1150 : 1950;
+    bp.Q.value = 2.0;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime((isFumble ? 0.16 : 0.13) * volScale, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    modGain.connect(g.gain);
+
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(out);
+
+    // Crisp compressed air hiss
+    const hiss = this.createPitNoiseBurst(ctx, dur);
+    const hbp = ctx.createBiquadFilter();
+    hbp.type = 'highpass';
+    hbp.frequency.value = 2600;
+    const hg = ctx.createGain();
+    hg.gain.setValueAtTime(0.001, now);
+    hg.gain.linearRampToValueAtTime(0.075 * volScale, now + 0.012);
+    hg.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    hiss.connect(hbp);
+    hbp.connect(hg);
+    hg.connect(out);
+
+    osc.start(now);
+    mod.start(now);
+    hiss.start(now);
+    osc.stop(now + dur + 0.02);
+    mod.stop(now + dur + 0.02);
+    hiss.stop(now + dur + 0.02);
+  }
+
+  private playPitReleaseGreen(volScale: number) {
+    const ctx = this.ctx;
+    if (!ctx || volScale <= 0) return;
+    const now = ctx.currentTime;
+    [0, 0.095].forEach((offset, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(idx === 0 ? 1046 : 1396, now + offset);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + offset);
+      g.gain.linearRampToValueAtTime(0.14 * volScale, now + offset + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.085);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.095);
+    });
+  }
+
+  private syncPitStopCues(params: RaceEngineAudioParams, volScale: number) {
+    const carId = params.watchedCarId ?? 'default';
+    const phase = params.inPit ? params.pitPhase ?? 'entering' : 'none';
+    if (carId !== this.lastPitCueCarId || (phase === 'none' && this.lastPitPhase !== 'none')) {
+      this.lastPitCueCarId = carId;
+      this.firedPitCues.clear();
+      this.lastPitPhase = phase;
+      return;
+    }
+
+    if (phase === 'stopped') {
+      const dur = Math.max(0.8, params.pitStopDurationSec ?? 2.8);
+      const t = Math.max(0, params.pitStopElapsedSec ?? 0);
+      const fireOnce = (key: string, triggerAt: number, fn: () => void) => {
+        if (t >= triggerAt && !this.firedPitCues.has(key)) {
+          this.firedPitCues.add(key);
+          fn();
+        }
+      };
+
+      fireOnce('jack_up', 0.08, () => this.playPitJackLift(volScale));
+      fireOnce('gun_FL_off', 0.16, () => this.playPitWheelGun(volScale, -0.65, false));
+      fireOnce('gun_FR_off', 0.23, () => this.playPitWheelGun(volScale, 0.65, false));
+      fireOnce('gun_RL_off', 0.3, () => this.playPitWheelGun(volScale, -0.72, false));
+      fireOnce('gun_RR_off', 0.37, () => this.playPitWheelGun(volScale, 0.72, false));
+
+      fireOnce('gun_FL_on', dur * 0.62, () => this.playPitWheelGun(volScale, -0.65, false));
+      fireOnce('gun_FR_on', dur * 0.66, () => this.playPitWheelGun(volScale, 0.65, false));
+      fireOnce('gun_RL_on', dur * 0.7, () => this.playPitWheelGun(volScale, -0.72, false));
+      fireOnce('gun_RR_on', dur * 0.74, () => this.playPitWheelGun(volScale, 0.72, false));
+
+      if (params.pitFumbleWheel) {
+        const pan =
+          params.pitFumbleWheel === 'FL' || params.pitFumbleWheel === 'RL' ? -0.7 : 0.7;
+        fireOnce('gun_fumble', dur * 0.8, () => this.playPitWheelGun(volScale, pan, true));
+      }
+
+      fireOnce('jack_down', Math.max(0.5, dur - 0.24), () => this.playPitJackDrop(volScale));
+      fireOnce('green_go', Math.max(0.6, dur - 0.08), () => this.playPitReleaseGreen(volScale));
+    } else if (this.lastPitPhase === 'stopped' && phase === 'exiting') {
+      if (!this.firedPitCues.has('green_go')) {
+        this.firedPitCues.add('green_go');
+        this.playPitReleaseGreen(volScale);
+      }
+    }
+
+    this.lastPitPhase = phase;
+  }
+
   private teardownGraph() {
     const nodes: (OscillatorNode | AudioBufferSourceNode | null)[] = [
       this.oscMain,
@@ -797,11 +987,13 @@ class RaceAudioEngine {
     const whineFreq =
       prof.whineMinHz + (prof.whineMaxHz - prof.whineMinHz) * (params.boostActive ? 1.06 : rpmNorm);
 
-    // Limitador de pit lane suave (sin traqueteo metálico molesto)
-    const pitStutter = params.inPit && Math.floor(now * 6) % 2 === 0 ? 0.92 : 1.0;
+    // Limitador de pit lane realista (80 km/h) mientras rueda por el carril; ralentí suave en parada
+    const isPitRolling = params.inPit && params.pitPhase !== 'stopped' && !params.pitDoubleStackWait;
+    const isPitIdle = params.inPit && (params.pitPhase === 'stopped' || Boolean(params.pitDoubleStackWait));
+    const pitLimiterChop = isPitRolling ? (Math.sin(now * 62) > 0.15 ? 0.86 : 1.02) : isPitIdle ? 0.72 : 1.0;
 
-    this.oscMain.frequency.setTargetAtTime(freq * pitStutter, now, 0.045);
-    this.oscSub.frequency.setTargetAtTime(freq * prof.subRatio * pitStutter, now, 0.045);
+    this.oscMain.frequency.setTargetAtTime(freq * pitLimiterChop, now, isPitRolling ? 0.018 : 0.045);
+    this.oscSub.frequency.setTargetAtTime(freq * prof.subRatio * pitLimiterChop, now, isPitRolling ? 0.018 : 0.045);
     this.oscWhine.frequency.setTargetAtTime(whineFreq, now, 0.06);
     this.filter.frequency.setTargetAtTime(filterFreq, now, 0.055);
 
@@ -885,9 +1077,54 @@ class RaceAudioEngine {
       prof.masterGainMult *
       shiftCut;
     this.masterGain.gain.setTargetAtTime(targetMaster, now, 0.06);
+    this.syncPitStopCues(params, volScale);
+  }
+
+  /**
+   * Lightweight pit-cue trigger for modes without the full continuous engine synth (e.g., OnlineLiveRaceView).
+   */
+  public syncPitCuesOnly(params: {
+    watchedCarId: string;
+    muted: boolean;
+    volumePct: number;
+    inPit: boolean;
+    pitPhase?: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting';
+    pitStopElapsedSec?: number;
+    pitStopDurationSec?: number;
+    pitFumbleWheel?: 'FL' | 'FR' | 'RL' | 'RR' | null;
+  }) {
+    if (params.muted || params.volumePct <= 0) {
+      this.firedPitCues.clear();
+      this.lastPitPhase = params.inPit ? params.pitPhase ?? 'entering' : 'none';
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const volScale = Math.max(0, Math.min(1, params.volumePct / 100));
+    this.syncPitStopCues(
+      {
+        discipline: this.currentDiscipline,
+        isRacing: true,
+        muted: false,
+        volumePct: params.volumePct,
+        speedMult: 1,
+        throttleLoad: 0.2,
+        boostActive: false,
+        inPit: params.inPit,
+        pitPhase: params.pitPhase,
+        pitStopElapsedSec: params.pitStopElapsedSec,
+        pitStopDurationSec: params.pitStopDurationSec,
+        pitFumbleWheel: params.pitFumbleWheel,
+        watchedCarId: params.watchedCarId,
+        battling: false,
+      },
+      volScale
+    );
   }
 
   public stop() {
+    this.firedPitCues.clear();
+    this.lastPitPhase = 'none';
     this.teardownGraph();
   }
 }

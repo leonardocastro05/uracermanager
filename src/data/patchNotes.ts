@@ -15,6 +15,35 @@ export interface PatchNoteEntry {
 
 export const PATCH_NOTES: PatchNoteEntry[] = [
   {
+    version: 'v0.9.31',
+    date: '31 Dic 2026',
+    title: 'Pit lane realista, mecánicos animados y audio de boxes en todo el calendario',
+    summary:
+      'Rediseñamos por completo el pit lane y las paradas en boxes en los 30 circuitos del juego (offline y online), con trayectoria suave, equipo de mecánicos animados, semáforo de salida, reglas inteligentes de cámara/velocidad y efectos de sonido en tiempo real.',
+    changes: [
+      {
+        category: 'NUEVO',
+        text: 'Pit lane mejorado en los 30 circuitos: entrada y salida suavizadas (incluyendo trazados técnicos como Mónaco, Brasil, Japón, Bélgica y Reino Unido), línea y pórtico de limitador a 80 km/h, 10 cajones numerados (01–10) y semáforo de salida elevado rojo → ámbar → verde visible desde el cockpit.',
+      },
+      {
+        category: 'VISUAL',
+        text: 'Equipo de mecánicos animado en cada box: gatos delantero y trasero sincronizados con la elevación y caída real del coche, 4 operarios con pistolas neumáticas (vibración y chispas) y 4 portaneumáticos con el compuesto activo. Si hay tuerca atascada, el mecánico afectado insiste más tiempo con chispas reforzadas.',
+      },
+      {
+        category: 'BALANCE',
+        text: 'Simulación unificada offline y online (autoritativa en el servidor): paradas base entre 2,0 y 4,0 s según el nivel del equipo, fallos poco frecuentes de tuerca atascada en una rueda concreta y espera real en double-stack cuando ambos compañeros entran juntos.',
+      },
+      {
+        category: 'MEJORA',
+        text: 'Cámara cockpit bloqueada a un piloto con botón de cambio rápido P1/P2. En offline, la velocidad pasa automáticamente a 1X al entrar tu piloto vigilado a boxes y recupera la velocidad previa al salir o cambiar de piloto (nunca queda atascada en 1X); si para el otro coche, aparece un aviso discreto con botón para verlo.',
+      },
+      {
+        category: 'NUEVO',
+        text: 'Audio procedural de boxes en offline y online: limitador de 80 km/h en el carril, golpe hidráulico de gatos al subir y bajar, 4 ráfagas estéreo de pistola neumática (con reintento en caso de tuerca atascada) y doble pitido de semáforo verde al liberar el coche.',
+      },
+    ],
+  },
+  {
     version: 'v0.9.30',
     date: '28 Dic 2026',
     title: 'Acceso directo a clasificación en todas las categorías',

@@ -52,7 +52,12 @@ function buildCarsMap(
       pitProgress: c.pitProgress,
       inPit: c.inPit,
       pitPhase: c.inPit ? (c.pitPhase === 'none' ? 'entering' : c.pitPhase) : 'none',
-      pitBoxT: deterministicPitBoxT(c.gridPosition),
+      pitBoxT: typeof c.pitBoxT === 'number' ? c.pitBoxT : deterministicPitBoxT(c.gridPosition),
+      pitStopDurationSec: c.pitStopDurationSec,
+      pitStopElapsedSec: c.pitStopElapsedSec,
+      pitDoubleStackWait: c.pitDoubleStackWait,
+      pitFumbleSec: c.pitFumbleSec,
+      pitFumbleWheel: c.pitFumbleWheel,
       drsActive: !c.inPit && !c.finished && c.paceMode === 'empujar',
       speedNorm,
       // NaN signals RaceTrack3D to derive crisp steering directly from track curvature
@@ -260,6 +265,11 @@ export class OnlineRaceSnapshotBuffer {
         target.inPit = false;
         target.pitPhase = 'none';
         target.pitBoxT = c.pitBoxT;
+        target.pitStopDurationSec = c.pitStopDurationSec;
+        target.pitStopElapsedSec = c.pitStopElapsedSec;
+        target.pitDoubleStackWait = c.pitDoubleStackWait;
+        target.pitFumbleSec = c.pitFumbleSec;
+        target.pitFumbleWheel = c.pitFumbleWheel;
         target.drsActive = c.drsActive;
         target.speedNorm = c.speedNorm;
         target.steerTarget = c.steerTarget;
@@ -272,6 +282,11 @@ export class OnlineRaceSnapshotBuffer {
         target.inPit = c.inPit;
         target.pitPhase = c.pitPhase;
         target.pitBoxT = c.pitBoxT;
+        target.pitStopDurationSec = c.pitStopDurationSec;
+        target.pitStopElapsedSec = c.pitStopElapsedSec;
+        target.pitDoubleStackWait = c.pitDoubleStackWait;
+        target.pitFumbleSec = c.pitFumbleSec;
+        target.pitFumbleWheel = c.pitFumbleWheel;
         target.drsActive = c.drsActive;
         target.speedNorm = c.speedNorm;
         target.steerTarget = c.steerTarget;

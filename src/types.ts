@@ -707,8 +707,14 @@ export interface LeagueRaceCarSnapshot {
   refuelTargetLiters: 0 | 50 | 75 | 100;
   paceMode: LeagueRacePaceMode;
   inPit: boolean;
-  pitPhase: 'none' | 'entering' | 'stopped' | 'exiting';
+  pitPhase: 'none' | 'entering' | 'braking' | 'stopped' | 'exiting';
   pitProgress: number;
+  pitBoxT?: number;
+  pitStopDurationSec?: number;
+  pitStopElapsedSec?: number;
+  pitDoubleStackWait?: boolean;
+  pitFumbleSec?: number;
+  pitFumbleWheel?: 'FL' | 'FR' | 'RL' | 'RR' | null;
   pitRequested: boolean;
   pitStops: number;
   bestLapMs: number | null;

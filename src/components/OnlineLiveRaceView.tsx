@@ -1,5 +1,6 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { OnlineMusicMode } from '../audio/onlineBattlefieldAudio';
+import { raceAudioEngine } from '../audio/raceAudioEngine';
 import { useGame } from '../context/GameContext';
 import { CIRCUITS_CALENDAR } from '../data/circuitsCalendar';
 import { getDisciplineCircuits } from '../data/gameData';
@@ -290,6 +291,31 @@ export function OnlineLiveRaceView({
   // Follow the local player's car; spectators follow P1 leader
   const heroCar = myCar ?? sortedCars[0] ?? null;
 
+  // Sync pit stop audio cues (jack lift, 4 stereo wheel guns, fumble retry, drop, green release beep)
+  useEffect(() => {
+    if (!heroCar || status !== 'running') return;
+    raceAudioEngine.syncPitCuesOnly({
+      watchedCarId: heroCar.userId,
+      muted: !settings.audioEnabled,
+      volumePct: settings.sfxVolume,
+      inPit: heroCar.inPit,
+      pitPhase: heroCar.inPit ? (heroCar.pitPhase === 'none' ? 'entering' : heroCar.pitPhase) : 'none',
+      pitStopElapsedSec: heroCar.pitStopElapsedSec,
+      pitStopDurationSec: heroCar.pitStopDurationSec,
+      pitFumbleWheel: heroCar.pitFumbleWheel,
+    });
+  }, [
+    status,
+    settings.audioEnabled,
+    settings.sfxVolume,
+    heroCar?.userId,
+    heroCar?.inPit,
+    heroCar?.pitPhase,
+    heroCar?.pitStopElapsedSec,
+    heroCar?.pitStopDurationSec,
+    heroCar?.pitFumbleWheel,
+  ]);
+
   const heroLivery: CarLivery = useMemo(() => {
     if (!heroCar) return DEFAULT_FALLBACK_LIVERY;
     return {
@@ -323,7 +349,12 @@ export function OnlineLiveRaceView({
         inPit: car.inPit,
         pitPhase: car.inPit ? (car.pitPhase === 'none' ? 'entering' : car.pitPhase) : 'none',
         pitProgress: car.pitProgress,
-        pitBoxT: deterministicPitBoxT(car.gridPosition),
+        pitBoxT: typeof car.pitBoxT === 'number' ? car.pitBoxT : deterministicPitBoxT(car.gridPosition),
+        pitStopDurationSec: car.pitStopDurationSec,
+        pitStopElapsedSec: car.pitStopElapsedSec,
+        pitDoubleStackWait: car.pitDoubleStackWait,
+        pitFumbleSec: car.pitFumbleSec,
+        pitFumbleWheel: car.pitFumbleWheel,
         drsActive: !car.inPit && !car.finished && car.paceMode === 'empujar',
         tyreCompound: car.compound,
         tyreWear: car.tyreWear,

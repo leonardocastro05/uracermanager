@@ -15,6 +15,16 @@ import {
   type LeagueRaceCommandRecord,
   type LeagueRaceRecord,
 } from './leagueTypes';
+import {
+  getPitBoxTForSlot,
+  getPitLaneSpecForCircuit,
+  type PitLaneSpec,
+} from '../src/three/pitLanePath';
+import {
+  computeStationaryStopPlan,
+  stepPitLanePhase,
+  type PitWheelId,
+} from '../src/utils/pitStopPhysics';
 
 export const SIM_VERSION = 1;
 export const DEFAULT_TICK_RATE_HZ = 2;
@@ -54,6 +64,16 @@ interface InternalCar extends LeagueRaceCarSnapshot {
   setupPenaltyFactor: number;
   lapStartMs: number;
   pitTimerMs: number;
+  pitSlotIndex: number;
+  pitBoxT: number;
+  pitStartTotalDist: number;
+  pitSpanDist: number;
+  pitStopDurationSec: number;
+  pitStopElapsedSec: number;
+  pitTyresFitted: boolean;
+  pitDoubleStackWait: boolean;
+  pitFumbleSec: number;
+  pitFumbleWheel: PitWheelId | null;
   pitLaneBaseOffset: number;
   receivedCommand: boolean;
   lastCommandSeq: number;
@@ -83,6 +103,9 @@ export class DeterministicRaceSim {
   readonly circuitName: string;
   readonly baseLapSec: number;
   private readonly simLapSecondsBase: number;
+  private readonly pitLaneSpec: PitLaneSpec;
+  private readonly pitEntryTrackT: number;
+  private readonly pitSpanDist: number;
   private readonly rng: () => number;
   private readonly cars: InternalCar[] = [];
   private readonly events: LeagueRaceEvent[] = [];
@@ -105,6 +128,10 @@ export class DeterministicRaceSim {
     this.baseLapSec = circuit.baseLapSec;
     // Scale wall-clock lap time to ~21-24s so a 15-lap live race runs ~5.5-6.5 real minutes.
     this.simLapSecondsBase = Math.max(19.5, Math.min(24.5, 22 + (circuit.baseLapSec - 85) * 0.06));
+    this.pitLaneSpec = getPitLaneSpecForCircuit(record.circuit_id);
+    // Pure server-side pit entry & span anchor (all circuits run the upgraded pit lane spec)
+    this.pitEntryTrackT = record.circuit_id === 'estados_unidos' ? 0.975 : 0.92;
+    this.pitSpanDist = record.circuit_id === 'estados_unidos' ? 0.085 : 0.11;
     this.rng = createSeededRng(`${record.rng_seed}:v${record.sim_version}:${record.id}`);
 
     // Pre-generate deterministic weather schedule for the race
@@ -127,8 +154,15 @@ export class DeterministicRaceSim {
 
     const ideal = circuit.idealSetup;
     const sortedEntrants = [...record.entrants].sort((a, b) => a.gridPosition - b.gridPosition);
+    const teamSlotMap = new Map<string, number>();
     sortedEntrants.forEach((ent: LeagueRaceEntrantSnapshot, idx: number) => {
       const s = ent.strategy;
+      const teamKey = (ent.teamName || ent.userId).trim().toLowerCase();
+      let pitSlotIndex = teamSlotMap.get(teamKey);
+      if (pitSlotIndex === undefined) {
+        pitSlotIndex = teamSlotMap.size % 10;
+        teamSlotMap.set(teamKey, pitSlotIndex);
+      }
       const aeroDiff = Math.abs(s.setup.aero - ideal.aero);
       const pressDiff = Math.abs(s.setup.tyrePressure - ideal.tyrePressure) * 12;
       const suspDiff = Math.abs(s.setup.suspension - ideal.suspension);
@@ -185,6 +219,16 @@ export class DeterministicRaceSim {
         setupPenaltyFactor,
         lapStartMs: 0,
         pitTimerMs: 0,
+        pitSlotIndex,
+        pitBoxT: getPitBoxTForSlot(pitSlotIndex, this.pitLaneSpec),
+        pitStartTotalDist: 0,
+        pitSpanDist: this.pitSpanDist,
+        pitStopDurationSec: 0,
+        pitStopElapsedSec: 0,
+        pitTyresFitted: false,
+        pitDoubleStackWait: false,
+        pitFumbleSec: 0,
+        pitFumbleWheel: null,
         pitLaneBaseOffset: idx % 2 === 0 ? -1.1 : 1.1,
         receivedCommand: false,
         lastCommandSeq: 0,
@@ -327,43 +371,57 @@ export class DeterministicRaceSim {
         car.paceMode = car.tyreWear < 38 ? 'conservar' : 'normal';
       }
 
-      // Handle Pit Lane states
-      if (car.inPit) {
-        car.pitTimerMs += SIM_DT_MS;
-        if (car.pitPhase === 'entering') {
-          car.pitProgress = Math.min(0.45, car.pitTimerMs / 1800 * 0.45);
-          if (car.pitTimerMs >= 1800) {
-            car.pitPhase = 'stopped';
-            car.pitTimerMs = 0;
-          }
-        } else if (car.pitPhase === 'stopped') {
-          car.pitProgress = 0.45;
-          const stopDurationMs = car.refuelTargetLiters > 0 ? 2800 : 1900;
-          if (car.pitTimerMs >= stopDurationMs) {
-            car.compound = car.nextCompound;
-            car.tyreWear = 100;
-            if (car.refuelTargetLiters > car.fuelLiters) {
-              car.fuelLiters = car.refuelTargetLiters;
-            }
-            car.pitStops += 1;
-            car.pitPhase = 'exiting';
-            car.pitTimerMs = 0;
-            this.pushEvent(
-              'pit_out',
-              car.userId,
-              `${car.teamName} sale de boxes con compuesto ${car.compound}.`
-            );
-          }
-        } else if (car.pitPhase === 'exiting') {
-          car.pitProgress = 0.45 + Math.min(0.55, (car.pitTimerMs / 1700) * 0.55);
-          if (car.pitTimerMs >= 1700) {
-            car.inPit = false;
-            car.pitPhase = 'none';
-            car.pitProgress = 0;
-            car.progress = 0.03;
-            car.totalProgress = car.lap + car.progress;
+      // Handle authoritative pit lane states via shared pitStopPhysics
+      if (car.inPit && car.pitPhase !== 'none') {
+        const teammateInBox = this.cars.some(
+          (other) =>
+            other.userId !== car.userId &&
+            !other.dnf &&
+            !other.finished &&
+            other.pitSlotIndex === car.pitSlotIndex &&
+            (other.pitPhase === 'stopped' ||
+              (other.pitPhase === 'braking' && other.pitProgress > car.pitProgress))
+        );
+        const outcome = stepPitLanePhase(car, {
+          dtSec,
+          baseLapRate: 1 / this.simLapSecondsBase,
+          pitSpanDist: car.pitSpanDist,
+          teammateInBox,
+          pitSpec: this.pitLaneSpec,
+        });
+        car.pitTimerMs = Math.max(0, Math.round((car.pitStopDurationSec - car.pitStopElapsedSec) * 1000));
+
+        if (outcome.fitTyresNow) {
+          car.compound = car.nextCompound;
+          car.tyreWear = 100;
+          if (car.refuelTargetLiters > car.fuelLiters) {
+            car.fuelLiters = car.refuelTargetLiters;
           }
         }
+        if (outcome.completedStopNow) {
+          car.pitStops += 1;
+          car.pitFumbleSec = 0;
+          car.pitFumbleWheel = null;
+          this.pushEvent(
+            'pit_out',
+            car.userId,
+            `${car.teamName} sale de boxes con compuesto ${car.compound}.`
+          );
+        }
+        if (outcome.exitedPitNow) {
+          car.inPit = false;
+          car.totalProgress = Number((car.pitStartTotalDist + car.pitSpanDist).toFixed(5));
+        } else {
+          car.totalProgress = Number(
+            (car.pitStartTotalDist + Math.min(1, car.pitProgress) * car.pitSpanDist).toFixed(5)
+          );
+        }
+        const nextLap = Math.floor(car.totalProgress);
+        if (nextLap > car.lap) {
+          car.lap = nextLap;
+          car.lapStartMs = this.simElapsedMs;
+        }
+        car.progress = Number((car.totalProgress - Math.floor(car.totalProgress)).toFixed(4));
         continue;
       }
 
@@ -417,14 +475,32 @@ export class DeterministicRaceSim {
         (car.pitLaneBaseOffset * 0.65 + Math.sin(this.tick * 0.08 + car.gridPosition * 1.3) * 0.55).toFixed(2)
       );
 
-      // Enter pit lane right before finish line if requested
-      if (car.pitRequested && prevProgress < 0.92 && rawNextProgress >= 0.92 && car.lap < totalLaps) {
+      // Enter pit lane smoothly at track entry line if requested
+      const crossedPitEntry = prevProgress < this.pitEntryTrackT && rawNextProgress >= this.pitEntryTrackT;
+      if (car.pitRequested && crossedPitEntry && car.lap >= 1 && car.lap < totalLaps) {
+        const crewLevel = Math.max(1, Math.min(5, 2.2 + car.reliabilityMitigation * 4.5));
+        const refuelAdd = Math.max(0, car.refuelTargetLiters - car.fuelLiters);
+        const plan = computeStationaryStopPlan({
+          crewLevel,
+          reliabilityLevel: Math.max(1, Math.min(5, Math.round(1 + car.reliabilityMitigation * 6))),
+          refuelExtraSec: refuelAdd > 0 ? Math.min(1.8, (refuelAdd / 100) * 1.6) : 0,
+          rng: this.rng,
+        });
         car.pitRequested = false;
         car.inPit = true;
         car.pitPhase = 'entering';
         car.pitProgress = 0;
-        car.pitTimerMs = 0;
-        car.progress = 0.94;
+        car.pitStartTotalDist = car.lap + this.pitEntryTrackT;
+        car.pitSpanDist = this.pitSpanDist;
+        car.pitStopDurationSec = plan.durationSec;
+        car.pitStopElapsedSec = 0;
+        car.pitTyresFitted = false;
+        car.pitDoubleStackWait = false;
+        car.pitFumbleSec = plan.fumbleSec;
+        car.pitFumbleWheel = plan.fumbleWheel;
+        car.pitTimerMs = Math.round(plan.durationSec * 1000);
+        car.progress = this.pitEntryTrackT;
+        car.totalProgress = Number(car.pitStartTotalDist.toFixed(5));
         this.pushEvent('pit_in', car.userId, `${car.teamName} entra a boxes.`);
         continue;
       }
@@ -596,6 +672,12 @@ export class DeterministicRaceSim {
       inPit: c.inPit,
       pitPhase: c.pitPhase,
       pitProgress: Number(c.pitProgress.toFixed(3)),
+      pitBoxT: Number(c.pitBoxT.toFixed(3)),
+      pitStopDurationSec: c.pitStopDurationSec,
+      pitStopElapsedSec: Number(c.pitStopElapsedSec.toFixed(2)),
+      pitDoubleStackWait: c.pitDoubleStackWait,
+      pitFumbleSec: c.pitFumbleSec,
+      pitFumbleWheel: c.pitFumbleWheel,
       pitRequested: c.pitRequested,
       pitStops: c.pitStops,
       bestLapMs: c.bestLapMs,

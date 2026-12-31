@@ -9,12 +9,18 @@ import {
   createKerbPBRSet,
   createTerrainPBRSet,
 } from './proceduralTextures';
+import {
+  getPitBoxTForSlot,
+  getPitLaneSpecForCircuit,
+  PitLaneSpec,
+} from './pitLanePath';
 
 export interface BuiltCircuit3D {
   worldGroup: THREE.Group;
   curve: THREE.CatmullRomCurve3;
   pitCurve: THREE.CatmullRomCurve3;
   pitAwaySign: 1 | -1;
+  pitLaneSpec: PitLaneSpec;
   isNight: boolean;
   isDesert: boolean;
   skyColor: THREE.Color;
@@ -824,13 +830,81 @@ function buildOpenRibbonGeometry(
   return geo;
 }
 
+function createPitLimitSignTexture(text: string, subText: string, accentHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+
+    // Speed limit circle on left
+    ctx.beginPath();
+    ctx.arc(96, 96, 62, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = accentHex;
+    ctx.stroke();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 58px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 96, 98);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 40px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(subText, 182, 82);
+
+    ctx.fillStyle = accentHex;
+    ctx.font = '700 28px monospace';
+    ctx.fillText('KM/H MAX', 182, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createPitBoxNumberTexture(slotNumber: number, accentHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = accentHex;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(0, 0, canvas.width, 16);
+    ctx.fillRect(0, canvas.height - 16, canvas.width, 16);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 74px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(slotNumber).padStart(2, '0'), canvas.width / 2, canvas.height / 2 + 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function sampleSvgPitCurve(
   circuit: CircuitSpec,
   trackCurve: THREE.CatmullRomCurve3,
   denseSamples: THREE.Vector3[],
   fallbackAnchor: THREE.Vector3,
   fallbackTangent: THREE.Vector3,
-  fallbackRight: THREE.Vector3
+  fallbackRight: THREE.Vector3,
+  pitSpec: PitLaneSpec,
+  trackHalfWidth: number
 ): THREE.CatmullRomCurve3 {
   const svgNs = 'http://www.w3.org/2000/svg';
   const pitEl = document.createElementNS(svgNs, 'path');
@@ -839,7 +913,7 @@ function sampleSvgPitCurve(
 
   const pts: THREE.Vector3[] = [];
   if (Number.isFinite(totalLen) && totalLen > 2) {
-    const count = 36;
+    const count = pitSpec.upgraded ? 48 : 36;
     for (let i = 0; i < count; i++) {
       const p = pitEl.getPointAtLength((i / (count - 1)) * totalLen);
       pts.push(
@@ -864,11 +938,11 @@ function sampleSvgPitCurve(
     }
   }
 
-  const snapEndpointToTrack = (pt: THREE.Vector3) => {
+  const findNearestTrackT = (pt: THREE.Vector3): number => {
     let bestT = 0;
     let bestD = Infinity;
-    for (let i = 0; i < 240; i++) {
-      const t = i / 240;
+    for (let i = 0; i < 320; i++) {
+      const t = i / 320;
       const tp = trackCurve.getPointAt(t);
       const d = (tp.x - pt.x) ** 2 + (tp.z - pt.z) ** 2;
       if (d < bestD) {
@@ -876,15 +950,20 @@ function sampleSvgPitCurve(
         bestT = t;
       }
     }
-    const snapped = trackCurve.getPointAt(bestT);
-    pt.set(snapped.x, Math.max(0.085, snapped.y + 0.005), snapped.z);
+    return bestT;
   };
 
-  snapEndpointToTrack(pts[0]);
-  snapEndpointToTrack(pts[pts.length - 1]);
+  const entryTrackT = findNearestTrackT(pts[0]);
+  const exitTrackT = findNearestTrackT(pts[pts.length - 1]);
+  const entrySnap = trackCurve.getPointAt(entryTrackT);
+  const exitSnap = trackCurve.getPointAt(exitTrackT);
+  pts[0].set(entrySnap.x, Math.max(0.085, entrySnap.y + 0.005), entrySnap.z);
+  pts[pts.length - 1].set(exitSnap.x, Math.max(0.085, exitSnap.y + 0.005), exitSnap.z);
 
   // Garantizar holgura limpia en la zona central de boxes respecto a la pista principal
-  for (let i = 3; i < pts.length - 3; i++) {
+  const minClearance = pitSpec.upgraded ? Math.max(12.2, trackHalfWidth + 6.4) : 10.6;
+  const guardMargin = pitSpec.upgraded ? 6 : 3;
+  for (let i = guardMargin; i < pts.length - guardMargin; i++) {
     let nearestIdx = 0;
     let nearestD = Infinity;
     for (let j = 0; j < denseSamples.length; j++) {
@@ -897,17 +976,97 @@ function sampleSvgPitCurve(
       }
     }
     const dist = Math.sqrt(nearestD);
-    if (dist < 10.6 && dist > 0.05) {
+    if (dist < minClearance && dist > 0.05) {
       const near = denseSamples[nearestIdx];
       const pushX = (pts[i].x - near.x) / dist;
       const pushZ = (pts[i].z - near.z) / dist;
-      pts[i].x = near.x + pushX * 10.6;
-      pts[i].z = near.z + pushZ * 10.6;
+      pts[i].x = near.x + pushX * minClearance;
+      pts[i].z = near.z + pushZ * minClearance;
     }
   }
 
-  const pitCurve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.25);
-  pitCurve.arcLengthDivisions = 240;
+  // Suavizar entrada y salida con curvas Hermite tangentes a la pista principal en todos los circuitos,
+  // con salvaguarda de sentido para evitar giros invertidos en trazados atípicos (Mónaco, Brasil, Japón, etc.).
+  if (pitSpec.upgraded && pts.length >= 16) {
+    const entryTan = trackCurve.getTangentAt(entryTrackT).setY(0).normalize();
+    const exitTan = trackCurve.getTangentAt(exitTrackT).setY(0).normalize();
+    const inAnchorIdx = 6;
+    const outAnchorIdx = pts.length - 7;
+    const inEnd = pts[inAnchorIdx].clone();
+    const inDir = inEnd.clone().sub(pts[0]).setY(0);
+    const inEndTan = pts[inAnchorIdx + 1].clone().sub(pts[inAnchorIdx - 1]).setY(0);
+    const inDist = pts[0].distanceTo(inEnd);
+
+    const outStart = pts[outAnchorIdx].clone();
+    const outDir = pts[pts.length - 1].clone().sub(outStart).setY(0);
+    const outStartTan = pts[outAnchorIdx + 1].clone().sub(pts[outAnchorIdx - 1]).setY(0);
+    const outDist = outStart.distanceTo(pts[pts.length - 1]);
+
+    const evalHermite = (
+      p0: THREE.Vector3,
+      m0: THREE.Vector3,
+      p1: THREE.Vector3,
+      m1: THREE.Vector3,
+      u: number,
+      out: THREE.Vector3
+    ) => {
+      const u2 = u * u;
+      const u3 = u2 * u;
+      const h00 = 2 * u3 - 3 * u2 + 1;
+      const h10 = u3 - 2 * u2 + u;
+      const h01 = -2 * u3 + 3 * u2;
+      const h11 = u3 - u2;
+      out
+        .set(0, 0, 0)
+        .addScaledVector(p0, h00)
+        .addScaledVector(m0, h10)
+        .addScaledVector(p1, h01)
+        .addScaledVector(m1, h11);
+      out.y = 0.085;
+    };
+
+    if (inDist > 0.5 && inDir.lengthSq() > 0.01 && inEndTan.lengthSq() > 0.0001) {
+      inDir.normalize();
+      inEndTan.normalize();
+      if (entryTan.dot(inDir) < 0) entryTan.negate();
+      if (inEndTan.dot(inDir) < 0) inEndTan.negate();
+      const mIn0 = entryTan.clone().multiplyScalar(inDist * 1.15);
+      const mIn1 = inEndTan.clone().multiplyScalar(inDist * 1.05);
+      for (let i = 1; i < inAnchorIdx; i++) {
+        evalHermite(pts[0], mIn0, inEnd, mIn1, i / inAnchorIdx, pts[i]);
+      }
+    }
+
+    if (outDist > 0.5 && outDir.lengthSq() > 0.01 && outStartTan.lengthSq() > 0.0001) {
+      outDir.normalize();
+      outStartTan.normalize();
+      if (outStartTan.dot(outDir) < 0) outStartTan.negate();
+      if (exitTan.dot(outDir) < 0) exitTan.negate();
+      const mOut0 = outStartTan.clone().multiplyScalar(outDist * 1.05);
+      const mOut1 = exitTan.clone().multiplyScalar(outDist * 1.15);
+      const outSpan = pts.length - 1 - outAnchorIdx;
+      for (let i = 1; i < outSpan; i++) {
+        evalHermite(outStart, mOut0, pts[pts.length - 1], mOut1, i / outSpan, pts[outAnchorIdx + i]);
+      }
+    }
+
+    // Reafirmar suavizado lateral leve en la zona central de boxes para conducción en línea recta impecable
+    for (let pass = 0; pass < 2; pass++) {
+      const copy = pts.map((p) => p.clone());
+      for (let i = inAnchorIdx; i <= outAnchorIdx; i++) {
+        pts[i].x = copy[i - 1].x * 0.2 + copy[i].x * 0.6 + copy[i + 1].x * 0.2;
+        pts[i].z = copy[i - 1].z * 0.2 + copy[i].z * 0.6 + copy[i + 1].z * 0.2;
+      }
+    }
+  }
+
+  const pitCurve = new THREE.CatmullRomCurve3(
+    pts,
+    false,
+    'catmullrom',
+    pitSpec.upgraded ? 0.18 : 0.25
+  );
+  pitCurve.arcLengthDivisions = 320;
   pitCurve.updateArcLengths();
   return pitCurve;
 }
@@ -1877,13 +2036,16 @@ export function buildCircuit3DWorld(
   worldGroup.add(checkLine);
 
   // 4. Pit Lane real siguiendo svg.pitPath + 10 Boxes de escuderías + Mecánicos + Garajes + Paddock
+  const pitLaneSpec = getPitLaneSpecForCircuit(circuit.id);
   const pitCurve = sampleSvgPitCurve(
     circuit,
     curve,
     denseSamples,
     startPoint,
     startTangent,
-    startRight
+    startRight,
+    pitLaneSpec,
+    trackHalfWidth
   );
   const pitSamples = pitCurve.getPoints(64);
   const pitMid = pitCurve.getPointAt(0.5);
@@ -1911,7 +2073,17 @@ export function buildCircuit3DWorld(
   const pitSide: 1 | -1 = pitMid.clone().sub(startPoint).dot(startRight) >= 0 ? 1 : -1;
 
   // Calzada principal del Pit Lane (Fast Lane) siguiendo pitCurve con UV por distancia real
-  const pitAsphaltGeo = buildOpenRibbonGeometry(pitCurve, 72, -2.15, 2.15, 0.084, 0, 1, 14);
+  const fastLaneHalf = pitLaneSpec.upgraded ? 2.15 : 2.15;
+  const pitAsphaltGeo = buildOpenRibbonGeometry(
+    pitCurve,
+    pitLaneSpec.upgraded ? 96 : 72,
+    -fastLaneHalf,
+    fastLaneHalf,
+    0.084,
+    0,
+    1,
+    14
+  );
   const pitAsphaltMat = new THREE.MeshStandardMaterial({
     color: skin === 'galactic' ? 0x1a1333 : biome.isDesert ? 0x26201c : 0x1d222e,
     roughness: 0.76,
@@ -1925,13 +2097,23 @@ export function buildCircuit3DWorld(
   worldGroup.add(pitRoadMesh);
 
   // Zona de trabajo frente a los boxes (Working Apron)
-  const apronInner = pitAwaySign > 0 ? 1.85 : -4.85;
-  const apronOuter = pitAwaySign > 0 ? 4.85 : -1.85;
-  const pitWorkGeo = buildOpenRibbonGeometry(pitCurve, 48, apronInner, apronOuter, 0.082, 0.16, 0.84, 10);
+  const apronReach = pitLaneSpec.upgraded ? 5.55 : 4.85;
+  const apronInner = pitAwaySign > 0 ? 1.85 : -apronReach;
+  const apronOuter = pitAwaySign > 0 ? apronReach : -1.85;
+  const pitWorkGeo = buildOpenRibbonGeometry(
+    pitCurve,
+    pitLaneSpec.upgraded ? 64 : 48,
+    apronInner,
+    apronOuter,
+    0.082,
+    0.15,
+    0.85,
+    10
+  );
   const pitWorkMat = new THREE.MeshStandardMaterial({
-    color: 0x2b3142,
-    roughness: 0.84,
-    metalness: 0.1,
+    color: pitLaneSpec.upgraded ? 0x262d3d : 0x2b3142,
+    roughness: 0.86,
+    metalness: 0.08,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -1940,13 +2122,66 @@ export function buildCircuit3DWorld(
   pitWorkMesh.receiveShadow = true;
   worldGroup.add(pitWorkMesh);
 
+  // Líneas blancas de incorporación y salida segura en piloto (entry blend + exit blend)
+  if (pitLaneSpec.upgraded) {
+    const blendMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.42,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const entryLineGeo = buildOpenRibbonGeometry(
+      pitCurve,
+      18,
+      -pitAwaySign * 2.15,
+      -pitAwaySign * 1.94,
+      0.092,
+      0.01,
+      pitLaneSpec.speedLimitStartT
+    );
+    const exitLineGeo = buildOpenRibbonGeometry(
+      pitCurve,
+      20,
+      -pitAwaySign * 2.15,
+      -pitAwaySign * 1.94,
+      0.092,
+      pitLaneSpec.speedLimitEndT,
+      0.99
+    );
+    const outerEntryEdgeGeo = buildOpenRibbonGeometry(
+      pitCurve,
+      18,
+      pitAwaySign * 1.94,
+      pitAwaySign * 2.15,
+      0.092,
+      0.01,
+      pitLaneSpec.speedLimitStartT
+    );
+    const outerExitEdgeGeo = buildOpenRibbonGeometry(
+      pitCurve,
+      20,
+      pitAwaySign * 1.94,
+      pitAwaySign * 2.15,
+      0.092,
+      pitLaneSpec.speedLimitEndT,
+      0.99
+    );
+    worldGroup.add(
+      new THREE.Mesh(entryLineGeo, blendMat),
+      new THREE.Mesh(exitLineGeo, blendMat),
+      new THREE.Mesh(outerEntryEdgeGeo, blendMat),
+      new THREE.Mesh(outerExitEdgeGeo, blendMat)
+    );
+  }
+
   // Línea blanca/cian separadora entre fast lane y cajones de parada
   const pitLaneDivGeo = buildOpenRibbonGeometry(
     pitCurve,
-    42,
-    pitAwaySign * 1.9,
+    48,
+    pitAwaySign * 1.94,
     pitAwaySign * 2.12,
-    0.09,
+    0.092,
     0.14,
     0.86
   );
@@ -1955,18 +2190,18 @@ export function buildCircuit3DWorld(
       pitLaneDivGeo,
       new THREE.MeshStandardMaterial({
         color: 0xf8fafc,
-        emissive: 0x00dce3,
-        emissiveIntensity: 0.4,
+        emissive: pitLaneSpec.upgraded ? 0xf8fafc : 0x00dce3,
+        emissiveIntensity: pitLaneSpec.upgraded ? 0.25 : 0.4,
         roughness: 0.4,
       })
     )
   );
 
   // Muro de boxes (Pit Wall) entre el trazado principal y el fast lane
-  const pitWallSegments = 18;
+  const pitWallSegments = pitLaneSpec.upgraded ? 22 : 18;
   const pitWallWallSpots: { x: number; z: number; yaw: number }[] = [];
   for (let i = 0; i < pitWallSegments; i++) {
-    const t = 0.18 + (i / (pitWallSegments - 1)) * 0.64;
+    const t = 0.17 + (i / (pitWallSegments - 1)) * 0.66;
     const pp = pitCurve.getPointAt(t);
     const ptan = pitCurve.getTangentAt(t).normalize();
     const pright = new THREE.Vector3().crossVectors(ptan, new THREE.Vector3(0, 1, 0)).normalize();
@@ -1993,7 +2228,7 @@ export function buildCircuit3DWorld(
     worldGroup.add(pwInst);
   }
 
-  // Pórtico de límite de velocidad a la entrada (60 km/h) y semáforo verde a la salida de pitlane
+  // Pórtico de límite de velocidad a la entrada (80 km/h) y semáforo verde a la salida de pitlane
   const placePitSign = (t: number, isExit: boolean) => {
     const sp = pitCurve.getPointAt(t);
     const stan = pitCurve.getTangentAt(t).normalize();
@@ -2003,16 +2238,75 @@ export function buildCircuit3DWorld(
     g.lookAt(sp.clone().add(stan));
 
     const line = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.3, 0.38),
+      new THREE.PlaneGeometry(4.4, pitLaneSpec.upgraded ? 0.52 : 0.38),
       new THREE.MeshStandardMaterial({
         color: isExit ? 0x10b981 : 0xfacc15,
         emissive: isExit ? 0x10b981 : 0xfacc15,
-        emissiveIntensity: 0.85,
+        emissiveIntensity: pitLaneSpec.upgraded ? 0.55 : 0.85,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
       })
     );
     line.rotation.x = -Math.PI / 2;
-    line.position.y = 0.095;
+    line.position.y = 0.098;
     g.add(line);
+
+    if (pitLaneSpec.upgraded) {
+      // Pórtico completo elevado visible limpiamente desde la cámara cockpit al frenar y salir
+      const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.35 });
+      const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 4.1, 8), postMat);
+      leftPost.position.set(-2.55, 2.05, 0);
+      const rightPost = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 4.1, 8), postMat);
+      rightPost.position.set(2.55, 2.05, 0);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.24, 0.24), postMat);
+      beam.position.set(0, 4.0, 0);
+      g.add(leftPost, rightPost, beam);
+
+      const signTex = createPitLimitSignTexture(
+        String(pitLaneSpec.speedLimitKmh),
+        isExit ? 'FIN PIT' : 'LIMITADOR',
+        isExit ? '#10b981' : '#f59e0b'
+      );
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(3.4, 1.25, 0.14),
+        [
+          postMat,
+          postMat,
+          postMat,
+          postMat,
+          new THREE.MeshBasicMaterial({ map: signTex }),
+          new THREE.MeshBasicMaterial({ map: signTex }),
+        ]
+      );
+      signBoard.position.set(0, 3.32, 0);
+      g.add(signBoard);
+
+      // Baliza de semáforo en salida de pitlane
+      if (isExit) {
+        const lightBox = new THREE.Mesh(
+          new THREE.BoxGeometry(0.45, 0.95, 0.26),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.6 })
+        );
+        lightBox.position.set(pitAwaySign * 2.15, 2.55, 0);
+        const greenLens = new THREE.Mesh(
+          new THREE.CircleGeometry(0.14, 14),
+          new THREE.MeshBasicMaterial({ color: 0x22c55e })
+        );
+        greenLens.position.set(0, -0.18, -0.14);
+        greenLens.rotation.y = Math.PI;
+        const redLens = new THREE.Mesh(
+          new THREE.CircleGeometry(0.14, 14),
+          new THREE.MeshBasicMaterial({ color: 0x450a0a })
+        );
+        redLens.position.set(0, 0.2, -0.14);
+        redLens.rotation.y = Math.PI;
+        lightBox.add(greenLens, redLens);
+        g.add(lightBox);
+      }
+      worldGroup.add(g);
+      return;
+    }
 
     const postPos = sp.clone().addScaledVector(sright, pitAwaySign * 2.45);
     const mast = new THREE.Mesh(
@@ -2032,8 +2326,8 @@ export function buildCircuit3DWorld(
     beacon.lookAt(sp.x, 3.55, sp.z);
     worldGroup.add(g, mast, beacon);
   };
-  placePitSign(0.14, false);
-  placePitSign(0.86, true);
+  placePitSign(pitLaneSpec.speedLimitStartT, false);
+  placePitSign(pitLaneSpec.speedLimitEndT, true);
 
   // 10 cajones de boxes pintados + 40 mecánicos preparados junto a cada box (InstancedMesh)
   const teamBoxColors = [
@@ -2050,11 +2344,11 @@ export function buildCircuit3DWorld(
   ];
   const crewSuitTransforms: { x: number; z: number; yaw: number; color: number }[] = [];
   for (let slot = 0; slot < 10; slot++) {
-    const tSlot = 0.22 + (slot / 9) * 0.56;
+    const tSlot = getPitBoxTForSlot(slot, pitLaneSpec);
     const sp = pitCurve.getPointAt(tSlot);
     const stan = pitCurve.getTangentAt(tSlot).normalize();
     const sright = new THREE.Vector3().crossVectors(stan, new THREE.Vector3(0, 1, 0)).normalize();
-    const boxCenter = sp.clone().addScaledVector(sright, pitAwaySign * 3.15);
+    const boxCenter = sp.clone().addScaledVector(sright, pitAwaySign * pitLaneSpec.boxLateralOffset);
     const boxYaw = Math.atan2(stan.x, stan.z);
     const accentHex = teamBoxColors[slot];
 
@@ -2063,10 +2357,10 @@ export function buildCircuit3DWorld(
     boxPad.rotation.y = boxYaw;
 
     const frame = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.15, 4.4),
+      new THREE.PlaneGeometry(pitLaneSpec.upgraded ? 2.35 : 2.15, pitLaneSpec.upgraded ? 4.85 : 4.4),
       new THREE.MeshStandardMaterial({
         color: slot === 2 ? 0x063847 : 0x181d2b,
-        roughness: 0.7,
+        roughness: 0.72,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -2076,7 +2370,7 @@ export function buildCircuit3DWorld(
     boxPad.add(frame);
 
     const stopStrip = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.15, 0.34),
+      new THREE.PlaneGeometry(pitLaneSpec.upgraded ? 2.35 : 2.15, 0.34),
       new THREE.MeshStandardMaterial({
         color: accentHex,
         emissive: accentHex,
@@ -2084,13 +2378,14 @@ export function buildCircuit3DWorld(
       })
     );
     stopStrip.rotation.x = -Math.PI / 2;
-    stopStrip.position.set(0, 0.006, 2.05);
+    stopStrip.position.set(0, 0.006, pitLaneSpec.upgraded ? 2.25 : 2.05);
     boxPad.add(stopStrip);
 
     // Bandas laterales de posicionamiento de ruedas
-    [-1.02, 1.02].forEach((lx) => {
+    const sideX = pitLaneSpec.upgraded ? 1.1 : 1.02;
+    [-sideX, sideX].forEach((lx) => {
       const sideLine = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.14, 4.2),
+        new THREE.PlaneGeometry(0.14, pitLaneSpec.upgraded ? 4.65 : 4.2),
         new THREE.MeshStandardMaterial({
           color: accentHex,
           emissive: accentHex,
@@ -2101,26 +2396,52 @@ export function buildCircuit3DWorld(
       sideLine.position.set(lx, 0.005, 0);
       boxPad.add(sideLine);
     });
+
+    // Número de box visible sobre el asfalto y línea guía de parada en Estados Unidos
+    if (pitLaneSpec.upgraded) {
+      const numTex = createPitBoxNumberTexture(
+        slot + 1,
+        `#${accentHex.toString(16).padStart(6, '0')}`
+      );
+      const numPlate = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.75, 0.88),
+        new THREE.MeshBasicMaterial({ map: numTex, transparent: true })
+      );
+      numPlate.rotation.x = -Math.PI / 2;
+      numPlate.position.set(0, 0.008, -1.65);
+      boxPad.add(numPlate);
+
+      const frontGuide = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.4, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+      );
+      frontGuide.rotation.x = -Math.PI / 2;
+      frontGuide.position.set(0, 0.009, 1.35);
+      boxPad.add(frontGuide);
+    }
+
     worldGroup.add(boxPad);
 
-    // 4 mecánicos por box situados a ambos lados del cajón listos para cambiar ruedas
-    [
-      { lat: -1.35, along: 1.2 },
-      { lat: 1.35, along: 1.2 },
-      { lat: -1.35, along: -1.2 },
-      { lat: 1.35, along: -1.2 },
-    ].forEach((mPos) => {
-      const mWorld = boxCenter
-        .clone()
-        .addScaledVector(sright, mPos.lat)
-        .addScaledVector(stan, mPos.along);
-      crewSuitTransforms.push({
-        x: mWorld.x,
-        z: mWorld.z,
-        yaw: boxYaw + (mPos.lat > 0 ? -Math.PI / 2 : Math.PI / 2),
-        color: accentHex,
+    // 4 mecánicos estáticos solo en circuitos sin equipo animado (los circuitos mejorados usan pitCrewBuilder)
+    if (!pitLaneSpec.upgraded) {
+      [
+        { lat: -1.45, along: 1.2 },
+        { lat: 1.45, along: 1.2 },
+        { lat: -1.45, along: -1.2 },
+        { lat: 1.45, along: -1.2 },
+      ].forEach((mPos) => {
+        const mWorld = boxCenter
+          .clone()
+          .addScaledVector(sright, mPos.lat)
+          .addScaledVector(stan, mPos.along);
+        crewSuitTransforms.push({
+          x: mWorld.x,
+          z: mWorld.z,
+          yaw: boxYaw + (mPos.lat > 0 ? -Math.PI / 2 : Math.PI / 2),
+          color: accentHex,
+        });
       });
-    });
+    }
   }
 
   if (crewSuitTransforms.length > 0) {
@@ -4251,6 +4572,7 @@ export function buildCircuit3DWorld(
     curve,
     pitCurve,
     pitAwaySign,
+    pitLaneSpec,
     isNight,
     isDesert,
     skyColor,
