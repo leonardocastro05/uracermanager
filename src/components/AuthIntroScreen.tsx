@@ -126,6 +126,18 @@ export function AuthIntroScreen() {
   const [loginPass, setLoginPass] = useState('');
   const [loginErr, setLoginErr] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [slowLogin, setSlowLogin] = useState(false);
+  const slowLoginTimerRef = useRef<number | null>(null);
+
+  // Precalentar el servidor en segundo plano al abrir la pantalla de acceso (sin bloquear la intro)
+  useEffect(() => {
+    fetch('/api/health', { cache: 'no-store' }).catch(() => {});
+    return () => {
+      if (slowLoginTimerRef.current !== null) {
+        window.clearTimeout(slowLoginTimerRef.current);
+      }
+    };
+  }, []);
 
   const [regUser, setRegUser] = useState('');
   const [regTeam, setRegTeam] = useState('');
@@ -604,11 +616,23 @@ export function AuthIntroScreen() {
     e.preventDefault();
     if (submitting) return;
     setLoginErr('');
+    setSlowLogin(false);
     setSubmitting(true);
+    if (slowLoginTimerRef.current !== null) {
+      window.clearTimeout(slowLoginTimerRef.current);
+    }
+    slowLoginTimerRef.current = window.setTimeout(() => {
+      setSlowLogin(true);
+    }, 3000);
     try {
       const res = await loginAccount(loginUser, loginPass);
       if (!res.ok) setLoginErr(res.error ?? 'Error al iniciar sesión.');
     } finally {
+      if (slowLoginTimerRef.current !== null) {
+        window.clearTimeout(slowLoginTimerRef.current);
+        slowLoginTimerRef.current = null;
+      }
+      setSlowLogin(false);
       setSubmitting(false);
     }
   };
@@ -831,9 +855,13 @@ export function AuthIntroScreen() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full py-3 border border-[#f59e0b] text-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#140e04] disabled:opacity-50 font-data-mono text-xs uppercase tracking-widest cursor-pointer transition-colors"
+                  className="w-full py-3 border border-[#f59e0b] text-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#140e04] disabled:opacity-65 disabled:cursor-wait font-data-mono text-xs uppercase tracking-widest cursor-pointer transition-colors"
                 >
-                  {submitting ? 'Verificando...' : 'Juguemos'}
+                  {submitting
+                    ? slowLogin
+                      ? 'Arrancando motores del servidor, un momento...'
+                      : 'Conectando con boxes...'
+                    : 'Juguemos'}
                 </button>
               </form>
             ) : (

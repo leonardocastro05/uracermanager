@@ -114,7 +114,7 @@ import {
   createSessionToken,
   encryptSensitiveField,
   getClientIp,
-  hashPassword,
+  hashPasswordAsync,
   hashSessionToken,
   normalizeUserKey,
   sameOriginMutationGuard,
@@ -128,7 +128,7 @@ import {
   validateSafeLogoUrl,
   validateTeamName,
   validateUsername,
-  verifyPassword,
+  verifyPasswordAsync,
   verifySignedSessionToken,
 } from './server/security';
 
@@ -839,7 +839,7 @@ async function startServer() {
         return;
       }
 
-      const { saltHex, hashHex } = hashPassword(pCheck.value);
+      const { saltHex, hashHex } = await hashPasswordAsync(pCheck.value);
       const emailEnc = encryptSensitiveField(eCheck.value);
       const created = await createUserWithSave({
         username: uCheck.value,
@@ -898,6 +898,7 @@ async function startServer() {
         return;
       }
 
+      const tLoginStart = performance.now();
       const matchedEnvAdmin = getEnvAdminConfigs().find(
         (cfg) => cfg.usernameKey && cfg.usernameKey === usernameKey
       );
@@ -908,17 +909,39 @@ async function startServer() {
           return;
         }
 
-        const { saltHex, hashHex } = hashPassword(passwordRaw);
-        const adminUser = await upsertEnvAdminUser({
-          username: matchedEnvAdmin.username,
-          usernameKey: matchedEnvAdmin.usernameKey,
-          passwordSalt: saltHex,
-          passwordHash: hashHex,
-        });
+        const passcodeDigest = crypto
+          .createHash('sha256')
+          .update(matchedEnvAdmin.passcode)
+          .digest('hex');
+        const syncedCache = (globalThis as { __uracerEnvAdminDigest?: Map<string, string> })
+          .__uracerEnvAdminDigest ?? new Map<string, string>();
+        (globalThis as { __uracerEnvAdminDigest?: Map<string, string> }).__uracerEnvAdminDigest =
+          syncedCache;
+
+        let adminUser =
+          syncedCache.get(matchedEnvAdmin.usernameKey) === passcodeDigest
+            ? await getUserByUsernameKey(matchedEnvAdmin.usernameKey)
+            : null;
+        let scryptMs = 0;
+        if (!adminUser) {
+          const tHash = performance.now();
+          const { saltHex, hashHex } = await hashPasswordAsync(passwordRaw);
+          scryptMs = Math.round(performance.now() - tHash);
+          adminUser = await upsertEnvAdminUser({
+            username: matchedEnvAdmin.username,
+            usernameKey: matchedEnvAdmin.usernameKey,
+            passwordSalt: saltHex,
+            passwordHash: hashHex,
+          });
+          syncedCache.set(matchedEnvAdmin.usernameKey, passcodeDigest);
+        }
         authFailLimiter.reset(failKey);
         const { token, tokenHash } = createSessionToken();
         await insertSession(tokenHash, adminUser.id);
         const authPayload = await buildAuthPayload(adminUser);
+        console.log(
+          `[Auth] env-admin login ok | scrypt=${scryptMs}ms total=${Math.round(performance.now() - tLoginStart)}ms`
+        );
         res.json({
           token,
           ...authPayload,
@@ -926,13 +949,21 @@ async function startServer() {
         return;
       }
 
+      const tDb0 = performance.now();
       const user = await getUserByUsernameKey(usernameKey);
+      const dbMs = Math.round(performance.now() - tDb0);
+
+      const tScrypt0 = performance.now();
       const valid = user
-        ? verifyPassword(passwordRaw, user.password_salt, user.password_hash)
+        ? await verifyPasswordAsync(passwordRaw, user.password_salt, user.password_hash)
         : false;
+      const scryptMs = Math.round(performance.now() - tScrypt0);
 
       if (!user || !valid) {
         authFailLimiter.hit(failKey);
+        console.log(
+          `[Auth] login fail | db=${dbMs}ms scrypt=${scryptMs}ms total=${Math.round(performance.now() - tLoginStart)}ms`
+        );
         res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
         return;
       }
@@ -942,6 +973,9 @@ async function startServer() {
       await insertSession(tokenHash, user.id);
 
       const authPayload = await buildAuthPayload(user);
+      console.log(
+        `[Auth] login ok | db=${dbMs}ms scrypt=${scryptMs}ms total=${Math.round(performance.now() - tLoginStart)}ms`
+      );
       res.json({
         token,
         ...authPayload,
@@ -1036,7 +1070,7 @@ async function startServer() {
     if (
       !currentPassword ||
       currentPassword.length > 128 ||
-      !verifyPassword(currentPassword, freshUser.password_salt, freshUser.password_hash)
+      !(await verifyPasswordAsync(currentPassword, freshUser.password_salt, freshUser.password_hash))
     ) {
       adminClaimLimiter.hit(claimKey);
       res.status(403).json({ error: 'Debes confirmar la contraseña actual de tu cuenta.' });
@@ -1117,7 +1151,7 @@ async function startServer() {
       return;
     }
 
-    const { saltHex, hashHex } = hashPassword(pCheck.value);
+    const { saltHex, hashHex } = await hashPasswordAsync(pCheck.value);
     const created = await createUserWithSave({
       username: uCheck.value,
       usernameKey,

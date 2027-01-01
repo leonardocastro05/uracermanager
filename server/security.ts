@@ -160,9 +160,35 @@ export function sanitizeHexColor(val: unknown, fallback: string): string {
   return fallback;
 }
 
+const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
+
+function scryptAsync(
+  password: string,
+  salt: Buffer,
+  keylen: number
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keylen, SCRYPT_PARAMS, (err, derived) => {
+      if (err) reject(err);
+      else resolve(derived);
+    });
+  });
+}
+
 export function hashPassword(password: string): { saltHex: string; hashHex: string } {
   const salt = crypto.randomBytes(16);
-  const hash = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
+  const hash = crypto.scryptSync(password, salt, 64, SCRYPT_PARAMS);
+  return {
+    saltHex: salt.toString('hex'),
+    hashHex: hash.toString('hex'),
+  };
+}
+
+export async function hashPasswordAsync(
+  password: string
+): Promise<{ saltHex: string; hashHex: string }> {
+  const salt = crypto.randomBytes(16);
+  const hash = await scryptAsync(password, salt, 64);
   return {
     saltHex: salt.toString('hex'),
     hashHex: hash.toString('hex'),
@@ -174,7 +200,23 @@ export function verifyPassword(password: string, saltHex: string, storedHashHex:
     const salt = Buffer.from(saltHex, 'hex');
     const expected = Buffer.from(storedHashHex, 'hex');
     if (salt.length !== 16 || expected.length !== 64) return false;
-    const derived = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
+    const derived = crypto.scryptSync(password, salt, 64, SCRYPT_PARAMS);
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyPasswordAsync(
+  password: string,
+  saltHex: string,
+  storedHashHex: string
+): Promise<boolean> {
+  try {
+    const salt = Buffer.from(saltHex, 'hex');
+    const expected = Buffer.from(storedHashHex, 'hex');
+    if (salt.length !== 16 || expected.length !== 64) return false;
+    const derived = await scryptAsync(password, salt, 64);
     return crypto.timingSafeEqual(derived, expected);
   } catch {
     return false;

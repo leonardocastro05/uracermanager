@@ -14,18 +14,77 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <title>uRacer Manager</title>
+
+    <title>uRacer Manager – Juego web gratuito de gestión de carreras</title>
     <meta
       name="description"
-      content="Simulador de gestión de escudería en español: Modo Historia, Cuartel General 2D, Mercado de Pilotos, Prácticas P1–P3, Qualy y Modo Online."
+      content="Gestiona tu escudería gratis en navegador: ficha pilotos, desarrolla el coche, decide paradas en boxes 3D y compite en modo historia y ligas online."
     />
-    <meta property="og:title" content="uRacer Manager" />
+    <meta name="robots" content="index, follow" />
+
+    <meta property="og:locale" content="es_ES" />
+    <meta property="og:site_name" content="uRacer Manager" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="uRacer Manager – Gestión de Escuderías Online" />
     <meta
       property="og:description"
-      content="Formula Motorsport Team Management, R&D Telemetry, Staff Registry, and Race Strategy Command Suite."
+      content="Juego web indie gratuito de gestión de automovilismo: pilotos, I+D, prácticas P1–P3, clasificación, paradas en boxes animadas y carreras online en 3D."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-card.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="675" />
+    <meta property="og:image:alt" content="Coche de carreras en el box de uRacer Manager rodeado de mecánicos al atardecer" />
+
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="uRacer Manager – Gestión de Escuderías Online" />
+    <meta
+      name="twitter:description"
+      content="Dirige tu escudería gratis desde el navegador: desarrolla el monoplaza, gestiona neumáticos y boxes 3D y compite en ligas online."
+    />
+    <meta name="twitter:image" content="/og-card.jpg" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "uRacer Manager",
+        "alternateName": "uRacer Motorsport Manager",
+        "inLanguage": "es",
+        "genre": ["Motorsport Manager", "Simulation", "Strategy", "Racing"],
+        "gamePlatform": "Web Browser",
+        "operatingSystem": "All",
+        "applicationCategory": "Game",
+        "playMode": ["SinglePlayer", "MultiPlayer"],
+        "description": "Simulador web gratuito de gestión de escuderías de automovilismo en español. Incluye Modo Historia, Cuartel General, mercado de pilotos, desarrollo de coche, prácticas P1–P3, clasificación, paradas en boxes en 3D con mecánicos animados y ligas online.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR",
+          "availability": "https://schema.org/InStock"
+        }
+      }
+    </script>
+    <script>
+      (function () {
+        try {
+          var url = window.location.origin + window.location.pathname;
+          var canonical = document.createElement('link');
+          canonical.rel = 'canonical';
+          canonical.href = url;
+          document.head.appendChild(canonical);
+          var ogUrl = document.createElement('meta');
+          ogUrl.setAttribute('property', 'og:url');
+          ogUrl.setAttribute('content', url);
+          document.head.appendChild(ogUrl);
+          var ogImg = document.querySelector('meta[property="og:image"]');
+          var twImg = document.querySelector('meta[name="twitter:image"]');
+          var absImg = window.location.origin + '/og-card.jpg';
+          if (ogImg) ogImg.setAttribute('content', absImg);
+          if (twImg) twImg.setAttribute('content', absImg);
+        } catch (_e) {}
+      })();
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -39,6 +98,18 @@
   </head>
   <body class="bg-surface text-on-surface antialiased">
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>uRacer Manager – Juego web gratuito de gestión de escuderías</h1>
+        <p>
+          Dirige tu propia escudería de automovilismo directamente desde el navegador, gratis y en español.
+          Gestiona pilotos e ingenieros, evoluciona el coche en el Cuartel General, completa entrenamientos
+          libres P1–P3 y clasificación, toma decisiones de neumáticos y estrategia en carrera, vive paradas
+          en boxes en 3D con mecánicos animados y semáforo de salida, y compite contra otros mánagers en
+          ligas online.
+        </p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -360,11 +360,19 @@ async function migrateLegacySqlite(): Promise<void> {
 }
 
 async function purgeLegacyFakeData(): Promise<void> {
+  const state = db.collection<{ _id: string; completed_at?: number }>('migration_state');
+  if (await state.findOne({ _id: 'legacy-fake-purge-v1' })) return;
+
   // Hard Rule 1: Remove any previously seeded fake leagues and ranked bots. Never seed fake data.
   for (const fakeId of SEEDED_FAKE_LEAGUE_IDS) {
     await deletePublicLeagueAndClean(fakeId);
   }
   await rankedBots.deleteMany({});
+  await state.updateOne(
+    { _id: 'legacy-fake-purge-v1' },
+    { $set: { completed_at: Date.now() } },
+    { upsert: true }
+  );
 }
 
 export async function connectDatabase(): Promise<void> {
@@ -387,8 +395,11 @@ export async function connectDatabase(): Promise<void> {
   let timedOut = false;
 
   const connectMongo = async (): Promise<void> => {
+    const t0 = performance.now();
     const timeoutMs = allowLocalFallback ? 2000 : 10000;
     const mongoClient = new MongoClient(uri, {
+      maxPoolSize: 10,
+      maxIdleTimeMS: 60000,
       serverSelectionTimeoutMS: timeoutMs,
       connectTimeoutMS: timeoutMs,
       autoSelectFamily: false,
@@ -399,6 +410,7 @@ export async function connectDatabase(): Promise<void> {
     });
 
     await mongoClient.connect();
+    const tConnect = performance.now();
     if (timedOut) {
       await mongoClient.close().catch(() => {});
       return;
@@ -445,9 +457,16 @@ export async function connectDatabase(): Promise<void> {
 
     // Drop legacy unique single-admin index so secondary test admins (e.g. movil_admin) can coexist
     await users.dropIndex('is_admin_1').catch(() => {});
+    const tIndexes = performance.now();
 
     await migrateLegacySqlite();
+    const tMigrate = performance.now();
     await purgeLegacyFakeData();
+    const tPurge = performance.now();
+
+    console.log(
+      `[DB] Mongo ready | connect=${Math.round(tConnect - t0)}ms indexes=${Math.round(tIndexes - tConnect)}ms migrate=${Math.round(tMigrate - tIndexes)}ms purge=${Math.round(tPurge - tMigrate)}ms total=${Math.round(tPurge - t0)}ms`
+    );
   };
 
   try {
